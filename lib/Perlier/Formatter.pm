@@ -5,9 +5,10 @@ use v5.36;
 # here only decides *where* a layout may break; whether it does is up to
 # Perlier::Printer.
 #
-# Safety first: whatever this module does not understand is printed from
-# the source, either token by token with the original spacing (generic
-# printing) or as the original text of the whole statement (verbatim).
+# Same code, same output: nodes without a rule of their own are printed
+# token by token, spaced by the kinds of the tokens, never by the source
+# (generic printing). Only what cannot be formatted safely (parse errors,
+# heredocs, some comments) keeps the original text of its statement.
 
 use Perlier::Doc qw(:all);
 
@@ -17,7 +18,8 @@ use Perlier::Doc qw(:all);
 my %COMMENT_AWARE = map { $_ => 1 } qw(
   source_file block function_call_expression method_call_expression
   anonymous_array_expression anonymous_hash_expression
-  parenthesized_expression signature
+  parenthesized_expression signature binary_expression
+  lowprec_logical_expression equality_expression relational_expression
 );
 
 # Leaves of the syntax that are printed exactly as written: their insides
@@ -25,8 +27,9 @@ my %COMMENT_AWARE = map { $_ => 1 } qw(
 my %VERBATIM = map { $_ => 1 } qw(
   comment pod string_literal interpolated_string_literal quoted_word_list
   match_regexp substitution_regexp quoted_regexp transliteration_expression
-  command_string heredoc_token heredoc_content data_section number
-  version prototype attrlist ERROR
+  command_string heredoc_token command_heredoc_token heredoc_content
+  data_section number version prototype attrlist fileglob_expression
+  unterminated_quote ERROR
 );
 
 my %HUGGABLE = map { $_ => 1 } qw(
@@ -119,34 +122,141 @@ sub children_cover ($self, $n) {
   return substr($self->{src}, $at, $n->end_char - $at) !~ /\S/;
 }
 
-sub gap ($self, $a, $b) {
-  return substr $self->{src}, $a->end_char, $b->start_char - $a->end_char;
-}
-
 # --- generic printing ------------------------------------------------------
 
-# Token by token: one space where the source had any whitespace, none
-# where it had none. Never changes how Perl tokenizes the code.
+# How generic printing spaces the tokens of the nodes without a printer of
+# their own. Tight: variables, subscripts, dereferences, unary and increment
+# operators. Spaced: keywords and their operands. t/node-types.t checks that
+# every node type of the grammar has a rule.
+my %TIGHT = map { $_ => 1 } qw(
+  scalar array hash container_variable slice_container_variable
+  keyval_container_variable varname arraylen arraylen_deref_expression glob
+  glob_slot_expression glob_deref_expression hash_element_expression
+  array_element_expression slice_expression anonymous_slice_expression
+  keyval_expression array_deref_expression hash_deref_expression
+  code_deref_expression scalar_deref_expression amper_deref_expression
+  refalias_variable coderef_call_expression refgen_expression unary_expression
+  postinc_expression preinc_expression postdec_expression predec_expression
+  function method filehandle readline_expression stub_expression
+  func0op_call_expression label autoquoted_bareword bareword package
+  identifier boolean filename mandatory_parameter slurpy_parameter
+  named_parameter attribute attribute_name yadayada
+);
+my %SPACED = map { $_ => 1 } qw(
+  list_expression func1op_call_expression logical_not_expression
+  localization_expression undef_expression require_expression
+  require_version_expression goto_expression loopex_expression
+  indirect_object optional_parameter variable_group use_version_statement
+  package_statement phaser_statement class_phaser_statement class_statement
+  role_statement for_statement cstyle_for_statement try_statement
+  defer_statement async_block_expression
+  await_expression statement_label
+);
+
+# The rule generic printing follows for a node type: tight, spaced, or
+# undef for a type it knows nothing about (then: spaced).
+sub generic_rule ($type) {
+  return $TIGHT{$type} ? 'tight' : $SPACED{$type} ? 'spaced' : undef;
+}
+
+# Types printed by rules of their own, or as written
+sub has_printer ($type) { return !!($PRINTER{$type} || $VERBATIM{$type}) }
+
+# Words after which `(` is not a call's: `my (...)`, `if (...)`.
+my %SPACED_BEFORE_PAREN = map { $_ => 1 } qw(
+  my our local state return if unless while until for foreach elsif catch
+  and or not xor x lt gt le ge eq ne cmp
+);
+
+# Character pairs that would fuse into another operator when written
+# together: `- -1` must not become `--1`, `! ~$x` not `!~$x`.
+my %FUSES = map { $_ => 1 } qw(
+  -- ++ -> -= += *= /= .= %= &= |= ^= ** << >> <= >= == != =~ !~ ~~ && || //
+  .. :: =>
+);
+
+# Token by token, spaced by the kinds of the neighbouring tokens only, never
+# by how the source happened to be spaced: same code, same output.
 sub generic ($self, $n) {
   my @kids = kids($n);
   return $self->leaf_text($n) if !@kids;
+  # A list's trailing comma means nothing; an enclosing list may add its own
+  pop @kids if $n->type eq 'list_expression' && @kids > 1 && is_tok($kids[-1], ',');
+  my $tight = $TIGHT{ $n->type };
   my @out;
   my $prev;
+  my $prev_doc;
   for my $k (@kids) {
+    my $doc = $self->_generic_child($n, $k, $tight);
     if ($prev) {
-      if ($prev->type eq 'comment') { push @out, hardline() }
-      elsif ($k->type eq 'comment') {
-        push @out, $k->start_row == last_row($prev) ? ' ' : hardline();
-      }
-      elsif ($k->type eq 'block' || is_tok($prev, ',')) { push @out, ' ' }
-      elsif (length $self->gap($prev, $k)) { push @out, ' ' }
+      push @out, $self->_separator($n, $prev, $k, $tight, $prev_doc, $doc);
     }
-    push @out, $k->type eq 'block'
-      ? $self->block($k, $n->type =~ /_statement\z/ ? 'always' : 'flat_keep')
-      : $self->fmt($k);
-    $prev = $k;
+    push @out, $doc;
+    ($prev, $prev_doc) = ($k, $doc);
   }
   return \@out;
+}
+
+sub _generic_child ($self, $n, $k, $tight) {
+  return $self->fmt($k) if $k->type ne 'block';
+  return $self->block($k, 'always') if $n->type =~ /_statement\z/;
+  # ${ \ ... }, @{ $x }, print {$fh} ...: a deref block is no code block
+  if ($tight || $n->type eq 'indirect_object' && (kids($n->parent))[0]->text =~ /^(?:print|printf|say|exec|system)\z/) {
+    my @stmts = grep { $_->is_named } kids($k);
+    if (@stmts == 1 && $stmts[0]->type =~ /^(?:expression|block)_statement$/
+      && !grep { is_tok($_, ';') } kids($k)) {
+      return ['{', $self->fmt($stmts[0]), '}'];
+    }
+  }
+  return $self->block($k, 'flat_keep');
+}
+
+sub _separator ($self, $n, $prev, $k, $tight, $prev_doc, $doc) {
+  return hardline() if $prev->type eq 'comment';
+  if ($k->type eq 'comment') {
+    return $k->start_row == last_row($prev) ? ' ' : hardline();
+  }
+  my $t = $k->is_named ? '' : $k->text;
+  my $p = $prev->is_named ? '' : $prev->text;
+  return ' ' if $p eq ',' && $t ne ')' && $t ne ']';
+  return '' if $t eq ',' || $t eq ';' || $t eq ')' || $t eq ']';
+  return '' if $p eq '(' || $p eq '[';
+  return '' if $t eq '->' || $p eq '->';
+  return '' if $t eq ':' && $n->type eq 'statement_label';
+  return '' if $p eq ':' && $k->type eq 'attrlist';
+  if ($tight) {
+    my ($last) = _edge_text($prev_doc, -1);
+    my ($first) = _edge_text($doc, 0);
+    # Not sure what meets: a space never fuses tokens
+    return ' ' if !defined $last || !defined $first;
+    return ' ' if $last =~ /\w/ && $first =~ /\w/ || $FUSES{"$last$first"};
+    # - f($x) is minus a call, -f($x) a filetest
+    return $last eq '-' && $first =~ /[A-Za-z_]/ ? ' ' : '';
+  }
+  return ' ' if $k->type eq 'block';
+  if ($t eq '(') {
+    my $call = $prev->is_named
+      ? $prev->type =~ /^(?:function|bareword|method)$/
+      : $p =~ /^\w+$/ && !$SPACED_BEFORE_PAREN{$p};
+    return $call ? '' : ' ';
+  }
+  return ' ';
+}
+
+# First or last character a doc prints (undef if it cannot tell).
+sub _edge_text ($doc, $end) {
+  while (ref $doc) {
+    if (ref $doc eq 'ARRAY') {
+      my @parts = grep { !ref $_ ? length $_ : 1 } @$doc;
+      return if !@parts;
+      $doc = $parts[$end];
+      next;
+    }
+    return if $doc->{t} ne 'group' && $doc->{t} ne 'indent';
+    $doc = $doc->{c};
+  }
+  return if !defined $doc || !length $doc;
+  return substr $doc, $end, 1;
 }
 
 # Original text of a node (or of a range of nodes). Re-indented when no
@@ -194,7 +304,7 @@ sub _heredoc_balance ($n) {
   my @todo = ($n);
   while (my $x = shift @todo) {
     my $t = $x->type;
-    $tokens++ if $t eq 'heredoc_token';
+    $tokens++ if $t eq 'heredoc_token' || $t eq 'command_heredoc_token';
     $bodies++ if $t eq 'heredoc_content';
     push @todo, $x->child_nodes;
   }
@@ -326,6 +436,15 @@ sub statements ($self, $n) {
   return \@out;
 }
 
+# format NAME =, then its picture lines as written, from column 0
+$PRINTER{format_statement} = sub ($self, $n) {
+  my @kids = kids($n);
+  my $content = pop @kids;
+  my @lines = split /\n/, $content->text;
+  shift @lines;    # the rest of the line after `=`
+  return [join(' ', map { $_->text } @kids), map { (literalline(), $_) } @lines];
+};
+
 # Blocks of statements. 'always': broken even with one statement (sub
 # bodies, if/for/while, ...). 'flat_ok': one statement may stay on one line
 # (anonymous subs, map/grep/sort, do/eval); its semicolon then follows the
@@ -339,21 +458,37 @@ sub block ($self, $n, $mode, %opt) {
   my @inner = grep { !is_tok($_, '{') && !($_->type eq '}' && !$_->is_named) } @kids;
   return '{}' if !@inner;
 
+  # map {; "$_" => 1 }: the leading semicolon tells perl this is no hash
+  my $open = @inner > 1 && is_tok($inner[0], ';') ? '{;' : '{';
+  shift @inner if $open eq '{;';
   my @stmts = grep { $_->is_named } @inner;
   my $one = @stmts == 1 && $stmts[0]->type eq 'expression_statement'
     && !grep { $_->type eq 'comment' } @inner;
   if ($mode ne 'always' && $one && !$opt{break}) {
     my $semi = grep { is_tok($_, ';') } @inner;
+    # sub { { a => 1 } }: a semicolon after the hash would read as a block's
+    $mode = 'flat_keep' if (kids($stmts[0]))[0]->type eq 'anonymous_hash_expression';
     my $stmt = $self->fmt($stmts[0]);
     my $end = $mode eq 'flat_keep' ? ($semi ? ';' : '') : if_break(';', '');
-    return group(['{', indent([line(), $stmt, $end]), line(), '}']);
+    return group([$open, indent([line(), $stmt, $end]), line(), '}']);
   }
+  die { unformattable => 'block starting with ;' } if $open eq '{;';
   my $body = $self->statements($n);
   return group(['{', indent([hardline(), $body]), hardline(), '}'], break => !!1);
 }
 
 $PRINTER{block} = sub ($self, $n) { $self->block($n, 'always') };
-$PRINTER{block_statement} = sub ($self, $n) { $self->block($n, 'always') };
+# In a dereference, `{ EXPR }` may be what perl takes for an anonymous hash
+# (`%{ { __PACKAGE__->fields } }`): a semicolon would break it.
+$PRINTER{block_statement} = sub ($self, $n) {
+  return $self->block($n, _in_deref_block($n) ? 'flat_keep' : 'always');
+};
+
+sub _in_deref_block ($n) {
+  my $block = $n->parent;
+  return !!0 if !$block || $block->type ne 'block' || !$block->parent;
+  return $block->parent->type =~ /^(?:varname|\w+_deref_expression)$/;
+}
 
 # --- lists -------------------------------------------------------------------
 
@@ -441,20 +576,6 @@ sub _huggable_item ($item) {
   return $last->type eq 'anonymous_subroutine_expression' || $last->child_count > 2;
 }
 
-my %BARE_LIST = map { $_ => 1 } qw(
-  map_grep_expression sort_expression ambiguous_function_call_expression
-  return_expression list_expression
-);
-
-sub _ends_in_bare_list ($n) {
-  while ($n) {
-    return !!1 if $BARE_LIST{ $n->type };
-    my @kids = kids($n);
-    $n = $kids[-1];
-  }
-  return !!0;
-}
-
 # open + items + close, Prettier style: flat if it fits, else one item
 # per line with a trailing comma.
 sub list_doc ($self, $open, $close, $nodes, %opt) {
@@ -464,8 +585,9 @@ sub list_doc ($self, $open, $close, $nodes, %opt) {
   return "$open$close" if !@items && !@dangling;
 
   my $comments = @dangling || grep { @{ $_->{leading} } || @{ $_->{trailing} } } @items;
-  # A comma after `map {...} @x` would join map's list, not ours
-  my $trailing = $opt{trailing_comma} && @items && !_ends_in_bare_list($items[-1]{parts}[-1]) ? if_break(',') : '';
+  # After `map {...} @x` too: reparsed, the comma ends map's list, which
+  # means the same and prints the same (a bare list drops its own).
+  my $trailing = $opt{trailing_comma} ? if_break(',') : '';
   my $pad = $opt{spaced} ? line() : softline();
 
   my @docs = map { $self->item_doc($_) } @items;
@@ -494,33 +616,69 @@ sub list_doc ($self, $open, $close, $nodes, %opt) {
   );
 }
 
-# A list without delimiters, after a function name or `use Module`:
-#   die 'x', $y;   has name => sub { ... };
-# Broken, the first item stays with the name and the others follow one per
-# line, without a trailing comma (no closing delimiter to put it before).
-# A single item never moves away from the name: it breaks itself.
+# A list without delimiters after its head (`die`, `use Module`, `map
+# {...}`): head and items on one line if they fit, else one item per line,
+# the first beside the head (a head alone on its line reads like a
+# statement of its own), without a trailing comma: there is no closing
+# delimiter. A single item breaks itself.
 sub bare_list_doc ($self, $head, $nodes) {
   my $l = $self->list_items(@$nodes);
   my @items = @{ $l->{items} };
   die { unformattable => 'comment in a list without parentheses' }
     if @{ $l->{dangling} } || grep { @{ $_->{leading} } || @{ $_->{trailing} } } @items;
   return $head if !@items;
-  my $sep = length $head ? ' ' : '';
   my @docs = map { $self->item_doc($_) } @items;
-  my $tail = '';
-  my ($first, @others) = @docs;
   my $broken = sub (%opt) {
-    return [$head, $sep, $first, $tail] if !@others;
-    return group([$head, $sep, $first, indent([map { (',', line(), $_) } @others]), $tail], %opt);
+    my ($first, @rest) = @docs;
+    return [$head, ' ', $first] if !@rest;
+    return group([$head, ' ', $first, ',', indent([line(), join_docs([',', line()], @rest)])], %opt);
   };
   return $broken->() if !_huggable_item($items[-1]);
   return $broken->() if grep { will_break($_) } @docs[0 .. $#docs - 1];
   my @init = map { ($_, ', ') } @docs[0 .. $#docs - 1];
   return conditional_group(
-    [$head, $sep, @init, $docs[-1], $tail],
-    [$head, $sep, @init, group($self->item_doc($items[-1], !!1), break => !!1), $tail],
+    [$head, ' ', @init, $docs[-1]],
+    [$head, ' ', @init, group($self->item_doc($items[-1], !!1), break => !!1)],
     $broken->(break => !!1),
   );
+}
+
+# map {...} LIST, grep, sort, first {...} LIST, print {$fh} LIST: whether
+# the node is such a stage, by its shape alone.
+sub _is_stage ($n) {
+  my @kids = kids($n);
+  return !!0 if @kids < 2;
+  my $t = $n->type;
+  return $kids[1]->type eq 'block' if $t eq 'map_grep_expression' || $t eq 'sort_expression';
+  return $kids[1]->type eq 'indirect_object' if $t eq 'ambiguous_function_call_expression';
+  return !!0;
+}
+
+# A stage's head (keyword and block or object) and the list it applies to.
+sub _stage ($self, $n) {
+  my ($kw, $object, @rest) = kids($n);
+  my $doc = $object->type eq 'block' ? $self->block($object, 'flat_keep') : $self->generic($object);
+  return ([$self->generic_or_text($kw), ' ', $doc], \@rest);
+}
+
+# Stages applied to one another (sum0 map {...} grep {...} @x) read like a
+# call chain and break like one: one stage per line.
+sub stages ($self, $n) {
+  my ($head, $rest) = $self->_stage($n);
+  my @heads = ($head);
+  while (@$rest == 1 && _is_stage($rest->[0])) {
+    (my $h, $rest) = $self->_stage($rest->[0]);
+    push @heads, $h;
+  }
+  return $self->bare_list_doc($head, $rest) if @heads == 1;
+  # The list the chain starts from goes on a line of its own, too
+  my $l = $self->list_items(@$rest);
+  die { unformattable => 'comment in a list without parentheses' }
+    if @{ $l->{dangling} } || grep { @{ $_->{leading} } || @{ $_->{trailing} } } @{ $l->{items} };
+  my @docs = map { $self->item_doc($_) } @{ $l->{items} };
+  push @heads, group(join_docs([',', line()], @docs)) if @docs;
+  my ($first, @more) = @heads;
+  return group([$first, indent([map { (line(), $_) } @more])]);
 }
 
 # Children strictly between the first $open and the last $close token.
@@ -547,9 +705,18 @@ sub delimited ($self, $n, %opt) {
 $PRINTER{anonymous_array_expression} = sub ($self, $n) { $self->delimited($n) };
 $PRINTER{anonymous_hash_expression}  = sub ($self, $n) { $self->delimited($n) };
 
+my %HUGS_PARENS = map { $_ => 1 } qw(
+  binary_expression lowprec_logical_expression equality_expression
+  relational_expression conditional_expression function_call_expression
+  method_call_expression anonymous_array_expression anonymous_hash_expression
+  anonymous_subroutine_expression
+);
+
 $PRINTER{parenthesized_expression} = sub ($self, $n) {
   my @inner = inside($n, '(', ')');
   my $is_list = grep { $_->type eq 'list_expression' } @inner;
+  # Grouping parentheses hug an operator chain or what delimits itself
+  return ['(', $self->fmt($inner[0]), ')'] if @inner == 1 && $HUGS_PARENS{ $inner[0]->type };
   return $self->list_doc('(', ')', \@inner, trailing_comma => $is_list, hug => 1);
 };
 
@@ -563,6 +730,14 @@ sub _args ($self, $n) {
   my @inner = inside($n, '(', ')');
   return $self->list_doc('(', ')', \@inner, trailing_comma => 1, hug => 1);
 }
+
+$PRINTER{coderef_call_expression} = sub ($self, $n) {
+  my @kids = kids($n);
+  return $self->generic($n) if !grep { is_tok($_, '(') } @kids;
+  my @head;
+  push @head, shift @kids while @kids && !is_tok($kids[0], '(');
+  return [(map { $self->fmt($_) } @head), $self->_args($n)];
+};
 
 $PRINTER{function_call_expression} = sub ($self, $n) {
   my @kids = kids($n);
@@ -580,7 +755,7 @@ sub generic_or_text ($self, $n) {
 # `name LIST` without parentheses (print, die, push, has, ...).
 $PRINTER{ambiguous_function_call_expression} = sub ($self, $n) {
   my @kids = kids($n);
-  return $self->generic($n) if grep { $_->type eq 'indirect_object' } @kids;
+  return $self->stages($n) if _is_stage($n);
   my $name = shift @kids;
   return $self->bare_list_doc($self->generic_or_text($name), \@kids);
 };
@@ -628,10 +803,13 @@ sub _operator ($n) {
   return $op ? $op->text : '';
 }
 
+# Operands and operators of a chain of one precedence level. A comment
+# goes after the operand on its line, or before the next operand when on a
+# line of its own.
 sub _flatten_binary ($self, $n, $level, $out) {
-  my @kids = kids($n);
-  die { unformattable => 'binary operator with comment' } if grep { $_->type eq 'comment' } @kids;
-  my ($l, $op, $r) = @kids;
+  my ($l, @rest) = kids($n);
+  my @comments = grep { $_->type eq 'comment' } @rest;
+  my ($op, $r) = grep { $_->type ne 'comment' } @rest;
   if (($l->type eq 'binary_expression' || $l->type eq 'lowprec_logical_expression')
     && ($PRECEDENCE{ _operator($l) } // -1) == $level) {
     $self->_flatten_binary($l, $level, $out);
@@ -639,12 +817,30 @@ sub _flatten_binary ($self, $n, $level, $out) {
   else {
     push @$out, $self->fmt($l);
   }
-  push @$out, $op->text, $self->fmt($r);
+  my @leading;
+  for my $c (@comments) {
+    if ($c->start_row == last_row($l)) {
+      $out->[-1] = [$out->[-1], line_suffix(' ' . $c->text), break_parent()];
+    }
+    else {
+      push @leading, $c->text, hardline();
+    }
+  }
+  push @$out, $op->text, [@leading, $self->fmt($r)];
+}
+
+# my $ok = eval { ... }: the node's last token closes an eval or do block
+sub _ends_in_block ($n) {
+  while ($n) {
+    return !!1 if $n->type =~ /^(?:eval|do)_expression$/;
+    $n = (kids($n))[-1];
+  }
+  return !!0;
 }
 
 # a && b && c: one group, broken after each operator.
 sub binary ($self, $n) {
-  my @kids = kids($n);
+  my @kids = grep { $_->type ne 'comment' } kids($n);
   return $self->generic($n) if @kids != 3;
   my $op = $kids[1]->text;
   my $level = $PRECEDENCE{$op};
@@ -653,7 +849,7 @@ sub binary ($self, $n) {
   $self->_flatten_binary($n, $level, \@flat);
   my $first = shift @flat;
   # eval { ... } or do { ... }: the block ends its line anyway
-  if (@flat == 2 && $kids[0]->type =~ /^(?:eval|do)_expression$/ && will_break($first)) {
+  if (@flat == 2 && _ends_in_block($kids[0]) && will_break($first)) {
     return [$first, " $flat[0] ", $flat[1]];
   }
   my @rest;
@@ -700,15 +896,18 @@ $PRINTER{assignment_expression} = sub ($self, $n) {
   return group([$lhs, ' ', $op->text, group(indent([line(), $rhs]))]);
 };
 
-$PRINTER{conditional_expression} = sub ($self, $n) {
+# A chain of conditionals breaks as a whole, each nested one indented
+# below the `:` it follows (Prettier 3.1+).
+$PRINTER{conditional_expression} = sub ($self, $n) { group($self->_conditional_parts($n)) };
+
+sub _conditional_parts ($self, $n) {
   my @kids = kids($n);
   return $self->generic($n) if @kids != 5;
   my ($c, undef, $a, undef, $b) = @kids;
-  return group([
-    $self->fmt($c),
-    indent([line(), '? ', $self->fmt($a), line(), ': ', $self->fmt($b)]),
-  ]);
-};
+  my $chained = $b->type eq 'conditional_expression' && !grep { $_->type eq 'comment' } kids($b);
+  my $else = $chained ? $self->_conditional_parts($b) : $self->fmt($b);
+  return [$self->fmt($c), indent([line(), '? ', $self->fmt($a), line(), ': ', $else])];
+}
 
 # EXPR if COND: the modifier moves to the next line when it does not fit.
 sub postfix ($self, $n) {
@@ -747,7 +946,7 @@ sub _sub_parts ($self, $n, $mode, %opt) {
       # parameters of a hugged function: if it does not fit, nothing is hugged.
       push @out, ' ', $opt{break} ? flat_doc($self->fmt($k)) : $self->fmt($k);
     }
-    elsif (is_tok($k, 'sub')) { push @out, 'sub' }
+    elsif (!@out && !$k->is_named) { push @out, $k->text }    # sub, method
     elsif (is_tok($k, ':'))   { push @out, ' :' }
     elsif ($t eq 'attrlist')  { push @out, $k->text }
     else                      { push @out, ' ', $self->fmt($k) }
@@ -761,6 +960,8 @@ $PRINTER{anonymous_subroutine_expression} = sub ($self, $n) { $self->anon_sub($n
 $PRINTER{subroutine_declaration_statement} = sub ($self, $n) {
   return $self->_sub_parts($n, 'always');
 };
+$PRINTER{method_declaration_statement} = $PRINTER{subroutine_declaration_statement};
+$PRINTER{anonymous_method_expression} = $PRINTER{anonymous_subroutine_expression};
 
 # if/unless/elsif/else: `} elsif (...) {` and `} else {` cuddled.
 sub _conditional ($self, $n) {
@@ -789,14 +990,8 @@ $PRINTER{else}                  = \&_conditional;
 $PRINTER{loop_statement} = \&_conditional;
 
 $PRINTER{map_grep_expression} = sub ($self, $n) {
-  my @kids = kids($n);
-  my ($block) = grep { $_->type eq 'block' } @kids;
-  return $self->generic($n) if !$block || $kids[1]->type ne 'block';
-  my $kw = shift @kids;
-  shift @kids;
-  return group([$kw->text, ' ', $self->block($block, 'flat_keep')]) if !@kids;
-  my $rest = $self->bare_list_doc('', \@kids);
-  return group([$kw->text, ' ', $self->block($block, 'flat_keep'), ' ', $rest]);
+  return $self->generic($n) if !_is_stage($n);
+  return $self->stages($n);
 };
 $PRINTER{sort_expression} = $PRINTER{map_grep_expression};
 
@@ -808,15 +1003,26 @@ sub _kw_block ($self, $n) {
 $PRINTER{do_expression}   = \&_kw_block;
 $PRINTER{eval_expression} = \&_kw_block;
 
+# use Module VERSION LIST;
 $PRINTER{use_statement} = sub ($self, $n) {
-  my @kids = kids($n);
-  my @head;
-  push @head, shift @kids while @kids && $kids[0]->type ne 'list_expression'
-    && !is_tok($kids[0], ';');
-  my @list = grep { !is_tok($_, ';') } @kids;
+  my @list = grep { !is_tok($_, ';') } kids($n);
+  my @head = splice @list, 0, 2;
+  # A version follows the module without a comma, a list's first item with one
+  push @head, shift @list
+    if @list && $list[0]->type =~ /^(?:number|version)$/ && !(@list > 1 && is_tok($list[1], ','));
   my $head = join ' ', map { $_->text } @head;
   return [$head, ';'] if !@list;
   return [$self->bare_list_doc($head, \@list), ';'];
+};
+
+# my ($a, @b): the list breaks like any other.
+$PRINTER{variable_declaration} = sub ($self, $n) {
+  my @kids = kids($n);
+  # my ($x) :shared: attributes are rare enough for generic printing
+  return $self->generic($n) if !grep { is_tok($_, '(') } @kids or !is_tok($kids[-1], ')');
+  my @head;
+  push @head, (shift @kids)->text while @kids && !is_tok($kids[0], '(');
+  return [join(' ', @head), ' ', $self->list_doc('(', ')', [inside($n, '(', ')')], trailing_comma => 1)];
 };
 
 1;

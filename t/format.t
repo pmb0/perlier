@@ -80,6 +80,17 @@ my @cases = (
         : $else_value;
     OUT
 
+  ['nested ternaries break together, indented', <<~'IN', <<~'OUT'],
+    my $s = $ok ? 'ok' : $code == 429 ? 'limited' : 'error';
+    IN
+    my $s =
+      $ok
+        ? 'ok'
+        : $code == 429
+          ? 'limited'
+          : 'error';
+    OUT
+
   ['postfix modifier moves to the next line', <<~'IN', <<~'OUT'],
     return $self->value_of($key) if $self->has($key);
     IN
@@ -160,14 +171,205 @@ my @cases = (
     use Mojo::Base 'Base', -signatures;
     OUT
 
-  ['no trailing comma that map would swallow', <<~'IN', <<~'OUT'],
-    return { map { ($_ => normalize($h{$_})) } keys %h };
+  ['trailing comma after map, as after any last element', <<~'IN', <<~'OUT'],
+    return { a => 1, map { ($_ => 1) } keys %h };
     IN
     return {
-      map {
-        ($_ => normalize($h{$_}))
-      } keys %h
+      a => 1,
+      map { ($_ => 1) } keys %h,
     };
+    OUT
+
+  ['map/grep chain breaks one stage per line', <<~'IN', <<~'OUT'],
+    return sum0 map { $_->size } grep { $_->type eq 'log' } $env->items->@*;
+    IN
+    return sum0 map { $_->size }
+      grep { $_->type eq 'log' }
+      $env->items->@*;
+    OUT
+
+  ['a broken bare list breaks all its elements', <<~'IN', <<~'OUT'],
+    return first { defined } map { $_->span } $current, $isolation, $global;
+    IN
+    return first { defined }
+      map { $_->span }
+      $current, $isolation, $global;
+    OUT
+
+  ['anonymous hash in a sub gets no semicolon', <<~'IN', <<~'OUT'],
+    my $cb = sub { { method => $method, url => $url } };
+    IN
+    my $cb = sub {
+      { method => $method, url => $url }
+    };
+    OUT
+
+  ['use with an anonymous hash', <<~'IN', <<~'OUT'],
+    use constant { ALPHA   => 1, BETA    => 2, GAMMA   => 3 };
+    IN
+    use constant {
+      ALPHA => 1,
+      BETA => 2,
+      GAMMA => 3,
+    };
+    OUT
+
+  ['use with a version and a list', <<~'IN', <<~'OUT'],
+    use Foo 1.2 qw(a);
+    use Bar 1, 2;
+    IN
+    use Foo 1.2 qw(a);
+    use Bar 1, 2;
+    OUT
+
+  ['comments in an operator chain', <<~'IN', <<~'OUT'],
+    return $a    # why a
+      || $b
+      # about c
+      || $c;
+    IN
+    return $a || # why a
+      $b ||
+      # about c
+      $c;
+    OUT
+
+  ['low-precedence operator stays after a broken eval', <<~'IN', <<~'OUT'],
+    my $ok = eval { foo(); 1 } or do { warn $@ };
+    IN
+    my $ok = eval {
+      foo();
+      1;
+    } or do { warn $@ };
+    OUT
+
+  ['tokens spaced by kind, not by the source', <<~'IN', <<~'OUT'],
+    LINE  :  while(1){ last  LINE }
+    my %y = % $h{qw(a b)};
+    my $c = $# { $r } + & $code (1) + - -1;
+    for  my $x( @l ){ print  STDERR $x }
+    IN
+    LINE: while (1) {
+      last LINE;
+    }
+    my %y = %$h{qw(a b)};
+    my $c = $#{$r} + &$code(1) + - -1;
+    for my $x (@l) {
+      print STDERR $x;
+    }
+    OUT
+
+  ['a bare block without semicolon may be a hash', <<~'IN', <<~'OUT'],
+    has [keys %{ { __PACKAGE__->fields } }];
+    { local $x = 1; foo() }
+    IN
+    has [keys %{{ __PACKAGE__->fields }}];
+    {
+      local $x = 1;
+      foo();
+    }
+    OUT
+
+  ['format kept as written', <<~'IN', <<~'OUT'],
+    format STDOUT =
+    @<<<   @>>>
+    $a,    $b
+    .
+    my $x=1;
+    IN
+    format STDOUT =
+    @<<<   @>>>
+    $a,    $b
+    .
+    my $x = 1;
+    OUT
+
+  ['lexical subs, methods and class attributes', <<~'IN', <<~'OUT'],
+    my sub inner { 1 }
+    class Foo :isa(Bar) { field $x :param = 1; method m ($y) { $y } }
+    IN
+    my sub inner {
+      1;
+    }
+    class Foo :isa(Bar) {
+      field $x :param = 1;
+      method m ($y) {
+        $y;
+      }
+    }
+    OUT
+
+  ['a list trailing comma is dropped where the enclosing list adds one', <<~'IN', <<~'OUT'],
+    my @x = (alpha_beta(), map { $_ * 2 } sort keys %$data,);
+    IN
+    my @x = (
+      alpha_beta(),
+      map { $_ * 2 } sort keys %$data,
+    );
+    OUT
+
+  ['minus before a call stays apart: -f would be a filetest', <<~'IN', <<~'OUT'],
+    $z = - f($y);
+    $z = -$x;
+    IN
+    $z = - f($y);
+    $z = -$x;
+    OUT
+
+  ['attributes of a declared list survive', <<~'IN', <<~'OUT'],
+    my ($x, $y) :shared = (1, 2);
+    IN
+    my ($x, $y) :shared = (1, 2);
+    OUT
+
+  ['command heredoc keeps its statement', <<~'IN', <<~'OUT'],
+    my $x = <<`EOC`; my $y = 2;
+    echo hi
+    EOC
+    my $z=3;
+    IN
+    my $x = <<`EOC`; my $y = 2;
+    echo hi
+    EOC
+    my $z = 3;
+    OUT
+
+  ['a leading semicolon marks a block, not a hash', <<~'IN', <<~'OUT'],
+    my %h = map {; "$_" => 1 } @x;
+    IN
+    my %h = map {; "$_" => 1 } @x;
+    OUT
+
+  ['a bare block is broken whether or not it ends in a semicolon', <<~'IN', <<~'OUT'],
+    BLOCK: { last BLOCK if $x }
+    BLOCK: { last BLOCK if $x; }
+    IN
+    BLOCK: {
+      last BLOCK if $x;
+    }
+    BLOCK: {
+      last BLOCK if $x;
+    }
+    OUT
+
+  ['grouping parentheses around a chain break like a list', <<~'IN', <<~'OUT'],
+    my %h = (map { $_ => 1 } grep { defined $_ } @values_of_some_length);
+    IN
+    my %h = (
+      map { $_ => 1 }
+        grep { defined $_ }
+        @values_of_some_length
+    );
+    OUT
+
+  ['a broken list without parentheses: first item beside the head', <<~'IN', <<~'OUT'],
+    return join '-', '00', $trace_id, $span_id, $sampled ? '01' : '00';
+    IN
+    return join '-',
+      '00',
+      $trace_id,
+      $span_id,
+      $sampled ? '01' : '00';
     OUT
 
   ['POD stays at column 0, untouched', <<~'IN', <<~'OUT'],
@@ -201,6 +403,26 @@ for my $case (@cases) {
   is $got, $want, $name;
   my ($again) = $perlier->format_text($got);
   is $again, $got, "$name: idempotent";
+}
+
+# Spellings of the same code with and without whitespace between tokens
+my @same = (
+  ['$x-1', '$x - 1'],
+  ['- -1', '-  -1'],
+  ['$h->{a}[0]', '$h -> {a} [0]'],
+  ['foo(1,2)', 'foo (1 , 2)'],
+  ['@{$r}', '@{ $r }'],
+  ['! $x', '!$x'],
+  ['$a.$b', '$a . $b'],
+  ['$a=~/x/', '$a =~ /x/'],
+  ['my($x)=@_', 'my ( $x ) = @_'],
+  ['$#{$r}', '$# { $r }'],
+  ['\\&foo', '\\ &foo'],
+);
+for my $pair (@same) {
+  my ($got_a) = $perlier->format_text("$pair->[0];\n");
+  my ($got_b) = $perlier->format_text("$pair->[1];\n");
+  is $got_a, $got_b, "same code, same output: $pair->[0]";
 }
 
 subtest 'a statement the grammar cannot parse is left as written' => sub {

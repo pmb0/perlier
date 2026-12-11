@@ -2,3 +2,4 @@ vendor/
 share/*.so
 *.o
 corpus-out/
+corpus-report.txt
