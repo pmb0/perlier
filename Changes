@@ -1,0 +1,5 @@
+Revision history for perlier
+
+0.001  not released
+  - Experiment: a Prettier-style formatter for Perl on tree-sitter-perl,
+    with verification by B::Deparse, a comment check and idempotence.

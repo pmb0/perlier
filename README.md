@@ -1,5 +1,7 @@
 # perlier
 
+[![test](https://github.com/pmb0/perlier/actions/workflows/test.yml/badge.svg)](https://github.com/pmb0/perlier/actions/workflows/test.yml)
+
 An opinionated formatter for Perl, in the spirit of Prettier: one style, no
 options except the line width, and the same output for the same code no
 matter how it was laid out before.
@@ -86,9 +88,17 @@ so the modules it uses must be installed (or found with `-I`).
 
 ## Setup
 
-Needs perl 5.36+, Text::Treesitter, IPC::Run3 and libtree-sitter (Homebrew:
-`brew install tree-sitter`). `script/build-grammar` fetches tree-sitter-perl
-and builds `share/tree-sitter-perl.so`.
+Needs perl 5.36+ and libtree-sitter (Homebrew: `brew install tree-sitter`).
+
+```
+git clone https://github.com/pmb0/perlier.git && cd perlier
+cpanm --installdeps .
+script/build-grammar        # fetches tree-sitter-perl, builds share/tree-sitter-perl.so
+prove -l t
+bin/perlier FILE
+```
+
+The comparison below also needs perltidy (`perl xt/readme.pl`).
 
 ## Known limits
 
@@ -106,6 +116,12 @@ and builds `share/tree-sitter-perl.so`.
 - A dist for CPAN (only with the owner's go-ahead): vendor the generated
   grammar and build it at install, recurse into directories, a
   `.perlierignore`, verification without running code.
+
+## License
+
+Copyright (c) 2026 Philipp Busse. Free software under the same terms as
+the Perl 5 programming language system itself: see [LICENSE](LICENSE).
+The corpus is taken from perl-sentry-sdk, see [corpus/README.md](corpus/README.md).
 
 ## perlier and perltidy
 

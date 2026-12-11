@@ -11,7 +11,7 @@ use Time::HiRes qw(time);
 use Perlier;
 
 my $root = "$FindBin::RealBin/..";
-my @inc = @ARGV ? @ARGV : ('/Users/pmb/work/perl-sentry-sdk/lib');
+my @inc = @ARGV ? @ARGV : ("$FindBin::RealBin/../corpus");
 my $p = Perlier->new(inc => \@inc);
 my $unchecked = Perlier->new(verify => 0);
 my @files;

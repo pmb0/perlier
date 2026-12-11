@@ -8,7 +8,7 @@ use Perlier::Verify;
 use File::Temp;
 
 my ($file, @inc) = @ARGV;
-@inc = ('/Users/pmb/work/perl-sentry-sdk/lib') if !@inc;
+@inc = ("$FindBin::RealBin/../corpus") if !@inc;
 my $p = Perlier->new(inc => \@inc);
 my $bytes = do { open my $fh, '<:raw', $file or die; local $/; <$fh> };
 my $res = $p->format_source($bytes);

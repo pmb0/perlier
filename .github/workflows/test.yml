@@ -1,0 +1,21 @@
+name: test
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install libtree-sitter and perl
+        run: brew install tree-sitter perl cpanminus
+      - name: Install Perl dependencies
+        run: cpanm --notest --installdeps .
+      - name: Build the grammar
+        run: script/build-grammar
+      - name: Test
+        run: prove -l t
+      - name: Same code, same output over the corpus
+        run: perl xt/scramble.pl
