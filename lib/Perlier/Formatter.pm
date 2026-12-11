@@ -217,7 +217,7 @@ sub statements ($self, $n) {
     my $type = $k->type;
 
     if (is_tok($k, ';')) {
-      if (@items && $items[-1]{kind} eq 'stmt' && !$items[-1]{semi}) {
+      if (@items && $items[-1]{kind} eq 'stmt') {
         push @{ $items[-1]{doc} }, ';';
         $items[-1]{semi} = 1;
         $items[-1]{last} = $k;
@@ -251,7 +251,19 @@ sub statements ($self, $n) {
       last;
     }
     if ($type eq 'ERROR' || $k->is_missing) {
-      die { unformattable => 'parse error' };
+      # The fragment the grammar gave up on mostly continues the statement
+      # before it: both stay as written, the rest of the block is formatted.
+      my $first = $k;
+      if (@items && $items[-1]{kind} eq 'stmt') {
+        $first = (pop @items)->{first};
+        # what was recorded inside it is superseded
+        @{ $self->{verbatim} } = grep { $_->[1] <= $first->start_row } @{ $self->{verbatim} };
+      }
+      push @items, {
+        doc => [$self->verbatim($first, $k, 'parse error')],
+        first => $first, last => $k, kind => 'stmt', semi => !!1,
+      };
+      next;
     }
 
     # A heredoc's body follows the line of its statement: the statement
@@ -276,9 +288,6 @@ sub statements ($self, $n) {
     if ($ignore_next) {
       $doc = $self->verbatim($k, $k, 'perlier-ignore');
       $ignore_next = !!0;
-    }
-    elsif ($k->has_error) {
-      $doc = $self->verbatim($k, $k, 'parse error');
     }
     else {
       $doc = eval { $self->fmt($k) };
@@ -324,7 +333,7 @@ sub statements ($self, $n) {
 # map/grep a block guessed as an expression would change meaning.
 sub block ($self, $n, $mode, %opt) {
   my @kids = kids($n);
-  if (grep { $_->type eq 'ERROR' || $_->is_missing } @kids) {
+  if (grep { $_->is_missing } @kids) {
     die { unformattable => 'parse error' };
   }
   my @inner = grep { !is_tok($_, '{') && !($_->type eq '}' && !$_->is_named) } @kids;
