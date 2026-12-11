@@ -680,7 +680,14 @@ $PRINTER{assignment_expression} = sub ($self, $n) {
   # Prettier rarely breaks the left side; Perl's are short lists at most
   my $lhs = flat_doc($self->fmt($l));
   my $rhs = $self->fmt($r);
-  return [$lhs, ' ', $op->text, ' ', $rhs] if $BREAKS_ITSELF{ $r->type };
+  if ($BREAKS_ITSELF{ $r->type }) {
+    # Prettier's "fluid" layout: break after the operator only if not even
+    # the first line of the value fits beside it.
+    my $id = group_id();
+    return group([
+      $lhs, ' ', $op->text, group(indent(line()), id => $id), indent_if_break($rhs, $id),
+    ]);
+  }
   return group([$lhs, ' ', $op->text, group(indent([line(), $rhs]))]);
 };
 

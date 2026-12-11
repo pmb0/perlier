@@ -19,6 +19,7 @@ sub print_doc ($doc, %opt) {
   my $pos = 0;
   my @suffix;
   my @cmds = ([0, BREAK, $doc]);
+  my %modes;    # group id => the mode it was printed in
 
   while (@cmds) {
     my ($ind, $mode, $d) = @{ pop @cmds };
@@ -36,13 +37,11 @@ sub print_doc ($doc, %opt) {
       push @cmds, [$ind + 2, $mode, $d->{c}];
     }
     elsif ($t eq 'group') {
-      if ($mode == FLAT && !$d->{brk}) {
-        push @cmds, [$ind, FLAT, $d->{c}];
-        next;
-      }
-      my $next = [$ind, FLAT, $d->{c}];
-      my $fits = !$d->{brk} && _fits($next, \@cmds, $width - $pos, \@suffix);
-      push @cmds, $fits ? $next : [$ind, BREAK, $d->{c}];
+      my $m = $mode == FLAT && !$d->{brk} ? FLAT
+        : !$d->{brk} && _fits([$ind, FLAT, $d->{c}], \@cmds, $width - $pos, \%modes) ? FLAT
+        : BREAK;
+      $modes{ $d->{id} } = $m if defined $d->{id};
+      push @cmds, [$ind, $m, $d->{c}];
     }
     elsif ($t eq 'cgroup') {
       my @states = @{ $d->{states} };
@@ -51,7 +50,7 @@ sub print_doc ($doc, %opt) {
         next;
       }
       my $chosen;
-      if (!$d->{brk} && _fits([$ind, FLAT, $states[0]], \@cmds, $width - $pos, \@suffix)) {
+      if (!$d->{brk} && _fits([$ind, FLAT, $states[0]], \@cmds, $width - $pos, \%modes)) {
         $chosen = [$ind, FLAT, $states[0]];
       }
       else {
@@ -59,7 +58,7 @@ sub print_doc ($doc, %opt) {
         # inside it that must break still do.
         for my $i (1 .. $#states - 1) {
           my $try = [$ind, FLAT, $states[$i]];
-          if (_fits($try, \@cmds, $width - $pos, \@suffix)) {
+          if (_fits($try, \@cmds, $width - $pos, \%modes)) {
             $chosen = $try;
             last;
           }
@@ -69,7 +68,8 @@ sub print_doc ($doc, %opt) {
       push @cmds, $chosen;
     }
     elsif ($t eq 'if_break') {
-      push @cmds, [$ind, $mode, $mode == BREAK ? $d->{brk} : $d->{flat}];
+      my $m = defined $d->{group} ? $modes{ $d->{group} } // FLAT : $mode;
+      push @cmds, [$ind, $mode, $m == BREAK ? $d->{brk} : $d->{flat}];
     }
     elsif ($t eq 'line_suffix') {
       push @suffix, [$ind, $mode, $d->{c}];
@@ -129,7 +129,7 @@ sub _trim_trailing ($out) {
 
 # Whether $next, followed by the rest of the current line from @$rest,
 # fits in $width columns. Stops at the first line that is broken anyway.
-sub _fits ($next, $rest, $width, $suffix) {
+sub _fits ($next, $rest, $width, $modes) {
   my @todo = ($next);
   my $rest_idx = @$rest;
   while ($width >= 0) {
@@ -161,7 +161,8 @@ sub _fits ($next, $rest, $width, $suffix) {
       push @todo, [$ind, $m, $m == BREAK ? $d->{states}[-1] : $d->{states}[0]];
     }
     elsif ($t eq 'if_break') {
-      push @todo, [$ind, $mode, $mode == BREAK ? $d->{brk} : $d->{flat}];
+      my $m = defined $d->{group} ? $modes->{ $d->{group} } // FLAT : $mode;
+      push @todo, [$ind, $mode, $m == BREAK ? $d->{brk} : $d->{flat}];
     }
     elsif ($t eq 'line') {
       return !!1 if $mode == BREAK || $d->{hard};

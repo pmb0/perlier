@@ -16,15 +16,20 @@ use Exporter 'import';
 
 our @EXPORT_OK = qw(
   group conditional_group indent line softline hardline literalline
-  if_break line_suffix break_parent join_docs will_break flat_doc
+  if_break line_suffix break_parent join_docs will_break flat_doc group_id
+  indent_if_break
 );
 our %EXPORT_TAGS = (all => \@EXPORT_OK);
 
 # shouldBreak forces the group (and so every enclosing group) to break,
 # e.g. for blocks that are never printed on one line.
+# id: lets if_break and indent_if_break follow this group's layout.
 sub group ($doc, %opt) {
-  return { t => 'group', c => $doc, brk => !!$opt{break} };
+  return { t => 'group', c => $doc, brk => !!$opt{break}, id => $opt{id} };
 }
+
+my $next_id = 0;
+sub group_id () { return 'g' . ++$next_id }
 
 # Tries each alternative in order and takes the first that fits; the last
 # one is used, broken, when none does. Prettier uses this for "hug the
@@ -49,9 +54,12 @@ sub literalline () {
   return [{ t => 'line', hard => !!1, literal => !!1 }, break_parent()];
 }
 
-sub if_break ($broken, $flat = '') {
-  return { t => 'if_break', brk => $broken, flat => $flat };
+sub if_break ($broken, $flat = '', %opt) {
+  return { t => 'if_break', brk => $broken, flat => $flat, group => $opt{group} };
 }
+
+# Indented only if the group with the given id broke.
+sub indent_if_break ($doc, $id) { return if_break(indent($doc), $doc, group => $id) }
 
 # Deferred until the next newline: trailing comments stay at the end of
 # their line however the rest of the line is laid out.
