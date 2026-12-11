@@ -1,0 +1,465 @@
+package Sentry::Integration::Redis;
+use Sentry::Internal::Base 'Sentry::Integration::Base';
+
+use Sentry::Instrumentation qw(guarded);
+
+use Hash::Util::FieldHash qw(fieldhash);
+use List::Util            qw(any min);
+use Sentry::Instrumentation::Cache
+  qw(byte_size cache_span_context host_and_port ttl);
+use Sentry::DataScrubber             ();
+use Sentry::Internal::Guard          ();
+use Sentry::Instrumentation::Patcher ();
+use Sentry::Internal::JSON           qw(false true);
+use Sentry::Internal::Parameterize   qw(parameterize_key);
+
+# Its wrappers sit between the application and Redis: croak of the client
+# reports the application's line, as without the SDK
+Sentry::Internal::Base::hide_from_carp(__PACKAGE__);
+
+sub origin ($self) {'auto.db.redis'}
+
+# Keys starting with one of these are cache entries: their GET, MGET, SET,
+# SETEX, PSETEX, DEL and UNLINK get a span for Sentry's Caches insight as
+# well
+has cache_prefixes => sub { [] };
+
+# Spans name the command with its key, never the values, which may be
+# anything the application stores
+use constant { _FILTERED => '[Filtered]', _MAX_ARGS => 10, };
+
+# Commands whose first argument is no key, but a credential
+my %SECRET_ARGS = map { $_ => 1 } qw(AUTH);
+
+# Commands whose first argument is a subcommand, e.g. OBJECT ENCODING key
+my %CONTAINER = map { $_ => 1 } qw(
+  ACL CLIENT CLUSTER COMMAND CONFIG FUNCTION LATENCY MEMORY MODULE OBJECT
+  PUBSUB SCRIPT SLOWLOG XGROUP XINFO
+);
+
+# Commands whose arguments are all keys
+my %MULTI_KEY = map { $_ => 1 } qw(DEL MGET TOUCH UNLINK);
+
+my %CACHE_OP = (
+  GET    => 'cache.get',
+  MGET   => 'cache.get',
+  SET    => 'cache.put',
+  SETEX  => 'cache.put',
+  PSETEX => 'cache.put',
+  DEL    => 'cache.remove',
+  UNLINK => 'cache.remove',
+);
+
+# The value of SET key value [options], SETEX key seconds value and PSETEX
+# key milliseconds value
+my %VALUE_INDEX = (SET => 1, SETEX => 2, PSETEX => 2);
+
+use constant _MS_PER_SECOND => 1000;
+
+# The expiry options of SET, as ttl() of Sentry::Instrumentation::Cache
+# takes them
+my %SET_EXPIRY = (
+  EX   => sub ($n) { (in => $n) },
+  PX   => sub ($n) { (in => $n / _MS_PER_SECOND) },
+  EXAT => sub ($n) { (at => $n) },
+  PXAT => sub ($n) { (at => $n / _MS_PER_SECOND) },
+);
+
+# Redis::Fast keeps the server in C; it is recorded when the client sets it
+fieldhash my %Fast_server;
+
+# What differs between the clients: where they keep the connection, and how
+# a synchronous call returns the reply and errors
+my %CLIENT = (
+  Redis => {
+    server   => sub ($redis) { $redis->{server} },
+    database => sub ($redis) { $redis->{current_database} },
+
+    # Dies on errors; in list context, array replies come as list
+    reply => sub ($command, $want, @result) {
+      return ($want && $command eq 'MGET' ? [@result] : $result[0], undef);
+    },
+  },
+  'Redis::Fast' => {
+    server => sub ($redis) { $Fast_server{$redis} },
+
+    # Kept in C; __get_data is the only way to it (see incompatibility)
+    database => sub ($redis) { $redis->__get_data->{current_database} },
+    reply    => sub ($command, $want, @result) { @result[0, 1] },
+  },
+);
+
+sub install ($self) {
+  for my $client (sort keys %CLIENT) {
+
+    # Redis passes the method name (client_setname), Redis::Fast the words
+    # of the command (CLIENT, SETNAME)
+    $self->patch(
+      $client, $client,
+      '__std_cmd',
+      sub ($integration, $orig, $redis, $command, @args) {
+        my $cb = _callback(\@args);
+        my ($name, @words) = split /_/, uc $command;
+        return $integration->_command($client, $redis, $name, [@words, @args],
+          $cb, sub (@cb) { $orig->($redis, $command, @args, @cb) });
+      }
+    );
+
+    # Not sent via __std_cmd
+    for my $method (qw(info keys)) {
+      $self->patch(
+        $client, $client, $method,
+        sub ($integration, $orig, $redis, @args) {
+          my $cb = _callback(\@args);
+          return $integration->_command($client, $redis, uc $method, \@args,
+            $cb, sub (@cb) { $orig->($redis, @args, @cb) },
+            \&_dies_on_error);
+        }
+      );
+    }
+  }
+
+  # Recorded also without client, as connections are usually made before
+  Sentry::Instrumentation::Patcher::when_loaded(
+    'Redis::Fast' => sub {
+      return if $self->is_disabled;
+      Sentry::Instrumentation::Patcher::around(
+        'Redis::Fast',
+        '__connection_info',
+        sub ($orig, $redis, @args) {
+          guarded(sub { $Fast_server{$redis} = join ':', @args[0, 1] });
+          return $orig->($redis, @args);
+        },
+        ref $self
+      );
+    }
+  );
+
+  return;
+}
+
+sub incompatibility ($self, $module) {
+  return undef if $module ne 'Redis::Fast';
+  return Sentry::Integration::Base::missing_api(
+    ['Redis::Fast', qw(__connection_info __get_data)]);
+}
+
+# keys and info of both clients die on errors and return their own values
+sub _dies_on_error ($command, $want, @result) { return (undef, undef) }
+
+# Callbacks make a command non-blocking: the reply is read later, e.g. by
+# wait_all_responses
+sub _callback ($args) {
+  return $args->@* && ref $args->[-1] eq 'CODE' ? pop $args->@* : undef;
+}
+
+sub _command ($self, $client, $redis, $name, $args, $cb, $call,
+  $reply_of = $CLIENT{$client}{reply}) {
+  my $instrumentation = $self->instrumentation;
+  my $parent          = $instrumentation->parent_span;
+
+  # Commands may be sent by the thousand: described only for what records
+  # them
+  my $command = ($parent || $self->breadcrumbs) && guarded(sub {
+    my $described
+      = $self->_describe($client, $redis, $name, $args, !!$parent);
+    $self->instrumentation->add_breadcrumb({
+      type     => 'query',
+      category => 'redis',
+      message  => $described->{query},
+      data     => { 'db.operation.name' => $described->{name} },
+      $described->{parameterized}
+      ? (parameterized => { message => $described->{query} })
+      : (),
+    })
+      if $self->breadcrumbs;
+    return $described;
+  });
+  return $cb ? $call->($cb) : $call->() if !$parent || !$command;
+
+  return $self->_send_non_blocking($command, $parent, $cb, $call) if $cb;
+
+  return $self->_send($command, $call, $reply_of)
+    if defined wantarray || !$command->{cache};
+
+  # Redis returns its reply alike in void and scalar context; without it,
+  # the cache span could not tell whether it hit or wrote
+  my $reply = $self->_send($command, $call, $reply_of);
+  return;
+}
+
+# The spans end when the callback gets the reply. One that never gets it
+# (sending died, the connection was lost and the client dropped its
+# callbacks, the client went away before reading the replies) ends them as
+# failed when it is freed.
+sub _send_non_blocking ($self, $command, $parent, $cb, $call) {
+  my $on_reply = guarded(sub { $self->_start($command, $parent, $cb) });
+  return $call->($on_reply // $cb);
+}
+
+# A blocking command
+sub _send ($self, $command, $call, $reply_of) {
+  my ($name, $args, $cache) = $command->@{qw(name args cache)};
+  my $want = wantarray;
+  my $send = sub ($span) { $call->() };
+
+  my $on_db_finish = sub ($span, $error, @result) {
+    my (undef, $reply_error) = $reply_of->($name, $want, @result);
+    $span->set_status('error') if $span && defined $reply_error;
+  };
+  return $self->instrumentation->in_span($command->{db}, $send, $on_db_finish)
+    if !$cache;
+
+  return $self->instrumentation->in_span(
+    $cache,
+    sub ($cache_span) {
+      $self->instrumentation->in_child_span($cache_span, $command->{db},
+        $send, $on_db_finish);
+    },
+    sub ($span, $error, @result) {
+      return if !$span;
+      my ($reply, $reply_error) = $reply_of->($name, $want, @result);
+      _set_cache_data($span, $name, $args,
+        defined $error || defined $reply_error, $reply);
+      $span->set_status('error') if defined $reply_error;
+    }
+  );
+}
+
+# A non-blocking command: its spans end when the reply arrives. Returns
+# the callback ending them.
+sub _start ($self, $command, $parent, $cb) {
+  my $cache_span = $command->{cache}
+    && $self->instrumentation->start_child_span($parent, $command->{cache});
+  my $db_span = $self->instrumentation->start_child_span($cache_span || $parent,
+    $command->{db});
+
+  my $finish = sub ($failed, $reply = undef) {
+    _set_cache_data($cache_span, $command->{name}, $command->{args}, $failed,
+      $reply)
+      if $cache_span;
+    for my $span (grep {defined} $db_span, $cache_span) {
+      $span->set_status('error') if $failed;
+      $span->end;
+    }
+  };
+  my $unanswered = Sentry::Internal::Guard->new(sub (@) { $finish->(1) });
+  return sub (@reply) {
+    my ($reply, $error) = @reply;
+    $unanswered->dismiss;
+    guarded(sub { $finish->(defined $error, $reply) });
+    return $cb->(@reply);
+  };
+}
+
+# The command's name, arguments and description, and with $spans the span
+# contexts
+sub _describe ($self, $client, $redis, $name, $args, $spans) {
+  if ($CONTAINER{$name} && $args->@*) {
+    my ($subcommand, @rest) = $args->@*;
+    ($name, $args) = ("$name " . uc($subcommand // ''), \@rest);
+  }
+  # Without send_default_pii, the query is parameterized and not scrubbed:
+  # Spec: foundations/data-scrubbing/#parameterization-in-the-sdk
+  my $parameterized = _safe_command($name, $args, \&parameterize_key);
+  my $as_is = !Sentry::DataScrubber->from_current_client->send_default_pii;
+  my $query
+    = $as_is ? $parameterized : _safe_command($name, $args, sub ($key) {$key});
+  my %command
+    = (name => $name, args => $args, query => $query, parameterized => $as_is,);
+  return \%command if !$spans;
+  my %text = ('db.query.text' => $query);
+
+  my ($host, $port) = host_and_port($CLIENT{$client}{server}->($redis));
+  my $database = $CLIENT{$client}{database}->($redis) // 0;
+  $command{db} = {
+    op          => 'db.query',
+    description => $parameterized,
+    data        => {
+      'db.system.name'    => 'redis',
+      'db.driver.name'    => $client,
+      'db.operation.name' => $name,
+      'db.namespace'      => "$database",
+      $as_is ? () : %text,
+      defined $host
+      ? ('server.address' => $host, 'server.port' => $port)
+      : (),
+    },
+    parameterized => $as_is ? \%text : {},
+  };
+
+  my $op       = $CACHE_OP{$name};
+  my @keys     = !$op ? () : $MULTI_KEY{$name} ? $args->@* : $args->[0];
+  my $prefixes = $self->cache_prefixes;
+  $command{cache} = {
+    cache_span_context($op, \@keys, $as_is ? () : %text,
+      defined $host
+      ? ('network.peer.address' => $host, 'network.peer.port' => $port)
+      : ())->%*,
+    parameterized => $as_is ? \%text : {},
+    }
+    if any {
+      my $key = $_;
+      defined $key && any { index($key, $_) == 0 } $prefixes->@*
+    } @keys;
+
+  return \%command;
+}
+
+# As shown in Sentry: the key as $shown->($key), but neither values nor
+# credentials
+sub _safe_command ($name, $args, $shown) {
+  my $count = min(scalar $args->@*, _MAX_ARGS);
+  return join ' ', $name, map {
+    $_ == 0 && !$SECRET_ARGS{$name}
+      ? "'" . ($shown->($args->[0]) // '') . "'"
+      : _FILTERED
+  } 0 .. $count - 1;
+}
+
+# Failed commands tell nothing about the cache: a hit rate counting them as
+# misses would be wrong
+sub _set_cache_data ($span, $name, $args, $failed, $reply) {
+  return if $failed;
+  my $op = $CACHE_OP{$name};
+
+  if ($op eq 'cache.get') {
+    my @values = grep {defined} $name eq 'MGET' ? ($reply // [])->@* : $reply;
+    $span->set_attribute('cache.hit'       => @values ? true : false);
+    $span->set_attribute('cache.item_size' => byte_size(@values)) if @values;
+  } elsif ($op eq 'cache.put') {
+    my $written = _written($name, $args, $reply);
+    $span->set_attribute('cache.write' => $written ? true : false)
+      if defined $written;
+    my $value = $args->[$VALUE_INDEX{$name}];
+    $span->set_attribute('cache.item_size' => byte_size($value))
+      if defined $value;
+    my $ttl = _ttl($name, $args);
+    $span->set_attribute('cache.ttl' => $ttl) if defined $ttl;
+  } else {
+    $span->set_attribute('cache.write' => $reply ? true : false);
+  }
+  return;
+}
+
+# Of the expiry a write sets; none for a key that never expires or keeps
+# its time to live (KEEPTTL)
+sub _ttl ($name, $args) {
+  my $number = qr/\A[0-9]+\z/;
+  if ($name eq 'SET') {
+    for my $i (2 .. $#$args - 1) {
+      my $expiry = $SET_EXPIRY{ uc($args->[$i] // '') } or next;
+      my $n      = $args->[$i + 1];
+      return defined $n && $n =~ $number ? ttl($expiry->($n)) : undef;
+    }
+    return undef;
+  }
+  my $n = $args->[1];    # SETEX and PSETEX: key, time, value
+  return undef if !defined $n || $n !~ $number;
+  return ttl(in => $name eq 'PSETEX' ? $n / _MS_PER_SECOND : $n);
+}
+
+# SET with NX or XX replies nil if it did not write; with GET, it replies the
+# old value instead, which tells nothing then
+sub _written ($name, $args, $reply) {
+  return 1 if $name ne 'SET';
+  my %options = map { (uc($_ // '') => 1) } $args->@[2 .. $#$args];
+  return 1     if !$options{NX} && !$options{XX};
+  return undef if $options{GET};
+  return defined $reply;
+}
+
+Sentry::Internal::Base::clean_namespace(__PACKAGE__);
+
+1;
+
+=encoding utf8
+
+=head1 NAME
+
+Sentry::Integration::Redis - Spans and breadcrumbs for Redis commands
+
+=head1 SYNOPSIS
+
+  use Sentry::Integration::Redis;
+
+  Sentry::SDK->init({
+    integrations => [
+      Sentry::Integration::Redis->new(cache_prefixes => ['cache:']),
+    ],
+  });
+
+=head1 DESCRIPTION
+
+Enabled by default. Records every command sent by L<Redis> or
+L<Redis::Fast> as span (op C<db.query>, C<db.system.name> C<redis>) and
+breadcrumb (category C<redis>). The span is named after the command with
+its first argument, usually the key; further arguments, i.e. values, are replaced by C<[Filtered]>, as are
+the arguments of C<AUTH>. In the name, the parts of the key that look like
+ids or tokens (e.g. session ids) are replaced by C<*>, as span names are
+not scrubbed on the server (see
+L<https://develop.sentry.dev/sdk/foundations/data-scrubbing/#fields-without-server-side-scrubbing>);
+C<db.query.text> and the breadcrumb are the same text, with
+L<Sentry::SDK/send_default_pii> with the key as it is. Commands with a
+subcommand count it to the command, e.g. C<OBJECT ENCODING 'user:*'>.
+Spans carry the attributes C<db.system.name> (C<redis>), C<db.driver.name>
+(the client class), C<db.operation.name> (the command), C<db.namespace>
+(the database index), C<db.query.text> and C<server.address> and
+C<server.port> of TCP connections; cache spans C<db.query.text> as well.
+Breadcrumbs carry C<db.operation.name>. Failed commands get the status
+C<error>.
+
+Commands with a callback (pipelining) are recorded as well: their spans end
+when the reply has been read, e.g. by C<wait_all_responses>. Each command
+is sent right away, so every command has a span of its own, also inside
+C<MULTI> ... C<EXEC>.
+
+Subscriptions (C<subscribe>, C<psubscribe>, C<wait_for_messages>) are not
+recorded.
+
+The integration relies on internals of the clients (C<__std_cmd>, and of
+Redis::Fast also C<__connection_info> and C<__get_data>). If a release
+lacks them, it warns and disables itself, for both clients.
+
+=head1 ATTRIBUTES
+
+See also L<Sentry::Integration::Base/"ATTRIBUTES">.
+
+=head2 cache_prefixes
+
+  Sentry::Integration::Redis->new(cache_prefixes => ['cache:', 'session:']);
+
+Redis used as cache: commands on keys starting with one of these prefixes
+get a span for Sentry's Caches insight as well, around their C<db.query>
+span: C<cache.get> for C<GET> and C<MGET> (with C<cache.hit> and
+C<cache.item_size>), C<cache.put> for C<SET>, C<SETEX> and C<PSETEX> (with
+C<cache.write>, C<cache.item_size> and, if they set an expiry,
+C<cache.ttl>: seconds from the write, rounded up, also of C<EXAT> and
+C<PXAT>; none with C<KEEPTTL>), C<cache.remove> for C<DEL> and
+C<UNLINK> (with C<cache.write>). Their name and C<cache.key> are
+the keys. Failed commands record neither C<cache.hit> nor C<cache.write>,
+and C<SET> with C<NX> or C<XX> and C<GET> no C<cache.write>, as its reply
+does not tell. An array reference; default: none.
+
+=head1 METHODS
+
+=head2 install
+
+See L<Sentry::Integration::Base/"install">.
+
+=head2 incompatibility
+
+See L<Sentry::Integration::Base/"incompatibility">.
+
+=head1 SPAN ORIGIN
+
+=over
+
+=item origin
+
+The spans of this integration have the origin C<auto.db.redis> (see
+L<Sentry::Integration::Base/"origin">).
+
+=back
+
+=cut
