@@ -358,7 +358,12 @@ sub list_items ($self, @nodes) {
   my $last_tok;
   my @leading;
   my $trailing_comma = !!0;
+  my $prev;
+  my $blank = !!0;
   for my $k (@nodes) {
+    # A blank line before an item (or its comments) is kept, as in Prettier.
+    $blank = 1 if $prev && !$cur && !@leading && $k->start_row > last_row($prev) + 1;
+    $prev = $k;
     if (is_tok($k, ',')) {
       if ($cur) { push @items, $cur; $cur = undef }
       $trailing_comma = 1;
@@ -372,8 +377,12 @@ sub list_items ($self, @nodes) {
       next;
     }
     if ($k->type eq 'comment') {
-      if ($last_tok && $k->start_row == last_row($last_tok) && !$cur && @items) {
+      my $same_line = $last_tok && $k->start_row == last_row($last_tok);
+      if ($same_line && !$cur && @items) {
         push @{ $items[-1]{trailing} }, $k->text;
+      }
+      elsif ($same_line && $cur && defined $cur->{parts}[-1]) {
+        push @{ $cur->{trailing} }, $k->text;
       }
       elsif ($cur) {
         die { unformattable => 'comment inside a list element' };
@@ -387,9 +396,11 @@ sub list_items ($self, @nodes) {
     if ($cur && defined $cur->{parts}[-1]) {
       die { unformattable => 'list elements without separator' };
     }
-    $cur //= { parts => [undef], nodes => [], leading => [splice @leading], trailing => [] };
+    if (!$cur) {
+      $cur = { parts => [undef], leading => [splice @leading], trailing => [], blank => $blank };
+      $blank = !!0;
+    }
     $cur->{parts}[-1] = $k;
-    push @{ $cur->{nodes} }, $k;
     $last_tok = $k;
   }
   push @items, $cur if $cur;
@@ -401,7 +412,8 @@ sub list_items ($self, @nodes) {
 
 sub item_doc ($self, $item, $expand_last = !!0) {
   my @parts = @{ $item->{parts} };
-  my @docs = map { $self->fmt($_) } @parts[0 .. $#parts - 1];
+  # Hugged, only the last part may break: `KEY => sub {` stays on one line.
+  my @docs = map { $expand_last ? flat_doc($self->fmt($_)) : $self->fmt($_) } @parts[0 .. $#parts - 1];
   push @docs, $expand_last ? $self->expanded($parts[-1]) : $self->fmt($parts[-1]);
   return join_docs(' => ', @docs);
 }
@@ -415,7 +427,23 @@ sub expanded ($self, $n) {
 
 sub _huggable_item ($item) {
   my $last = $item->{parts}[-1];
-  return $HUGGABLE{ $last->type } && $last->child_count > 2;
+  return !!0 if !$HUGGABLE{ $last->type };
+  # [] and {} have nothing to expand
+  return $last->type eq 'anonymous_subroutine_expression' || $last->child_count > 2;
+}
+
+my %BARE_LIST = map { $_ => 1 } qw(
+  map_grep_expression sort_expression ambiguous_function_call_expression
+  return_expression list_expression
+);
+
+sub _ends_in_bare_list ($n) {
+  while ($n) {
+    return !!1 if $BARE_LIST{ $n->type };
+    my @kids = kids($n);
+    $n = $kids[-1];
+  }
+  return !!0;
 }
 
 # open + items + close, Prettier style: flat if it fits, else one item
@@ -427,12 +455,14 @@ sub list_doc ($self, $open, $close, $nodes, %opt) {
   return "$open$close" if !@items && !@dangling;
 
   my $comments = @dangling || grep { @{ $_->{leading} } || @{ $_->{trailing} } } @items;
-  my $trailing = $opt{trailing_comma} && (@items > 1 || $l->{trailing_comma}) ? if_break(',') : '';
+  # A comma after `map {...} @x` would join map's list, not ours
+  my $trailing = $opt{trailing_comma} && @items && !_ends_in_bare_list($items[-1]{parts}[-1]) ? if_break(',') : '';
   my $pad = $opt{spaced} ? line() : softline();
 
   my @docs = map { $self->item_doc($_) } @items;
   my @body;
   for my $i (0 .. $#items) {
+    push @body, softline() if $i && $items[$i]{blank};
     push @body, map { [$_, hardline()] } @{ $items[$i]{leading} };
     push @body, $docs[$i];
     push @body, $i < $#items ? ',' : $trailing;
@@ -468,7 +498,7 @@ sub bare_list_doc ($self, $head, $nodes) {
   return $head if !@items;
   my $sep = length $head ? ' ' : '';
   my @docs = map { $self->item_doc($_) } @items;
-  my $tail = $l->{trailing_comma} ? ',' : '';
+  my $tail = '';
   my ($first, @others) = @docs;
   my $broken = sub (%opt) {
     return [$head, $sep, $first, $tail] if !@others;
@@ -502,7 +532,7 @@ sub delimited ($self, $n, %opt) {
   # `+{` and friends: keep whatever precedes the delimiter
   while (@kids && !is_tok($kids[0], $open)) { $prefix .= shift(@kids)->text }
   my @inner = inside($n, $open, $close);
-  return [$prefix, $self->list_doc($open, $close, \@inner, %style, trailing_comma => 1, hug => 1, %opt)];
+  return [$prefix, $self->list_doc($open, $close, \@inner, %style, trailing_comma => 1, %opt)];
 }
 
 $PRINTER{anonymous_array_expression} = sub ($self, $n) { $self->delimited($n) };
@@ -647,7 +677,8 @@ $PRINTER{assignment_expression} = sub ($self, $n) {
   my @kids = kids($n);
   return $self->generic($n) if @kids != 3;
   my ($l, $op, $r) = @kids;
-  my $lhs = $self->fmt($l);
+  # Prettier rarely breaks the left side; Perl's are short lists at most
+  my $lhs = flat_doc($self->fmt($l));
   my $rhs = $self->fmt($r);
   return [$lhs, ' ', $op->text, ' ', $rhs] if $BREAKS_ITSELF{ $r->type };
   return group([$lhs, ' ', $op->text, group(indent([line(), $rhs]))]);
@@ -668,7 +699,10 @@ sub postfix ($self, $n) {
   my @kids = kids($n);
   return $self->generic($n) if @kids != 3;
   my ($e, $kw, $c) = @kids;
-  return group([$self->fmt($e), indent([line(), $kw->text, ' ', $self->fmt($c)])]);
+  my $expr = $self->fmt($e);
+  # foo(sub {\n ...\n}) if COND: the modifier follows the closing line
+  return [$expr, ' ', $kw->text, ' ', $self->fmt($c)] if will_break($expr);
+  return group([$expr, indent([line(), $kw->text, ' ', $self->fmt($c)])]);
 }
 $PRINTER{postfix_conditional_expression} = \&postfix;
 $PRINTER{postfix_loop_expression}        = \&postfix;
@@ -692,7 +726,11 @@ sub _sub_parts ($self, $n, $mode, %opt) {
   for my $k (kids($n)) {
     my $t = $k->type;
     if    ($t eq 'block')     { push @out, ' ', $self->block($k, $mode, %opt) }
-    elsif ($t eq 'signature') { push @out, ' ', $self->fmt($k) }
+    elsif ($t eq 'signature') {
+      # A hugged sub keeps its signature on the line, like Prettier's
+      # parameters of a hugged function: if it does not fit, nothing is hugged.
+      push @out, ' ', $opt{break} ? flat_doc($self->fmt($k)) : $self->fmt($k);
+    }
     elsif (is_tok($k, 'sub')) { push @out, 'sub' }
     elsif (is_tok($k, ':'))   { push @out, ' :' }
     elsif ($t eq 'attrlist')  { push @out, $k->text }

@@ -16,7 +16,7 @@ use Exporter 'import';
 
 our @EXPORT_OK = qw(
   group conditional_group indent line softline hardline literalline
-  if_break line_suffix break_parent join_docs will_break
+  if_break line_suffix break_parent join_docs will_break flat_doc
 );
 our %EXPORT_TAGS = (all => \@EXPORT_OK);
 
@@ -66,6 +66,21 @@ sub join_docs ($sep, @docs) {
     push @out, $docs[$i];
   }
   return \@out;
+}
+
+# The doc as printed flat, with its lines no longer able to break (Prettier's
+# removeLines). Hard lines stay.
+sub flat_doc ($doc) {
+  return $doc if !ref $doc;
+  return [map { flat_doc($_) } @$doc] if ref $doc eq 'ARRAY';
+  my $t = $doc->{t};
+  return $doc->{hard} ? $doc : $doc->{soft} ? '' : ' ' if $t eq 'line';
+  return flat_doc($doc->{c}) if $t eq 'group';
+  return { %$doc, c => flat_doc($doc->{c}) } if $t eq 'indent';
+  return flat_doc($doc->{states}[0]) if $t eq 'cgroup';
+  return flat_doc($doc->{flat}) if $t eq 'if_break';
+  return { %$doc, c => flat_doc($doc->{c}) } if $t eq 'line_suffix';
+  return $doc;
 }
 
 # Whether the doc contains a forced break, which makes any group around it
