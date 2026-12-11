@@ -8,5 +8,6 @@ if [ ! -d vendor/tree-sitter-perl ]; then
   mkdir -p vendor
   git clone -q --depth 1 -b "$REV" https://github.com/tree-sitter-perl/tree-sitter-perl.git vendor/tree-sitter-perl
 fi
+mkdir -p share
 perl -MText::Treesitter::Language -e \
   'Text::Treesitter::Language::build("share/tree-sitter-perl.so", "vendor/tree-sitter-perl")'

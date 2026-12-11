@@ -8,7 +8,7 @@ jobs:
   test:
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Install libtree-sitter and perl
         run: brew install tree-sitter perl cpanminus
       - name: Install Perl dependencies
