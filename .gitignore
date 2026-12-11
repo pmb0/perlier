@@ -1,0 +1,4 @@
+vendor/
+share/*.so
+*.o
+corpus-out/

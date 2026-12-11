@@ -1,0 +1,27 @@
+#!/usr/bin/env perl
+# Debug aid: shows why a file is refused (deparse diff, or the second pass).
+use v5.36;
+use FindBin;
+use lib "$FindBin::RealBin/../lib";
+use Perlier;
+use Perlier::Verify;
+use File::Temp;
+
+my ($file, @inc) = @ARGV;
+@inc = ('/Users/pmb/work/perl-sentry-sdk/lib') if !@inc;
+my $p = Perlier->new(inc => \@inc);
+my $bytes = do { open my $fh, '<:raw', $file or die; local $/; <$fh> };
+my $res = $p->format_source($bytes);
+say $res->status, ': ', $res->reason // '';
+my $v = Perlier::Verify->new(inc => \@inc);
+my ($a, $b);
+if (($res->reason // '') eq 'not idempotent') {
+  ($a, $b) = ($res->output, Encode::encode('UTF-8', $res->second));
+}
+else {
+  (undef, $a) = $v->deparse($bytes);
+  (undef, $b) = $v->deparse($res->output);
+}
+my ($fa, $fb) = (File::Temp->new, File::Temp->new);
+print $fa $a; print $fb $b; close $fa; close $fb;
+system 'diff', '-u', $fa->filename, $fb->filename;

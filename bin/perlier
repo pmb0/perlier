@@ -1,0 +1,63 @@
+#!/usr/bin/env perl
+use v5.36;
+use FindBin;
+use lib "$FindBin::RealBin/../lib";
+
+use Getopt::Long qw(:config bundling no_ignore_case);
+use Perlier;
+
+my %opt = (width => 80, inc => []);
+GetOptions(
+  'check'    => \$opt{check},
+  'write|w'  => \$opt{write},
+  'width=i'  => \$opt{width},
+  'I=s@'     => $opt{inc},
+  'help|h'   => \$opt{help},
+) or usage(2);
+usage(0) if $opt{help};
+usage(2) if !@ARGV || ($opt{check} && $opt{write});
+
+sub usage ($code) {
+  print {$code ? *STDERR : *STDOUT} <<~'USAGE';
+    usage: perlier [--check | --write] [--width N] [-I dir]... FILE...
+      (default)  print the formatted file to stdout
+      --check    list files that are not formatted; exit 1 if any
+      --write    rewrite files in place
+      --width    line width (default 80)
+      -I dir     library path for compiling the code to verify it
+    A change perlier cannot prove equivalent is refused (exit 2).
+    USAGE
+  exit $code;
+}
+
+my $perlier = Perlier->new(width => $opt{width}, inc => $opt{inc});
+my $exit = 0;
+for my $file (@ARGV) {
+  my $bytes = do {
+    open my $fh, '<:raw', $file or die "$file: $!\n";
+    local $/;
+    <$fh>;
+  };
+  my $res = $perlier->format_source($bytes);
+  if ($res->is_refused) {
+    warn "$file: refused: " . $res->reason . "\n";
+    $exit = 2;
+    print $bytes if !$opt{check} && !$opt{write};
+    next;
+  }
+  if ($opt{check}) {
+    if ($res->changed) { say $file; $exit ||= 1 }
+  }
+  elsif ($opt{write}) {
+    next if !$res->changed;
+    open my $fh, '>:raw', "$file.perlier-tmp" or die "$file: $!\n";
+    print {$fh} $res->output;
+    close $fh or die "$file: $!\n";
+    rename "$file.perlier-tmp", $file or die "$file: $!\n";
+  }
+  else {
+    binmode STDOUT, ':raw';
+    print $res->output;
+  }
+}
+exit $exit;

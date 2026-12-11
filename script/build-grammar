@@ -1,0 +1,12 @@
+#!/bin/sh
+# Fetches tree-sitter-perl (release branch: carries the generated parser.c)
+# and compiles it into share/tree-sitter-perl.so for Text::Treesitter.
+set -eu
+cd "$(dirname "$0")/.."
+REV=${TREE_SITTER_PERL_REV:-release}
+if [ ! -d vendor/tree-sitter-perl ]; then
+  mkdir -p vendor
+  git clone -q --depth 1 -b "$REV" https://github.com/tree-sitter-perl/tree-sitter-perl.git vendor/tree-sitter-perl
+fi
+perl -MText::Treesitter::Language -e \
+  'Text::Treesitter::Language::build("share/tree-sitter-perl.so", "vendor/tree-sitter-perl")'
