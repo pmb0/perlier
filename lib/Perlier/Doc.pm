@@ -18,9 +18,9 @@ no warnings qw(experimental::signatures);
 use Exporter 'import';
 
 our @EXPORT_OK = qw(
-  group conditional_group indent line softline hardline literalline
-  if_break line_suffix break_parent join_docs will_break flat_doc group_id
-  indent_if_break
+  group conditional_group indent line softline hardline literalline if_break
+  line_suffix break_parent join_docs will_break flat_doc group_id
+  indent_if_break fill
 );
 our %EXPORT_TAGS = (all => \@EXPORT_OK);
 
@@ -41,6 +41,13 @@ sub group_id () {
 # last argument" layouts.
 sub conditional_group (@states) {
   return { t => 'cgroup', states => \@states, brk => !!0 };
+}
+
+# Content and separators, alternating, as Prettier's fill: a separator
+# breaks only when the content after it does not fit on the line, so that
+# as much content as fits goes on each line.
+sub fill (@parts) {
+  return { t => 'fill', parts => \@parts };
 }
 
 sub indent ($doc) {
@@ -113,6 +120,7 @@ sub flat_doc ($doc) {
   my $t = $doc->{t};
   return $doc->{hard} ? $doc : $doc->{soft} ? '' : ' ' if $t eq 'line';
   return flat_doc($doc->{c}) if $t eq 'group';
+  return flat_doc($doc->{parts}) if $t eq 'fill';
   return { %$doc, c => flat_doc($doc->{c}) } if $t eq 'indent';
   return flat_doc($doc->{states}[0]) if $t eq 'cgroup';
   return flat_doc($doc->{flat}) if $t eq 'if_break';
@@ -136,6 +144,7 @@ sub will_break ($doc) {
     return !!1 if ($t eq 'group' || $t eq 'cgroup') && $d->{brk};
     return !!1 if $t eq 'line' && $d->{hard};
     push @todo, $d->{c} if exists $d->{c};
+    push @todo, @{$d->{parts}} if $t eq 'fill';
     push @todo, $d->{states}[0] if $t eq 'cgroup';
     push @todo, $d->{brk}, $d->{flat} if $t eq 'if_break';
   }

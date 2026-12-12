@@ -2,6 +2,13 @@ Revision history for Perlier
 
 {{$NEXT}}
 
+    - qw(...) is formatted like a list of numbers in Prettier: on one line
+      if it fits, with single spaces, else filled, as many words per line
+      as fit, closing delimiter on its own line; as the last argument it
+      hugs, as in `use POSIX qw(`. Its delimiter stays. Verification
+      compares its words, so no B::Deparse run is needed for that.
+    - The list of a for loop hugs its last item, as Prettier's
+      `for (const x of [`: `for my $x (qw(` or `for my $x ([`.
     - As Prettier: --write writes a file in place, keeping its inode, so
       hardlinks, owner, ACLs and file watchers keep working.
     - As Prettier: an operator chain after return that does not fit goes

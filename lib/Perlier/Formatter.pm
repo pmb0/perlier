@@ -20,23 +20,20 @@ use Perlier::Doc qw(:all);
 # keeps the comment where it was relative to its neighbours.
 my %COMMENT_AWARE = map { $_ => 1 } qw(
   source_file block block_statement function_call_expression
-  func1op_call_expression
-  postfix_conditional_expression postfix_loop_expression postfix_for_expression
-  method_call_expression
-  anonymous_array_expression anonymous_hash_expression
-  parenthesized_expression signature binary_expression
-  lowprec_logical_expression equality_expression relational_expression
-  return_expression
+  func1op_call_expression postfix_conditional_expression postfix_loop_expression
+  postfix_for_expression method_call_expression quoted_word_list
+  anonymous_array_expression anonymous_hash_expression parenthesized_expression
+  signature binary_expression lowprec_logical_expression equality_expression
+  relational_expression return_expression
 );
 
 # Leaves of the syntax that are printed exactly as written: their insides
 # are whitespace-significant or not understood by the grammar at all.
 my %VERBATIM = map { $_ => 1 } qw(
-  comment pod string_literal interpolated_string_literal quoted_word_list
-  match_regexp substitution_regexp quoted_regexp transliteration_expression
-  command_string heredoc_token command_heredoc_token heredoc_content
-  data_section number version prototype attrlist fileglob_expression
-  unterminated_quote ERROR
+  comment pod string_literal interpolated_string_literal match_regexp
+  substitution_regexp quoted_regexp transliteration_expression command_string
+  heredoc_token command_heredoc_token heredoc_content data_section number
+  version prototype attrlist fileglob_expression unterminated_quote ERROR
 );
 
 # Items too plain to break
@@ -47,7 +44,7 @@ my %SHORT = map { $_ => 1 } qw(
 
 my %HUGGABLE = map { $_ => 1 } qw(
   anonymous_subroutine_expression anonymous_hash_expression
-  anonymous_array_expression
+  anonymous_array_expression quoted_word_list
 );
 
 # Operators that chain into one flat group, by precedence level: a && b
@@ -142,9 +139,12 @@ sub leaf_text ($self, $n) {
   return $n->text;
 }
 
-# qw(a\n b), qr{\n...}x: a literal over several lines, printed as written
+# qr{\n...}x, "a\n b": a literal over several lines, printed as written
 sub _multiline_literal ($n) {
-  return $VERBATIM{$n->type} && index($n->text, "\n") >= 0;
+  return !!0 if index($n->text, "\n") < 0;
+  return (
+    $VERBATIM{$n->type} || ($n->type eq 'quoted_word_list' && !_qw_parts($n))
+  );
 }
 
 sub _holds_multiline_literal ($item) {
@@ -199,19 +199,18 @@ my %TIGHT = map { $_ => 1 } qw(
   refalias_variable coderef_call_expression refgen_expression unary_expression
   postinc_expression preinc_expression postdec_expression predec_expression
   function method filehandle readline_expression stub_expression
-  func0op_call_expression label autoquoted_bareword bareword package
-  identifier boolean filename mandatory_parameter slurpy_parameter
-  named_parameter attribute attribute_name yadayada
+  func0op_call_expression label autoquoted_bareword bareword package identifier
+  boolean filename mandatory_parameter slurpy_parameter named_parameter
+  attribute attribute_name yadayada
 );
 my %SPACED = map { $_ => 1 } qw(
   list_expression func1op_call_expression logical_not_expression
   localization_expression undef_expression require_expression
-  require_version_expression goto_expression loopex_expression
-  indirect_object optional_parameter variable_group use_version_statement
-  package_statement phaser_statement class_phaser_statement class_statement
-  role_statement for_statement cstyle_for_statement try_statement
-  defer_statement async_block_expression
-  await_expression statement_label
+  require_version_expression goto_expression loopex_expression indirect_object
+  optional_parameter variable_group use_version_statement package_statement
+  phaser_statement class_phaser_statement class_statement role_statement
+  for_statement cstyle_for_statement try_statement defer_statement
+  async_block_expression await_expression statement_label
 );
 
 # The rule generic printing follows for a node type: tight, spaced, or
@@ -227,15 +226,15 @@ sub has_printer ($type) {
 
 # Words after which `(` is not a call's: `my (...)`, `if (...)`.
 my %SPACED_BEFORE_PAREN = map { $_ => 1 } qw(
-  my our local state return if unless while until for foreach elsif catch
-  and or not xor x lt gt le ge eq ne cmp
+  my our local state return if unless while until for foreach elsif catch and or
+  not xor x lt gt le ge eq ne cmp
 );
 
 # Character pairs that would fuse into another operator when written
 # together: `- -1` must not become `--1`, `! ~$x` not `!~$x`.
 my %FUSES = map { $_ => 1 } qw(
-  -- ++ -> -= += *= /= .= %= &= |= ^= ** << >> <= >= == != =~ !~ ~~ && || //
-  .. :: =>
+  -- ++ -> -= += *= /= .= %= &= |= ^= ** << >> <= >= == != =~ !~ ~~ && || // ..
+  :: =>
 );
 
 # Token by token, spaced by the kinds of the neighbouring tokens only, never
@@ -421,9 +420,9 @@ sub _holds_own_body ($stmt) {
 
 sub _heredoc_balance ($self, $n) {
   my ($from, $to) = ($n->start_char, $n->end_char);
-  return map {
-    _count_between($self->{heredocs}{$_}, $from, $to)
-  } qw(tokens bodies);
+  return map { _count_between($self->{heredocs}{$_}, $from, $to) } qw(
+    tokens bodies
+  );
 }
 
 # How many of the sorted @$at lie in [$from, $to)
@@ -846,19 +845,25 @@ sub item_doc ($self, $item, $expand_last = !!0) {
 # expansion": foo($x, sub {\n ...\n}) instead of breaking every argument.
 sub expanded ($self, $n) {
   return $self->fmt($n) if _multiline_literal($n);
+  my $t = $n->type;
   return $self->anon_sub($n, break => 1)
-    if $n->type eq 'anonymous_subroutine_expression';
+    if $t eq 'anonymous_subroutine_expression';
+  return $self->word_list($n, break => 1) if $t eq 'quoted_word_list';
   return $self->delimited($n, break => 1);
 }
 
 sub _huggable_item ($item) {
   my $last = $item->{parts}[-1];
   return !!1 if _multiline_literal($last);
-  return !!0 if !$HUGGABLE{$last->type};
-  # [] and {} have nothing to expand
-  return (
-    $last->type eq 'anonymous_subroutine_expression' || $last->child_count > 2
-  );
+  my $t = $last->type;
+  return !!0 if !$HUGGABLE{$t};
+  return !!1 if $t eq 'anonymous_subroutine_expression';
+  # [], {} and qw() have nothing to expand
+  if ($t eq 'quoted_word_list') {
+    my $qw = _qw_parts($last);
+    return !!($qw && @{$qw->{words}});
+  }
+  return $last->child_count > 2;
 }
 
 # As Prettier: the last item expands, unless the one before it is of the
@@ -1227,6 +1232,11 @@ sub delimited ($self, $n, %opt) {
   }
   my @inner = inside($n, $open, $close);
   my $block_like = $open eq '{' && _block_like_braces(\@inner);
+  # [qw(...)] is one literal to the reader: an array ref of words
+  my $words =
+    $open eq '[' && @inner == 1 && $inner[0]->type eq 'quoted_word_list';
+  return [$prefix, '[', $self->word_list($inner[0], break => 1), ']']
+    if $words && $opt{break} && _qw_parts($inner[0]);
   return [
     $prefix,
     $self->list_doc(
@@ -1236,6 +1246,7 @@ sub delimited ($self, $n, %opt) {
       %style,
       trailing_comma => !$block_like,
       break => $open eq '{' && _written_broken($kids[0], \@inner),
+      hug => $words,
       %opt,
     ),
   ];
@@ -1246,6 +1257,54 @@ sub delimited ($self, $n, %opt) {
 # is not undone when the keys would fit on one line
 sub _written_broken ($open, $inner) {
   return @$inner && $inner->[0]->start_row > $open->start_row;
+}
+
+# qw(...) as Prettier's arrays of numbers: on one line if it fits, else
+# filled, as many words per line as fit, the closing delimiter on a line of
+# its own. Perl splits the words at any run of whitespace, and reads a `#`
+# among them as a word.
+sub word_list ($self, $n, %opt) {
+  my $qw = _qw_parts($n) // return $self->leaf_text($n);
+  my ($head, $close, $words) = @$qw{qw(head close words)};
+  return "$head$close" if !@$words;
+  return group(
+    [
+      $head,
+      indent([softline(), fill(@{join_docs(line(), @$words)})]),
+      softline(),
+      $close,
+    ],
+    break => !!$opt{break},
+  );
+}
+
+$PRINTER{quoted_word_list} = sub ($self, $n) { $self->word_list($n) };
+
+# `qw` with its delimiters and words; undef for one to keep as written
+sub _qw_parts ($n) {
+  my (undef, $open, @rest) = kids($n);
+  my $close = pop @rest;
+  return undef
+    if !$close ||
+      $close->is_named ||
+      grep { $_->type ne 'string_content' } @rest;
+  # `qw #...`: a comment, the delimiter follows on a later line
+  return undef if $open->is_named;
+  my $text = $n->text;
+  my $from = $n->start_char;
+  my $inner = substr $text,
+    $open->end_char - $from,
+    $close->start_char - $open->end_char;
+  # Perl's own whitespace (isSPACE); any other character belongs to a word
+  my @words = grep { length } split /[ \t\n\x0B\f\r]+/, $inner;
+  # qw(a\ ) must not become qw(a\), where `\)` escapes the delimiter
+  return undef if @words && $words[-1] =~ /(?<!\\)(?:\\\\)*\\\z/;
+  return {
+    # qw xa bx: a word character as delimiter needs the space
+    head => 'qw' . ($open->text =~ /\w/ ? ' ' : '') . $open->text,
+    close => $close->text,
+    words => \@words,
+  };
 }
 
 $PRINTER{anonymous_array_expression} = sub ($self, $n) { $self->delimited($n) };
@@ -1381,8 +1440,7 @@ sub generic_or_text ($self, $n) {
 
 my %IN_LIST = map { $_ => 1 } qw(
   function_call_expression method_call_expression list_expression
-  parenthesized_expression
-  anonymous_array_expression
+  parenthesized_expression anonymous_array_expression
 );
 
 # `name LIST` without parentheses (print, die, push, has, ...).
@@ -1449,12 +1507,13 @@ my %SIMPLE_LEAF = map { $_ => 1 } qw(
 );
 my %SIMPLE_CONTAINER = map { $_ => 1 } qw(
   anonymous_array_expression anonymous_hash_expression list_expression
-  function_call_expression method_call_expression ambiguous_function_call_expression
+  function_call_expression method_call_expression
+  ambiguous_function_call_expression
 );
 my %MEMBER = map { $_ => 1 } qw(
   array_deref_expression hash_deref_expression scalar_deref_expression
-  array_element_expression hash_element_expression container_variable
-  array hash glob
+  array_element_expression hash_element_expression container_variable array hash
+  glob
 );
 
 sub _simple_argument ($n, $depth = 0) {
@@ -1645,8 +1704,8 @@ my %BREAKS_ITSELF = map { $_ => 1 } qw(
   anonymous_subroutine_expression function_call_expression
   method_call_expression parenthesized_expression map_grep_expression
   sort_expression do_expression eval_expression
-  ambiguous_function_call_expression string_literal
-  interpolated_string_literal quoted_word_list
+  ambiguous_function_call_expression string_literal interpolated_string_literal
+  quoted_word_list
 );
 
 # As Prettier: a condition that is no operator chain stays beside the
@@ -1783,6 +1842,7 @@ sub _ends_in_list ($n) {
   my $t = $n->type;
   return !!1
     if _is_call($n) ||
+      $t eq 'quoted_word_list' ||
       $t =~
         /^(?:anonymous_(?:hash|array|subroutine)|coderef_call|parenthesized|do|eval)_expression$/;
   return !!0 if $t ne 'method_call_expression' || !is_tok((kids($n))[-1], ')');
@@ -1937,7 +1997,13 @@ $PRINTER{for_statement} = sub ($self, $n) {
   return [
     join(' ', map { $_->text } @kids[0 .. $open - 1]),
     ' ',
-    $self->list_doc('(', ')', [inside($n, '(', ')')], trailing_comma => 1),
+    $self->list_doc(
+      '(',
+      ')',
+      [inside($n, '(', ')')],
+      trailing_comma => 1,
+      hug => 1,
+    ),
     ' ',
     $self->block($kids[-1], 'always'),
   ];

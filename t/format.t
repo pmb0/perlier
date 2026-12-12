@@ -1026,9 +1026,154 @@ my @cases = (
       3;
     OUT
 
+  ['qw: on one line if it fits, else filled', <<~'IN', <<~'OUT'],
+    use POSIX qw(  floor
+        ceil  );
+    use List::Util qw(first max maxstr min minstr);
+    use POSIX qw(floor ceil fmod strftime setlocale LC_ALL LC_CTYPE);
+    IN
+    use POSIX qw(floor ceil);
+    use List::Util qw(
+      first max maxstr min minstr
+    );
+    use POSIX qw(
+      floor ceil fmod strftime setlocale
+      LC_ALL LC_CTYPE
+    );
+    OUT
+
+  ['qw keeps its delimiter, a # is a word', <<~'IN', <<~'OUT'],
+    my @a = qw/a b  # c
+      d/;
+    my @e = qw(  );
+    my @f = qw xa bx;
+    my @g = qw {  a   b };
+    my @r = qw(a\ );
+    my @q = qw/alpha beta gamma delta epsilon/;
+    IN
+    my @a = qw/a b # c d/;
+    my @e = qw();
+    my @f = qw xa bx;
+    my @g = qw{a b};
+    my @r = qw(a\ );
+    my @q = qw/
+      alpha beta gamma delta epsilon
+    /;
+    OUT
+
+  ['qw hugged as the last argument, in [] and in for', <<~'IN', <<~'OUT'],
+    my $h = {key => [qw(alpha beta gamma delta epsilon)]};
+    f($x, qw(alpha beta gamma delta epsilon));
+    for my $m (qw(alpha beta gamma delta eps)) { f($m) }
+    my @l = (qw(alpha beta gamma delta eps), 'c');
+    my @x = ([qw(alpha beta)], [qw(gamma delta epsilon)]);
+    IN
+    my $h = {
+      key => [qw(
+        alpha beta gamma delta epsilon
+      )],
+    };
+    f($x, qw(
+      alpha beta gamma delta epsilon
+    ));
+    for my $m (qw(
+      alpha beta gamma delta eps
+    )) {
+      f($m);
+    }
+    my @l = (
+      qw(alpha beta gamma delta eps),
+      'c',
+    );
+    my @x = (
+      [qw(alpha beta)],
+      [qw(gamma delta epsilon)],
+    );
+    OUT
+
+  ['[qw(...)] hugs also where the array itself is hugged', <<~'IN', <<~'OUT'],
+    sub f { return [qw(alpha beta gamma delta epsilon)] }
+    foo($x, [qw(alpha beta gamma delta epsilon)]);
+    for my $x ([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) { g($x) }
+    IN
+    sub f {
+      return [qw(
+        alpha beta gamma delta epsilon
+      )];
+    }
+    foo($x, [qw(
+      alpha beta gamma delta epsilon
+    )]);
+    for my $x ([
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+    ]) {
+      g($x);
+    }
+    OUT
+
+  ['qw broken with odd delimiters, brackets and backslashes', <<~'IN', <<~'OUT'],
+    my @a = qw#alpha beta gamma delta epsilon zeta#;
+    my @b = qw xalpha beta gamma delta epsilon zetax;
+    my @c = qw(alpha(beta gamma) delta epsilon zeta);
+    my @d = qw(alpha beta gamma delta epsilon\\);
+    IN
+    my @a = qw#
+      alpha beta gamma delta epsilon zeta
+    #;
+    my @b = qw x
+      alpha beta gamma delta epsilon zeta
+    x;
+    my @c = qw(
+      alpha(beta gamma) delta epsilon zeta
+    );
+    my @d = qw(
+      alpha beta gamma delta epsilon\\
+    );
+    OUT
+
+  ['a qw kept as written still counts as a literal over several lines', <<~'IN', <<~'OUT'],
+    my @e = qw #c
+    (a b);
+    foo($x, qw(
+          a
+          b\
+        ), $yyyyyyyyyyyyyyyy, $zzzzzzzzzzzzzzzzzzzz);
+    IN
+    my @e = qw #c
+    (a b);
+    foo(
+      $x,
+      qw(
+          a
+          b\
+        ),
+      $yyyyyyyyyyyyyyyy,
+      $zzzzzzzzzzzzzzzzzzzz,
+    );
+    OUT
+
+  ['a modifier follows a broken qw', <<~'IN', <<~'OUT'],
+    push @x, qw(alpha beta gamma delta epsilon zeta eta) if $y;
+    IN
+    push @x, qw(
+      alpha beta gamma delta epsilon zeta
+      eta
+    ) if $y;
+    OUT
+
   ['a literal over several lines breaks the list it leaves items after', <<~'IN', <<~'OUT'],
-    my @x = ([qw(a b
-      c)], 1);
+    my @x = (["a b
+      c"], 1);
     my $re = qr{
       a
     }x;
@@ -1037,8 +1182,8 @@ my @cases = (
     }e;
     IN
     my @x = (
-      [qw(a b
-      c)],
+      ["a b
+      c"],
       1,
     );
     my $re = qr{
@@ -1203,6 +1348,21 @@ subtest 'fast verification: tokens, tree and safe whitespace' => sub {
     ],
     [T(), T(), T(), T(), F(), T(), F(), F()],
     'whitespace may change except where perl reads it, after a word',
+  );
+  is(
+    [
+      $same->("use A qw( a  b\n c );\n", "use A qw(\n  a\n  b\n  c\n);\n"),
+      $same->("my \@w = qw(a b);\n", "my \@w = qw(ab);\n"),
+      $same->("my \@w = qw(a\\ b);\n", "my \@w = qw(a\\b);\n"),
+      $same->("my \@w = qw(a b);\n", "my \@w = qw(a, b);\n"),
+      $same->("my \@w = qw(  );\n", "my \@w = qw();\n"),
+      $same->("my \@w = qw {a};\n", "my \@w = qw{a};\n"),
+      $same->("my \@w = qw(a);\n", "my \@w = qw[a];\n"),
+      $same->("my \@w = qw xax;\n", "my \@w = qwxax;\n"),
+      $same->("my \@w = qw#a#;\n", "my \@w = qw #a#;\n"),
+    ],
+    [T(), F(), F(), F(), T(), T(), F(), F(), F()],
+    'qw compares its words, not the whitespace between them',
   );
   my @read_by_perl = (
     ['our $v = 1.0.0;', 'our $v = 1.0 . 0;'],

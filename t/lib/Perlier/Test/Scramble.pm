@@ -23,8 +23,8 @@ my %OPAQUE = map { $_ => 1 } qw(
   comment pod string_literal interpolated_string_literal quoted_word_list
   match_regexp substitution_regexp quoted_regexp transliteration_expression
   command_string heredoc_token command_heredoc_token heredoc_content
-  data_section eof_marker number version prototype attrlist
-  fileglob_expression unterminated_quote ERROR
+  data_section eof_marker number version prototype attrlist fileglob_expression
+  unterminated_quote ERROR
 );
 
 # $style: 'random' (spaces and newlines, seeded by $seed) or 'oneline'.

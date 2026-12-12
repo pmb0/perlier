@@ -170,6 +170,33 @@ sub _tokens ($root, $text) {
       next;
     }
     my $type = $n->type;
+    if ($type eq 'quoted_word_list' && !$literal) {
+      # Perl splits qw at whitespace (isSPACE): its words count, not the
+      # whitespace around them, so each word and delimiter is a literal of
+      # its own
+      push @shape, "($type";
+      for my $k ($n->child_nodes) {
+        return undef
+          if grep { $_->type eq 'ERROR' || $_->is_missing } $k, $k->child_nodes;
+        my $from = $k->start_char;
+        my @words =
+          $k->type eq 'string_content'
+            ? map { [$_->[0], $from + $_->[1]] } _words($k->text)
+            : [$k->text, $from];
+        for my $w (@words) {
+          push @shape, \scalar @leaves;
+          push @leaves, {
+            type => $k->type,
+            text => $w->[0],
+            from => $w->[1],
+            to => $w->[1] + length $w->[0],
+            literal => ++$literals,
+          };
+        }
+      }
+      push @shape, ')';
+      next;
+    }
     my $opens = !$literal && $LITERAL{$type};
     $literal = ++$literals if $opens;
     my $wrapper = $type eq 'list_expression';
@@ -205,6 +232,14 @@ sub _tokens ($root, $text) {
     leaves => [@leaves[@keep]],
     gaps => \@gaps,
   };
+}
+
+# Words and where they start; any character but perl's whitespace is part
+# of one
+sub _words ($text) {
+  my @words;
+  push @words, [$1, $-[0]] while $text =~ /([^ \t\n\x0B\f\r]+)/g;
+  return @words;
 }
 
 sub _opaque_parts ($root) {

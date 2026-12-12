@@ -15,10 +15,11 @@ sub put ($file, $text = "1;\n") {
   open my $fh, '>', "$dir/$file" or die $!;
   print {$fh} $text;
 }
-put($_) for qw(
-  lib/A.pm lib/B.pm lib/gen/C.pm t/lines.t t/fixtures/x.pl t/fixtures/keep.pl
-  sub/lines.t local/lib/X.pm
-);
+put($_)
+  for qw(
+    lib/A.pm lib/B.pm lib/gen/C.pm t/lines.t t/fixtures/x.pl t/fixtures/keep.pl
+    sub/lines.t local/lib/X.pm
+  );
 put('.perlierignore', <<~'IGNORE');
   # fixtures that tests read as source
   /t/lines.t
@@ -38,9 +39,9 @@ my $ignore = Perlier::Ignore->new(optional => [
 is(
   {
     map { $_ => $ignore->ignores("$dir/$_") } qw(
-    lib/A.pm lib/B.pm lib/gen/C.pm t/lines.t sub/lines.t t/fixtures/x.pl
-    t/fixtures/keep.pl local/lib/X.pm
-  ),
+      lib/A.pm lib/B.pm lib/gen/C.pm t/lines.t sub/lines.t t/fixtures/x.pl
+      t/fixtures/keep.pl local/lib/X.pm
+    ),
   },
   {
     'lib/A.pm' => F(),
@@ -76,9 +77,9 @@ subtest 'negation and directories only' => sub {
   ]);
   is(
     {
-      map {
-        $_ => $i->ignores("$dir/$_")
-      } qw(n/a.pm n/keep.pm n/build d/build/x.pm),
+      map { $_ => $i->ignores("$dir/$_") } qw(
+        n/a.pm n/keep.pm n/build d/build/x.pm
+      ),
     },
     {
       'n/a.pm' => T(),

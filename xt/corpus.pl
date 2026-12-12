@@ -20,8 +20,9 @@ my $unchecked = Perlier->new(verify => 0);
 my @files;
 find(sub { push @files, $File::Find::name if /\.p[ml]\z/ }, "$root/corpus");
 
-printf "%-48s %5s %-10s %4s %7s %7s  %s\n",
-  qw(file lines status verb fmt_ms total_ms reason);
+printf "%-48s %5s %-10s %4s %7s %7s  %s\n", qw(
+  file lines status verb fmt_ms total_ms reason
+);
 my %sum;
 for my $f (sort @files) {
   my $bytes = do {

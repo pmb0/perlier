@@ -44,6 +44,35 @@ subtest 'line suffixes wait for the next newline' => sub {
   is print_doc($doc), "a; # c\nb;";
 };
 
+subtest 'fill: a separator breaks only before content that does not fit' => sub {
+  my $words = fill(@{join_docs(line(), qw(aa bb cc dd ee))});
+  my $doc = group(['(', indent([softline(), $words]), softline(), ')']);
+  is print_doc($doc, width => 16), '(aa bb cc dd ee)';
+  is print_doc($doc, width => 10), "(\n  aa bb cc\n  dd ee\n)";
+  is print_doc($doc, width => 4), "(\n  aa\n  bb\n  cc\n  dd\n  ee\n)";
+  # Content too wide for any line gets one of its own
+  my $wide = group([
+    '(',
+    indent([softline(), fill('a', line(), 'bbbbbbbbbb', line(), 'c')]),
+    softline(),
+    ')',
+  ]);
+  is print_doc($wide, width => 8), "(\n  a\n  bbbbbbbbbb\n  c\n)";
+  is print_doc(fill(), width => 8), '';
+  # A trailing separator follows its content
+  my $trailing = ['aaaaa', fill('bb', line()), 'c'];
+  is warnings { is print_doc($trailing, width => 10), 'aaaaabb c' }, [];
+  is print_doc($trailing, width => 6), "aaaaabb\nc";
+};
+
+subtest 'fill: content that must break does not fit' => sub {
+  my $broken = group(['(', indent([hardline(), 'x']), hardline(), ')']);
+  is print_doc(fill('aaaaaa', line(), $broken), width => 10),
+    "aaaaaa\n(\n  x\n)";
+  ok will_break(fill('a', line(), $broken));
+  is flat_doc(fill('a', line(), 'b')), ['a', ' ', 'b'];
+};
+
 subtest 'conditional group: first alternative that fits' => sub {
   my $body = group(
     ['{', indent([hardline(), 'body;']), hardline(), '}'],

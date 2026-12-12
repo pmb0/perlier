@@ -7,7 +7,8 @@ no warnings qw(experimental::signatures);
 # Lays out a Perlier::Doc in the given width. Same algorithm as Prettier's
 # printDocToString: a group is printed flat if its flat form, together with
 # whatever must follow on the same line, fits the remaining width; else its
-# lines break - all of them, never some (no fill mode, by design).
+# lines break - all of them, never some. Only a fill breaks some of its
+# lines: those before content that does not fit.
 
 use Exporter 'import';
 our @EXPORT_OK = qw(print_doc);
@@ -80,6 +81,8 @@ sub print_doc ($doc, %opt) {
         $chosen //= [$ind, BREAK, $states[-1]];
       }
       push @cmds, $chosen;
+    } elsif ($t eq 'fill') {
+      push @cmds, _fill($ind, $mode, $d, $width - $pos, \%layout);
     } elsif ($t eq 'if_break') {
       my $m = defined $d->{group} ? $modes{$d->{group}} // FLAT : $mode;
       push @cmds, [$ind, $mode, $m == BREAK ? $d->{brk} : $d->{flat}];
@@ -121,6 +124,33 @@ sub print_doc ($doc, %opt) {
   return join '', @out;
 }
 
+# The commands for the first content and separator of a fill, and the fill
+# of the rest, as Prettier's: the separator stays flat if the content after
+# it fits too. What follows the fill is not measured. The rest is the same
+# fill from a later part on: copying it each time would be quadratic.
+sub _fill ($ind, $mode, $d, $rem, $layout) {
+  my $from = $d->{from} // 0;
+  my $parts = $d->{parts};
+  my $left = @$parts - $from;
+  return if $left <= 0;
+  my ($content, $separator, $next) = @$parts[$from .. $from + 2];
+  my $fits = sub ($doc) { _fits([$ind, FLAT, $doc], [], $rem, $layout, 1) };
+  my $content_mode = $fits->($content) ? FLAT : BREAK;
+  return [$ind, $content_mode, $content] if $left == 1;
+  my $separator_mode =
+    $left == 2
+      ? $content_mode
+      : $fits->([$content, $separator, $next])
+        ? FLAT
+        : BREAK;
+  # Popped in reverse: content, separator, then the rest
+  return (
+    [$ind, $mode, { %$d, from => $from + 2 }],
+    [$ind, $separator_mode, $separator],
+    [$ind, $content_mode, $content],
+  );
+}
+
 # Width is counted in characters; the caller hands in decoded text.
 sub _advance ($pos, $text) {
   my $nl = rindex $text, "\n";
@@ -136,9 +166,10 @@ sub _trim_trailing ($out) {
 }
 
 # Whether $next, followed by the rest of the current line from @$rest,
-# fits in $width columns. Stops at the first line that is broken anyway,
+# fits in $width columns; with $must_be_flat, never if a group in it must
+# break. Stops at the first line that is broken anyway,
 # unless that line asks for the line after it to be measured, too.
-sub _fits ($next, $rest, $width, $layout) {
+sub _fits ($next, $rest, $width, $layout, $must_be_flat = !!0) {
   my @todo = ($next);
   my $rest_idx = @$rest;
   while ($width >= 0) {
@@ -162,10 +193,16 @@ sub _fits ($next, $rest, $width, $layout) {
     if ($t eq 'indent') {
       push @todo, [$ind + $layout->{step}, $mode, $d->{c}];
     } elsif ($t eq 'group') {
+      return !!0 if $must_be_flat && $d->{brk};
       push @todo, [$ind, $d->{brk} ? BREAK : $mode, $d->{c}];
     } elsif ($t eq 'cgroup') {
+      return !!0 if $must_be_flat && $d->{brk};
       my $m = $d->{brk} ? BREAK : $mode;
       push @todo, [$ind, $m, $m == BREAK ? $d->{states}[-1] : $d->{states}[0]];
+    } elsif ($t eq 'fill') {
+      my $parts = $d->{parts};
+      push @todo, [$ind, $mode, $parts->[$_]]
+        for reverse(($d->{from} // 0) .. $#$parts);
     } elsif ($t eq 'if_break') {
       my $m = defined $d->{group}
         ? $layout->{modes}{$d->{group}} // FLAT
@@ -217,6 +254,10 @@ sub _propagate_breaks ($doc) {
         $brk = $b || $f;
       } elsif ($t eq 'indent') {
         $brk = $walk->($d->{c});
+      } elsif ($t eq 'fill') {
+        for (@{$d->{parts}}) {
+          $brk = !!1 if $walk->($_);
+        }
       } elsif ($t eq 'line_suffix') {
         $walk->($d->{c});
       }

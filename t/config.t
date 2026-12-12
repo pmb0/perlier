@@ -48,9 +48,9 @@ put($_, '')
 
 is(
   {
-    map {
-      $_ => Perlier::Config::for_file("$root/$_")
-    } qw(x.pl t/a.t lib/A.pm lib/A/B.pm script/sub/run bin/run bin/keep),
+    map { $_ => Perlier::Config::for_file("$root/$_") } qw(
+      x.pl t/a.t lib/A.pm lib/A/B.pm script/sub/run bin/run bin/keep
+    ),
   },
   {
     'x.pl' => { tab_width => 4, bracket_spacing => !!0 },
@@ -98,9 +98,9 @@ subtest 'globs as minimatch reads them' => sub {
   put($_, '') for qw(g/a.pm g/c.pm g/x/1.t g/[z].pm);
   is(
     [
-      map {
-        Perlier::Config::for_file("$root/g/$_")
-      } qw(a.pm c.pm x/1.t [z].pm),
+      map { Perlier::Config::for_file("$root/g/$_") } qw(
+        a.pm c.pm x/1.t [z].pm
+      ),
     ],
     [{ tab_width => 3 }, {}, { tab_width => 5 }, { tab_width => 7 }],
   );

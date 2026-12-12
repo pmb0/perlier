@@ -14,9 +14,10 @@ use Perlier ();
 my $dir = tempdir(CLEANUP => 1);
 # Runs here remember nothing in the user's cache
 $ENV{XDG_CACHE_HOME} = tempdir(CLEANUP => 1);
-for my $f (
-  qw(lib/A.pm lib/B/C.pm t/a.t bin/run.pl app.psgi README.md .git/hook.pl blib/lib/A.pm local/lib/X.pm),
-) {
+for my $f (qw(
+  lib/A.pm lib/B/C.pm t/a.t bin/run.pl app.psgi README.md .git/hook.pl
+  blib/lib/A.pm local/lib/X.pm
+)) {
   make_path($dir . '/' . ($f =~ s{/?[^/]+\z}{}r));
   open my $fh, '>', "$dir/$f" or die;
   print {$fh} "my \$x=1;\n";
@@ -29,9 +30,9 @@ is(
     "Checking formatting...\n",
     [
       (
-        map {
-          "[warn] $dir/$_"
-        } qw(app.psgi bin/run.pl lib/A.pm lib/B/C.pm t/a.t)
+        map { "[warn] $dir/$_" } qw(
+          app.psgi bin/run.pl lib/A.pm lib/B/C.pm t/a.t
+        )
       ),
       '[warn] Code style issues found in 5 files. Run perlier --write to fix.',
     ],
