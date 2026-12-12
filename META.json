@@ -71,7 +71,7 @@
          "web" : "https://github.com/pmb0/perlier"
       }
    },
-   "version" : "0.1.0",
+   "version" : "1.0.0",
    "x_serialization_backend" : "JSON::PP version 4.16",
    "x_static_install" : 0
 }
