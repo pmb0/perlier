@@ -502,21 +502,19 @@ formats it with the options and ignore files of PATH.
 <details>
 <summary>VS Code</summary>
 
-With
-[Custom Local Formatters](https://marketplace.visualstudio.com/items?itemName=jkillian.custom-local-formatters),
-in `settings.json`:
+The [perlier extension](https://github.com/pmb0/perlier-vscode) formats on
+save, a selection, or with `"editor.formatOnSaveMode": "modifications"`
+only the lines you changed. In `settings.json`:
 
 ```json
-"customLocalFormatters.formatters": [
-  {
-    "command": "perlier --stdin-filepath ${file}",
-    "languages": ["perl"]
-  }
-],
 "[perl]": {
-  "editor.defaultFormatter": "jkillian.custom-local-formatters"
+  "editor.defaultFormatter": "perlier.perlier",
+  "editor.formatOnSave": true
 }
 ```
+
+It uses `perlier.path` if set, else a Carton install in `local/bin`, else
+`perlier` on `PATH`.
 
 </details>
 
