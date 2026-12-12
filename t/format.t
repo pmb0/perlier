@@ -564,6 +564,27 @@ my @cases = (
     return -1 - 2 if $x;
     OUT
 
+  ['return: what follows a broken operand must fit its closing line', <<~'IN', <<~'OUT'],
+    return f($first_argument, $second_argument_x) // X->new;
+    return f($first_argument, $second_argument_x) // Some::Package::Name->new_with_defaults;
+    return ok($x, $name) || diag(sprintf 'the %d of %d', $x, $y, $z);
+    IN
+    return f(
+      $first_argument,
+      $second_argument_x,
+    ) // X->new;
+    return (
+      f(
+        $first_argument,
+        $second_argument_x,
+      ) //
+      Some::Package::Name->new_with_defaults
+    );
+    return ok($x, $name) || diag(
+      sprintf 'the %d of %d', $x, $y, $z,
+    );
+    OUT
+
   ['return of a signed value stays signed, which the grammar misreads', <<~'IN', <<~'OUT'],
     return -1 || $x;
     return - 1;

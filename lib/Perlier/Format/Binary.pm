@@ -15,7 +15,7 @@ use Perlier::Doc qw(:all);
 use Perlier::Format::Node qw(kids is_tok last_row inside);
 use Perlier::Format::Literal qw(multiline_literal starts_multiline_literal);
 use Perlier::Format::Call qw(
-  %SHORT %TAKES_FILEHANDLE is_call is_stage feeds_on_stage breaks_in_brackets
+  %TAKES_FILEHANDLE is_call is_stage feeds_on_stage breaks_in_brackets
 );
 
 my %PRINTER;
@@ -116,15 +116,6 @@ sub _v_string($left, $dot, $right) {
   );
 }
 
-# A plain operand, [] or {}
-sub _short($n) {
-  return (
-    $SHORT{$n->type} ||
-    ($n->type =~ /\Aanonymous_(?:array|hash)_expression\z/ &&
-      $n->child_count <= 2)
-  );
-}
-
 sub _bare_return($n) {
   return $n->type eq 'return_expression' && !return_value($n);
 }
@@ -210,12 +201,8 @@ sub binary($self, $n) {
   my $returned = returned_by($n);
   $returned = undef if $returned && return_commented($returned);
   my $lone = _lone_operator($n);
-  return _returned_lone(
-    $first,
-    @flat,
-    _bracketed(@kids[0, 2]),
-    _short($kids[2]),
-  ) if $returned && $lone;
+  return _returned_lone($first, @flat, _bracketed(@kids[0, 2]))
+    if $returned && $lone;
   my @rest;
   while (@flat) {
     my ($o, $operand) = splice @flat, 0, 2;
@@ -249,34 +236,29 @@ sub binary($self, $n) {
 # operand on its own line. When they do not fit there and an operand
 # breaks inside brackets, `}) || B` or `A && f(sub {`, that operand breaks
 # instead, without parentheses (Prettier would add them).
-sub _returned_lone($left, $op, $right, $breaks_left, $breaks_right, $short) {
+sub _returned_lone($left, $op, $right, $breaks_left, $breaks_right) {
   my $parens = sub ($l, $r) {
     return ['(', indent([$l, $left, " $op", $r, $right]), $l, ')'];
   };
-  # What follows the left operand's closing line goes unmeasured: only a
-  # short right operand may. The left one is on the measured first line.
-  $breaks_left &&= $short && !will_break($right);
+  # Flattened, an operand must not hold a forced break
+  $breaks_left &&= !will_break($right);
   $breaks_right &&= !will_break($left);
-  my $broken = sub ($doc, $breaks) {
-    return $breaks ? group($doc, break => !!1) : flat_doc($doc);
-  };
   return best_fitting(
     flat => [$left, " $op ", $right],
     variants => [
       (will_break([$left, $right])
         ? ()
-        : flat_doc(
-          $parens->(hardline(measured => 1), hardline(measured => 1)),
-        )),
-      ($breaks_left || $breaks_right
-        ? [
-          $broken->($left, $breaks_left),
-          " $op ",
-          $broken->($right, $breaks_right && !$breaks_left),
-        ]
+        : flat_doc($parens->(hardline(), hardline()))),
+      # The right operand starts on the first line, as a hugged argument
+      ($breaks_right
+        ? [flat_doc($left), " $op ", group($right, break => !!1)]
+        : ()),
+      ($breaks_left
+        ? [group($left, break => !!1), " $op ", flat_doc($right)]
         : ()),
     ],
     expanded => group($parens->(hardline(), hardline())),
+    whole => !!1,
   );
 }
 
