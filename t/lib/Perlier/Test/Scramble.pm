@@ -90,8 +90,10 @@ sub _new_gap ($gap, $prev, $leaf, $style) {
 sub _opens_hash ($leaf) {
   return !!0 if $leaf->text !~ /\A[{(]\z/;
   my $parent = $leaf->parent // return !!0;
-  return $parent->type =~
-    /\A(?:anonymous_hash_expression|parenthesized_expression)\z/;
+  return (
+    $parent->type =~
+    /\A(?:anonymous_hash_expression|parenthesized_expression)\z/
+  );
 }
 
 # Ranges [from, to) of statements printed as written: they and the

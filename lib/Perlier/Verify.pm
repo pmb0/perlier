@@ -96,9 +96,11 @@ sub _spacing_matters ($leaves, $i) {
   return !!1
     if ($SIGN{$right->{text}} || $right->{text} =~ /\A'/) &&
       (_word($left) || _after_list_operator($leaves, $i));
-  return $i > 0 &&
+  return (
+    $i > 0 &&
     $SIGN{$left->{text}} &&
-    (_word($leaves->[$i - 1]) || _after_list_operator($leaves, $i - 1));
+    (_word($leaves->[$i - 1]) || _after_list_operator($leaves, $i - 1))
+  );
 }
 
 # A name, of a sub or a variable; text inside quotes is none

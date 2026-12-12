@@ -2,6 +2,10 @@ Revision history for Perlier
 
 {{$NEXT}}
 
+    - As Prettier: an operator chain after return that does not fit goes
+      between parentheses, `return (`, one operand per line; one that fits
+      loses them. A comment before what return returns puts that between
+      parentheses too.
     - Files using __LINE__ are formatted like any other: code that depends
       on line numbers is not the formatter's concern (refused since 1.0.2).
     - includePaths in .perlierrc: directories for verifying, like -I.

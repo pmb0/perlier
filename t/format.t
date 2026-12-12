@@ -422,10 +422,79 @@ my @cases = (
       # about c
       || $c;
     IN
-    return $a || # why a
+    return (
+      $a || # why a
       $b ||
       # about c
-      $c;
+      $c
+    );
+    OUT
+
+  ['return of a chain that breaks: between parentheses', <<~'IN', <<~'OUT'],
+    return $self->is_valid && $other->is_ready;
+    return $self->is_valid + $other->ready_count_now;
+    return ($self->is_valid && $other->is_ready_now);
+    return ($x && $y);
+    return $x && $y;
+    return $self->is_valid_and_more_and_more && $x
+      if $cond;
+    IN
+    return (
+      $self->is_valid && $other->is_ready
+    );
+    return (
+      $self->is_valid +
+      $other->ready_count_now
+    );
+    return (
+      $self->is_valid &&
+      $other->is_ready_now
+    );
+    return $x && $y;
+    return $x && $y;
+    return (
+      $self->is_valid_and_more_and_more &&
+      $x
+    ) if $cond;
+    OUT
+
+  ['return of a list, a ternary or `or`: no parentheses', <<~'IN', <<~'OUT'],
+    return $self->is_valid, $other->is_ready;
+    return $self->is_valid ? $other->is_ready : 0;
+    return $self->is_valid or $other->is_ready;
+    return eval { foo(); 1 } || do { warn $@; 0 };
+    IN
+    return $self->is_valid,
+      $other->is_ready;
+    return $self->is_valid
+      ? $other->is_ready
+      : 0;
+    return $self->is_valid or
+      $other->is_ready;
+    return eval {
+      foo();
+      1;
+    } || do {
+      warn $@;
+      0;
+    };
+    OUT
+
+  ['return of a value after a comment: between parentheses', <<~'IN', <<~'OUT'],
+    return # the first
+      $self->is_valid;
+    return # both
+      $self->is_valid, $other->is_ready;
+    IN
+    return (
+      # the first
+      $self->is_valid
+    );
+    return (
+      # both
+      $self->is_valid,
+      $other->is_ready,
+    );
     OUT
 
   ['low-precedence operator stays after a broken eval', <<~'IN', <<~'OUT'],

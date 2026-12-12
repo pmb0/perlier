@@ -25,6 +25,7 @@ my %COMMENT_AWARE = map { $_ => 1 } qw(
   anonymous_array_expression anonymous_hash_expression
   parenthesized_expression signature binary_expression
   lowprec_logical_expression equality_expression relational_expression
+  return_expression
 );
 
 # Leaves of the syntax that are printed exactly as written: their insides
@@ -850,8 +851,9 @@ sub _huggable_item ($item) {
   return !!1 if _multiline_literal($last);
   return !!0 if !$HUGGABLE{$last->type};
   # [] and {} have nothing to expand
-  return $last->type eq 'anonymous_subroutine_expression' ||
-    $last->child_count > 2;
+  return (
+    $last->type eq 'anonymous_subroutine_expression' || $last->child_count > 2
+  );
 }
 
 # As Prettier: the last item expands, unless the one before it is of the
@@ -866,8 +868,10 @@ sub _hugs_last (@items) {
 # something before what it expands must break, also a key of that item
 sub _breaks_before_hug ($self, $items, $docs) {
   my @parts = @{$items->[-1]{parts}};
-  return grep({ will_break($_) } @$docs[0 .. $#$docs - 1]) ||
-    grep({ will_break($self->fmt($_)) } @parts[0 .. $#parts - 1]);
+  return (
+    grep({ will_break($_) } @$docs[0 .. $#$docs - 1]) ||
+    grep({ will_break($self->fmt($_)) } @parts[0 .. $#parts - 1])
+  );
 }
 
 # open + items + close, Prettier style: flat if it fits, else one item
@@ -1072,18 +1076,22 @@ sub _block_like_braces ($inner) {
 # is like's: dies {...} is one argument there, which Prettier would not hug
 sub _leads_with_block (@items) {
   my $first = $items[0]{parts}[0];
-  return @items > 1 &&
+  return (
+    @items > 1 &&
     @{$items[0]{parts}} == 1 &&
     $first->type eq 'anonymous_hash_expression' &&
-    _block_like_braces([inside($first, '{', '}')]);
+    _block_like_braces([inside($first, '{', '}')])
+  );
 }
 
 sub _hugs_first (@items) {
-  return @items > 1 &&
+  return (
+    @items > 1 &&
     @{$items[0]{parts}} == 1 &&
     _huggable_item($items[0]) &&
     !grep { @{$_->{parts}} > 1 || !$SHORT{$_->{parts}[0]->type} } @items[1 ..
-      $#items];
+      $#items]
+  );
 }
 
 # map {...} LIST, grep, sort, first {...} LIST, print {$fh} LIST: whether
@@ -1437,10 +1445,12 @@ sub _after_fat_comma ($n) {
 # 1.0.0 is a v-string to perl, "\1\0\0"; the grammar reads numbers joined
 # by `.`. A space would make them that.
 sub _v_string ($left, $dot, $right) {
-  return $left->end_char == $dot->start_char &&
+  return (
+    $left->end_char == $dot->start_char &&
     $dot->end_char == $right->start_char &&
     $left->text =~ /\d\z/ &&
-    $right->text =~ /\A\d/;
+    $right->text =~ /\A\d/
+  );
 }
 
 # `print $fh -1` prints -1 to $fh: perl takes a variable followed by a sign
@@ -1465,9 +1475,11 @@ sub _filehandle_and_sign ($n, $left, $op, $right) {
   }
   return !!0 if $call->type !~ /function_call_expression\z/;
   my ($function, $arg) = grep { $_->is_named } $call->child_nodes;
-  return $function->type eq 'function' &&
+  return (
+    $function->type eq 'function' &&
     $TAKES_FILEHANDLE{$function->text} &&
-    $arg->start_char == $first->start_char;
+    $arg->start_char == $first->start_char
+  );
 }
 
 my %BINARY = map { $_ => 1 } qw(
@@ -1528,13 +1540,25 @@ sub binary ($self, $n) {
   # operand on the line where a broken left operand closes, `}) || [];`
   @rest = group([@rest]) if _lone_operator($n);
   my $parent = $n->parent;
+  my $returned = _returned_by($n);
   # Where the chain gets its own indentation, its operands align
   my $no_indent =
     $parent &&
     ($parent->type =~
       /^(?:assignment_expression|conditional_statement|elsif|loop_statement)$/ ||
-      _after_fat_comma($n));
-  return group([$first, $no_indent ? @rest : indent(\@rest)]);
+      _after_fat_comma($n) ||
+      $returned);
+  my $chain = group([$first, $no_indent ? @rest : indent(\@rest)]);
+  # As Prettier's return of a binary expression. After a comment, the
+  # return puts it between parentheses itself.
+  return $returned && !_return_commented($returned)
+    ? group([
+      if_break('('),
+      indent([softline(), $chain]),
+      softline(),
+      if_break(')'),
+    ])
+    : $chain;
 }
 
 $PRINTER{$_} = \&binary for keys %BINARY;
@@ -1640,8 +1664,10 @@ sub postfix ($self, $n) {
 }
 
 sub _short_receiver ($head) {
-  return ($head->type eq 'scalar' && length($head->text) <= 5) ||
-    $head->type =~ /^(?:bareword|package|function)$/;
+  return (
+    ($head->type eq 'scalar' && length($head->text) <= 5) ||
+    $head->type =~ /^(?:bareword|package|function)$/
+  );
 }
 
 # The statement ends in a list or block: itself, assigned, returned or as
@@ -1649,9 +1675,16 @@ sub _short_receiver ($head) {
 # too long for one line breaks before: there the modifier would hide at the
 # end of the last line.
 sub _ends_in_list ($n) {
-  $n = (kids($n))[-1]
-    while $n->type =~
-      /^(?:assignment|return|ambiguous_function_call|list)_expression$/;
+  while (
+    $n->type =~
+    /^(?:assignment|return|ambiguous_function_call|list)_expression$/
+  ) {
+    # return (...)
+    return !!1
+      if $n->type eq 'return_expression' &&
+        (_return_commented($n) || grep { _returned_by($_) } _return_value($n));
+    $n = (kids($n))[-1];
+  }
   my $t = $n->type;
   return !!1
     if $t =~
@@ -1668,11 +1701,57 @@ $PRINTER{postfix_conditional_expression} = \&postfix;
 $PRINTER{postfix_loop_expression} = \&postfix;
 $PRINTER{postfix_for_expression} = \&postfix;
 
+# `return (`, as Prettier: always when a comment leads the value; around an
+# operator chain alone when it breaks. `return (LIST)` is `return LIST`;
+# `return A or B` is `(return A) or B`, so `or`/`and` are no value of
+# `return`, also to the grammar.
 $PRINTER{return_expression} = sub ($self, $n) {
-  my @kids = kids($n);
-  return 'return' if @kids == 1;
-  return $self->bare_list_doc('return', [@kids[1 .. $#kids]]) if @kids >= 2;
+  my @value = _return_value($n);
+  return 'return' if !@value;
+  if (_return_commented($n)) {
+    return $self->generic($n) if $value[0]->type ne 'comment';
+    return [
+      'return ',
+      $self->list_doc(
+        '(',
+        ')',
+        \@value,
+        break => !!1,
+        trailing_comma => !!grep { $_->type eq 'list_expression' } @value,
+      ),
+    ];
+  }
+  return ['return ', $self->fmt($value[0])] if _returned_by($value[0]);
+  return $self->bare_list_doc('return', \@value);
 };
+
+# What `return` returns. Without the parentheses that perlier puts around
+# it, so that they come and go with the line breaks.
+sub _return_value ($ret) {
+  my (undef, @value) = kids($ret);
+  return @value if @value != 1 || $value[0]->type ne 'parenthesized_expression';
+  my @inner = inside($value[0], '(', ')');
+  my @code = grep { $_->type ne 'comment' } @inner;
+  return @inner
+    if @inner &&
+      ($inner[0]->type eq 'comment' || (@code == 1 && $CHAIN{$code[0]->type}));
+  return @value;
+}
+
+sub _return_commented ($ret) {
+  return !!grep { $_->type eq 'comment' } _return_value($ret);
+}
+
+# The `return` of an operator chain that is its whole value
+sub _returned_by ($n) {
+  return undef if !$CHAIN{$n->type};
+  my $ret = $n->parent // return undef;
+  $ret = $ret->parent // return undef
+    if $ret->type eq 'parenthesized_expression';
+  return undef if $ret->type ne 'return_expression';
+  my @code = grep { $_->type ne 'comment' } _return_value($ret);
+  return @code == 1 && $code[0]->start_char == $n->start_char ? $ret : undef;
+}
 
 $PRINTER{expression_statement} = sub ($self, $n) {
   return [map { $self->fmt($_) } kids($n)];
