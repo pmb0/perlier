@@ -14,7 +14,9 @@ use Perlier::Ignore;
 my (%opt, %format);
 my @inc;
 GetOptions(
-  'check' => \$opt{check},
+  'check|c' => \$opt{check},
+  'list-different|l' => \$opt{list},
+  'stdin-filepath=s' => \$opt{stdin_filepath},
   'write|w' => \$opt{write},
   'config!' => \($opt{config} = 1),
   'ignore-path=s' => \my @ignore_paths,
@@ -35,22 +37,29 @@ if ($opt{version}) {
   say $Perlier::VERSION;
   exit 0;
 }
-usage(2) if !@ARGV || ($opt{check} && $opt{write});
+usage(2) if 1 < grep { $opt{$_} } qw(check write list);
+usage(2) if defined $opt{stdin_filepath} ? @ARGV || $opt{write} : !@ARGV;
 delete @format{grep { !defined $format{$_} } keys %format};
 
 sub usage ($code) {
   print {$code ? *STDERR : *STDOUT} <<~'USAGE';
-    usage: perlier [--check | --write] [options] FILE|DIR...
+    usage: perlier [--check | --list-different | --write] [options] FILE|DIR...
+           perlier [options] --stdin-filepath PATH < CODE
       (default)            print the formatted file to stdout
-      --check              report files that are not formatted; exit 1 if any
-      --write              rewrite files in place
+      -c, --check          report files that are not formatted; exit 1 if any
+      -l, --list-different print only the names of files not formatted
+      -w, --write          rewrite files in place
+      --stdin-filepath PATH
+                           format stdin as the file PATH: its configuration,
+                           ignore files and name for verifying
       -I dir               library path for compiling the code to verify it
                            (lib and t/lib are always searched)
       --no-config          ignore .prettierrc and .perlierrc
       --ignore-path FILE   files to skip, in .gitignore's syntax; repeatable
                            (.gitignore and .perlierignore)
-      --jobs N, -j N       files formatted at once (one per core)
-      --version            print perlier's version
+      -j, --jobs N         files formatted at once (one per core)
+      -v, --version        print perlier's version
+      -h, --help           print this
     Prettier's options, which win over the configuration files:
       --print-width N      line width (80)
       --tab-width N        spaces per indentation level (2)
@@ -82,6 +91,25 @@ my $ignore = Perlier::Ignore->new(
     ? (required => \@ignore_paths)
     : (optional => ['.gitignore', '.perlierignore']),
 );
+
+if (defined(my $path = $opt{stdin_filepath})) {
+  binmode $_, ':raw' for *STDIN, *STDOUT, *STDERR;
+  my $bytes =
+    do {
+      local $/;
+      <STDIN>;
+    } // '';
+  # As Prettier: an ignored file comes back as it is
+  if ($ignore->ignores($path)) {
+    print $bytes;
+    exit 0;
+  }
+  my $perlier = eval { perlier_for($path) } || die "$path: $@";
+  my $r = check_bytes($path, $perlier, $bytes);
+  print STDERR $r->{err};
+  print $r->{out};
+  exit $r->{exit};
+}
 
 # Every file's configuration first: a broken one stops before any write
 my @jobs = map {
@@ -130,15 +158,25 @@ sub run_job ($file, $perlier) {
     <$fh>;
   };
   return { %r, err => "[error] $@", exit => 2 } if !defined $bytes;
+  return check_bytes($file, $perlier, $bytes);
+}
+
+sub check_bytes ($file, $perlier, $bytes) {
+  my %r = (out => '', err => '', exit => 0, unformatted => 0);
   my $res = $perlier->format_source($bytes, $file);
   if ($res->is_refused) {
     $r{err} = "[error] $file: refused: " . $res->reason . "\n";
-    $r{out} = $bytes if !$opt{check} && !$opt{write};
+    $r{out} = $bytes if !grep { $opt{$_} } qw(check list write);
     return { %r, exit => 2 };
   }
-  if ($opt{check}) {
+  if ($opt{check} || $opt{list}) {
     return \%r if !$res->changed;
-    return { %r, err => "[warn] $file\n", exit => 1, unformatted => 1 };
+    return {
+      %r,
+      $opt{list} ? (out => "$file\n") : (err => "[warn] $file\n"),
+      exit => 1,
+      unformatted => 1,
+    };
   }
   if ($opt{write}) {
     return { %r, out => "$file (unchanged)\n" } if !$res->changed;
@@ -239,7 +277,8 @@ perlier - format Perl code the one way
 
 =head1 SYNOPSIS
 
-  perlier [--check | --write] [options] FILE|DIR...
+  perlier [--check | --list-different | --write] [options] FILE|DIR...
+  perlier [options] --stdin-filepath PATH < CODE
 
 =head1 OPTIONS
 
@@ -249,13 +288,24 @@ perlier - format Perl code the one way
 
 Print the formatted file to stdout.
 
-=item --check
+=item --check, -c
 
 Report the files that are not formatted; exit 1 if there are any.
+
+=item --list-different, -l
+
+Print only the names of the files that are not formatted; exit 1 if there
+are any.
 
 =item --write, -w
 
 Rewrite the files in place, and list them.
+
+=item --stdin-filepath PATH
+
+Format the code on stdin as if it were the file PATH, which need not
+exist: with PATH's configuration and ignore files, and compiled as PATH to
+verify it. For editors. An ignored PATH prints the code as it is.
 
 =item -I dir
 
@@ -286,6 +336,10 @@ Reports keep the order of the files.
 =item --version, -v
 
 Print perlier's version.
+
+=item --help, -h
+
+Print the options.
 
 =back
 

@@ -12,6 +12,8 @@ Revision history for Perlier
     - The list of a map/grep/sort that does not fit goes below it, one
       item per line.
     - Why B::Deparse failed is reported in full.
+    - As Prettier: -c for --check, --list-different (-l), and
+      --stdin-filepath for editors.
     - ^C stops perlier: it reached only the perl that verifies, so files
       were refused and perlier went on.
     - `like dies { short }, qr/long/` keeps the block on the line and

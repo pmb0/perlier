@@ -32,6 +32,7 @@ cpanm Perlier
 perlier --write lib t        # format files and directories in place
 perlier --check lib t        # list unformatted files, exit 1 if any
 perlier lib/My/App.pm        # print the formatted file
+perlier --stdin-filepath lib/My/App.pm < code   # editors: code as that file
 ```
 
 To check the result, perlier compiles your code like `perl -c` does, with

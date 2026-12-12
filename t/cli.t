@@ -18,7 +18,7 @@ for my $f (qw(lib/A.pm lib/B/C.pm t/a.t bin/run.pl app.psgi README.md .git/hook.
   print {$fh} "my \$x=1;\n";
 }
 
-run3 [$^X, 'script/perlier', '--check', $dir], undef, \my $out, \my $err;
+run3 [$^X, 'script/perlier', '-c', $dir], undef, \my $out, \my $err;
 is(
   [$out, [split /\n/, $err], $? >> 8],
   [
@@ -37,8 +37,8 @@ is(
 );
 
 run3 [$^X, 'script/perlier', '--write', "$dir/lib"], undef, \$out, \$err;
-run3 [$^X, 'script/perlier', '--write', "$dir/lib/A.pm"], undef, \my $again;
-run3 [$^X, 'script/perlier', '--check', "$dir/lib"], undef, \my $checked;
+run3 [$^X, 'script/perlier', '-w', "$dir/lib/A.pm"], undef, \my $again;
+run3 [$^X, 'script/perlier', '-c', "$dir/lib"], undef, \my $checked;
 is(
   [$out, $again, $checked],
   [
@@ -72,6 +72,35 @@ is(
         "[warn] Code style issues found in the above file. Run perlier --write to fix.\n",
     ],
     'ignored files are skipped, also when named',
+  );
+}
+
+run3 [$^X, 'script/perlier', '-l', "$dir/t", "$dir/lib/A.pm"],
+  undef,
+  \my $listed,
+  \my $quiet;
+is(
+  [$listed, $quiet, $? >> 8],
+  ["$dir/t/a.t\n", '', 1],
+  '--list-different: only the names of files not formatted',
+);
+
+{
+  # As an editor calls it: configuration and ignore files of the path
+  open my $fh, '>', "$dir/bin/.perlierrc" or die;
+  print {$fh} "tabWidth: 4\n";
+  my $script = File::Spec->rel2abs('script/perlier');
+  my $cwd = Cwd::getcwd();
+  chdir $dir or die;
+  my $code = "sub f {\nmy \$x=1;\n}\n";
+  run3 [$^X, $script, '--stdin-filepath', 'bin/new.pl'], \$code, \my $out;
+  my $status = $? >> 8;
+  run3 [$^X, $script, '--stdin-filepath', 'lib/B/new.pm'], \$code, \my $kept;
+  chdir $cwd or die;
+  is(
+    [$out, $status, $kept],
+    ["sub f {\n    my \$x = 1;\n}\n", 0, $code],
+    '--stdin-filepath: as if the code were that file; an ignored one stays',
   );
 }
 
