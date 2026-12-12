@@ -163,6 +163,44 @@ SKIP: {
   );
 }
 
+{
+  # A statement that fails verification stays as written, with a warning;
+  # the rest is written, and --check then finds nothing to change
+  my $d = tempdir(CLEANUP => 1);
+  my $match = 'match ($v : eq) { case (1) { say 1 } default { say 2 } };';
+  open my $fh, '>', "$d/m.pl" or die;
+  print {$fh} "use v5.26;\nuse Perlier::Test::Match;\nmy \$v=1;\n$match\n";
+  close $fh;
+  my $warn = "[warn] $d/m.pl:4: left as written: op tree differs\n";
+  my @runs = map {
+    run3 [$^X, 'script/perlier', '--no-cache', @$_, "$d/m.pl"],
+      undef,
+      \my $out,
+      \my $err;
+    [$out, $err, $? >> 8];
+  } ['--check'], ['--write'], ['--check'];
+  is(
+    [@runs, slurp("$d/m.pl")],
+    [
+      [
+        "Checking formatting...\n",
+        $warn .
+          "[warn] $d/m.pl\n" .
+          "[warn] Code style issues found in the above file. Run perlier --write to fix.\n",
+        1,
+      ],
+      ["$d/m.pl\n", $warn, 0],
+      [
+        "Checking formatting...\nAll matched files use perlier code style!\n",
+        $warn,
+        0,
+      ],
+      "use v5.26;\nuse Perlier::Test::Match;\nmy \$v = 1;\n$match\n",
+    ],
+    'statements left as written: a warning each, the rest formatted',
+  );
+}
+
 sub slurp($file) {
   open my $fh, '<', $file or die "$file: $!";
   local $/;

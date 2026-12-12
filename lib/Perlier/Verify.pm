@@ -31,41 +31,71 @@ sub new($class, %opt) {
   return bless { %opt }, $class;
 }
 
-# Undef when equivalent, else a short reason.
+# Undef when equivalent, else a short reason. What is learned about the
+# original is kept: statements left as written verify the same original
+# against several results.
 sub differences($self, $text, $out, $bytes, $out_bytes) {
-  my $p = $self->{perlier};
-  my ($tree_a, $tree_b) = map { $p->parse($_) } $text, $out;
-  my $before = _opaque_parts($tree_a->root_node);
+  my $was = $self->_original($text, $bytes);
+  my $tree_b = $self->{perlier}->parse($out);
   my $after = _opaque_parts($tree_b->root_node);
-  return 'new parse errors' if $after->{errors} > $before->{errors};
+  return 'new parse errors' if $after->{errors} > $was->{parts}{errors};
   for my $kind (qw(comment pod heredoc_content)) {
     return "$kind changed"
-      if join("\0", @{$before->{$kind}}) ne join("\0", @{$after->{$kind}});
+      if join("\0", @{$was->{parts}{$kind}}) ne join("\0", @{$after->{$kind}});
   }
   return
     if !$self->{full} &&
-      _same_tokens($tree_a->root_node, $text, $tree_b->root_node, $out);
-  # __LINE__ compiles to the number of its line, which may change: the same
-  # constant on both sides compares the rest. Strings and comments are
-  # rewritten alike, and compared above as written.
-  s/\b__LINE__\b/0/g for $bytes, $out_bytes;
-  my ($ok_a, $dep_a) = $self->deparse($bytes);
-  if (!$ok_a) {
-    # The error, not the warnings of the modules loaded before it
-    my @lines = grep { /\S/ } split /\n/, $dep_a;
-    my $error = List::Util::first { $lines[$_] !~ $WARNING } 0 .. $#lines;
-    my $why = join ' ',
-      grep { defined } @lines[($error // 0) .. ($error // 0) + 2];
-    # Which directories perl searched is longer than useful
-    $why =~ s/ \(\@INC (?:entries checked|contains):.*?\)(?= at )//;
-    return $self->compiles($bytes)
-      ? "B::Deparse fails on the original, cannot verify: $why"
-      : "original does not compile, cannot verify: $why";
-  }
+      _same_shape($was->{tokens}, _tokens($tree_b->root_node, $out));
+  my $dep_a = $self->_original_deparse($was);
+  return $dep_a->{why} if !$dep_a->{ok};
+  # See _original_deparse
+  $out_bytes =~ s/\b__LINE__\b/0/g;
   my ($ok_b, $dep_b) = $self->deparse($out_bytes);
   return 'formatted code does not compile' if !$ok_b;
-  return 'op tree differs' if $dep_a ne $dep_b;
+  return 'op tree differs' if $dep_a->{text} ne $dep_b;
   return;
+}
+
+# Whether a reason is about the original: nothing in the result can help
+sub about_original($class, $why) {
+  return $why =~ /cannot verify/;
+}
+
+sub _original($self, $text, $bytes) {
+  my $was = $self->{original};
+  return $was if $was && $was->{bytes} eq $bytes;
+  my $root = $self->{perlier}->parse($text)->root_node;
+  return $self->{original} = {
+    bytes => $bytes,
+    parts => _opaque_parts($root),
+    tokens => _tokens($root, $text),
+  };
+}
+
+sub _original_deparse($self, $was) {
+  return $was->{deparse} //= do {
+    # __LINE__ compiles to the number of its line, which may change: the
+    # same constant on both sides compares the rest. Strings and comments
+    # are rewritten alike, and compared above as written.
+    my $bytes = $was->{bytes} =~ s/\b__LINE__\b/0/gr;
+    my ($ok, $dep) = $self->deparse($bytes);
+    $ok
+      ? { ok => !!1, text => $dep }
+      : { ok => !!0, why => $self->_why($bytes, $dep) };
+  };
+}
+
+sub _why($self, $bytes, $err) {
+  # The error, not the warnings of the modules loaded before it
+  my @lines = grep { /\S/ } split /\n/, $err;
+  my $error = List::Util::first { $lines[$_] !~ $WARNING } 0 .. $#lines;
+  my $why = join ' ',
+    grep { defined } @lines[($error // 0) .. ($error // 0) + 2];
+  # Which directories perl searched is longer than useful
+  $why =~ s/ \(\@INC (?:entries checked|contains):.*?\)(?= at )//;
+  return $self->compiles($bytes)
+    ? "B::Deparse fails on the original, cannot verify: $why"
+    : "original does not compile, cannot verify: $why";
 }
 
 my %CLOSER = map { $_ => 1 } (')', ']', '}');
@@ -121,9 +151,11 @@ sub _after_list_operator($leaves, $i) {
 }
 
 sub _same_tokens($root_a, $text_a, $root_b, $text_b) {
-  my $was = _tokens($root_a, $text_a) // return !!0;
-  my $is = _tokens($root_b, $text_b) // return !!0;
-  return !!0 if $was->{shape} ne $is->{shape};
+  return _same_shape(_tokens($root_a, $text_a), _tokens($root_b, $text_b));
+}
+
+sub _same_shape($was, $is) {
+  return !!0 if !$was || !$is || $was->{shape} ne $is->{shape};
   my $leaves = $was->{leaves};
   for my $i (0 .. $#{$was->{gaps}}) {
     my ($before, $after) = ($was->{gaps}[$i], $is->{gaps}[$i]);

@@ -2,6 +2,7 @@ use v5.26;
 use warnings;
 use feature qw(signatures);
 use Test2::V0;
+use File::Spec;
 use File::Temp ();
 no warnings qw(experimental::signatures); # Test2::V0 turns all warnings on
 
@@ -1555,8 +1556,113 @@ subtest verification => sub {
   );
 };
 
+subtest 'statements that fail verification are left as written' => sub {
+  # Perlier::Test::Match makes `match` a keyword, as CPAN's
+  # Syntax::Keyword::Match does: the grammar misreads it, formatted it
+  # compiles to something else
+  my $perlier = Perlier->new(inc => [File::Spec->rel2abs('t/lib')]);
+  my $result = sub ($in) {
+    my $r = $perlier->format_source($in);
+    return [$r->status, $r->output, [$r->kept]];
+  };
+  my $match = 'match ($v : eq) { case (1) { say 1 } default { say 2 } }';
+  # Without the `;`, the grammar takes the next line for part of it
+  my $formatted = <<~"OUT";
+    use v5.26;
+    use Perlier::Test::Match;
+    my \$v = 1;
+    $match;
+    my \@x = (1, 2);
+    $match;
+    sub f {
+      return 1 + 2;
+    }
+    OUT
+  is(
+    $result->(<<~"IN"),
+      use v5.26;
+      use Perlier::Test::Match;
+      my \$v   =  1;
+      $match;
+      my \@x = (1,2);
+      $match;
+      sub   f { return   1+2 }
+      IN
+    [
+      'formatted',
+      $formatted,
+      [['op tree differs', 4, 4], ['op tree differs', 6, 6]],
+    ],
+    'the rest of the file is formatted',
+  );
+  is(
+    $result->($formatted),
+    [
+      'unchanged',
+      $formatted,
+      [['op tree differs', 4, 4], ['op tree differs', 6, 6]],
+    ],
+    'and stays: the statements fail again',
+  );
+
+  my $nested = <<~"OUT";
+    use v5.26;
+    use Perlier::Test::Match;
+    package Foo {
+      sub f {
+        my \$v = 1;
+        $match
+      }
+      sub g {
+        return 2;
+      }
+    }
+    OUT
+  is(
+    $result->(<<~"IN"),
+      use v5.26;
+      use Perlier::Test::Match;
+      package Foo {
+        sub f {
+          my \$v   =  1;
+          $match
+        }
+        sub g { return   2 }
+      }
+      IN
+    ['formatted', $nested, [['op tree differs', 6, 6]]],
+    'in a package or sub, only the statement in its body',
+  );
+
+  my $missing = $perlier->format_source(
+    "use No::Such::Module;\nmy \$y = \$x-1;\n",
+  );
+  is(
+    [$missing->status, [$missing->kept]],
+    ['refused', []],
+    'an original that does not compile is refused as a whole',
+  );
+};
+
 subtest 'modules from CPAN' => sub {
   my $verified = Perlier->new;
+  SKIP: {
+    skip 'Syntax::Keyword::Match is not installed', 1
+      if !eval { require Syntax::Keyword::Match };
+    my $match = 'match ($v : eq) { case (1) { say 1 } default { say 2 } }';
+    my $r = $verified->format_source(
+      "use v5.26;\nuse Syntax::Keyword::Match;\nmy \$v   =  1;\n$match\n",
+    );
+    is(
+      [$r->status, $r->output, [$r->kept]],
+      [
+        'formatted',
+        "use v5.26;\nuse Syntax::Keyword::Match;\nmy \$v = 1;\n$match\n",
+        [['formatted code does not compile', 4, 4]],
+      ],
+      'a keyword the grammar misreads stays as written',
+    );
+  }
   SKIP: {
     skip 'Object::Pad is not installed', 1 if !eval { require Object::Pad };
     # `$x-1`: spacing perl reads, so the code is compiled
@@ -1564,8 +1670,8 @@ subtest 'modules from CPAN' => sub {
       "use Object::Pad;\nclass P { field \$x :param :reader; method m { \$x-1 } }\n",
     );
     is(
-      [$r->status, $r->reason],
-      ['formatted', undef],
+      [$r->status, $r->reason, [$r->kept]],
+      ['formatted', undef, []],
       'the address of a class\'s META differs from run to run, not in meaning',
     );
   }

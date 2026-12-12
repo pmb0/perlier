@@ -102,8 +102,9 @@ sub usage($code) {
       -v, --version            Print perlier's version.
       -h, --help               Show this help.
 
-    A change that perlier cannot prove equivalent is refused, and the file
-    stays as it is (exit 2).
+    A statement whose change perlier cannot prove equivalent stays as
+    written, with a warning; if that does not help, the file stays as it is
+    (exit 2).
     USAGE
   print {$code ? *STDERR : *STDOUT} $usage;
   exit $code;
@@ -220,7 +221,7 @@ for (@written) {
     replace($job->{file}, delete $r->{write});
     1;
   };
-  $r = { %$r, out => '', err => "[error] $@", exit => 2 } if !$ok;
+  $r = { %$r, out => '', err => $r->{err} . "[error] $@", exit => 2 } if !$ok;
   $print->($job, $r);
 }
 $cache->save if $cache;
@@ -271,14 +272,24 @@ sub run_job($job) {
 }
 
 sub check_bytes($file, $setup, $bytes) {
-  my %r = (out => '', err => '', exit => 0, unformatted => 0);
   my $res = $setup->{perlier}->format_source($bytes, $file);
+  # As Prettier warns: formatted, except for these statements
+  my %r = (
+    out => '',
+    err => join(
+      '',
+      map { "[warn] $file:$_->[1]: left as written: $_->[0]\n" } $res->kept,
+    ),
+    exit => 0,
+    unformatted => 0,
+  );
   # Formatted already: worth remembering, as it holds for these bytes.
-  # Not what --write wrote: nothing checked that it stays.
+  # Not what --write wrote: nothing checked that it stays. Nor a file with
+  # statements left as written: the cache would hide the warning.
   $r{fixed_point} = $cache->digest($bytes)
-    if $setup->{profile} && $res->status eq 'unchanged';
+    if $setup->{profile} && $res->status eq 'unchanged' && !$res->kept;
   if ($res->is_refused) {
-    $r{err} = "[error] $file: refused: " . $res->reason . "\n";
+    $r{err} .= "[error] $file: refused: " . $res->reason . "\n";
     $r{out} = $bytes if !grep { $opt{$_} } qw(check list write);
     return { %r, exit => 2 };
   }
@@ -286,7 +297,7 @@ sub check_bytes($file, $setup, $bytes) {
     return \%r if !$res->changed;
     return {
       %r,
-      $opt{list} ? (out => "$file\n") : (err => "[warn] $file\n"),
+      $opt{list} ? (out => "$file\n") : (err => $r{err} . "[warn] $file\n"),
       exit => 1,
       unformatted => 1,
     };
@@ -531,7 +542,9 @@ except in hidden directories and in F<blib>, F<local>, F<_build> and
 F<node_modules>, and except symbolic links. A symbolic link named on the
 command line is followed: C<--write> changes the file it points to.
 
-A file whose result perlier cannot prove equivalent is left alone, and
-perlier exits 2.
+A statement whose change perlier cannot prove equivalent stays as written,
+and perlier warns: C<[warn] FILE:LINE: left as written: REASON>. If the file
+still fails, or more than a few statements do, the whole file is left
+alone, and perlier exits 2.
 
 =cut

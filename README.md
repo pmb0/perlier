@@ -93,12 +93,20 @@ path, and so is the directory a module's package name points to:
 `includePaths` add more. When you set `PERL5LIB` for perlier, add to it
 rather than replace it.
 
-A file perlier cannot prove stays as it is, and perlier says why and
-exits 2: say, the original does not compile because a module is missing.
-An unformatted file is better than a broken one. Regexes, heredocs and
-POD are never touched, strings and comments keep their text. Only a
-double-quoted string that interpolates nothing gets single quotes, as
-Perl::Critic asks: `"abc"` becomes `'abc'`, `"a\n"` and `"$x"` stay.
+A statement perlier cannot prove stays as written, the rest of the file
+is formatted, and perlier warns:
+
+```
+[warn] lib/My/App.pm:12: left as written: op tree differs
+```
+
+That is mostly syntax the grammar does not know, such as a keyword a
+module adds. If the file fails even so, it stays as it is, and perlier
+says why and exits 2: say, the original does not compile because a module
+is missing. An unformatted file is better than a broken one. Regexes,
+heredocs and POD are never touched, strings and comments keep their text.
+Only a double-quoted string that interpolates nothing gets single quotes,
+as Perl::Critic asks: `"abc"` becomes `'abc'`, `"a\n"` and `"$x"` stay.
 
 ## Options
 

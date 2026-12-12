@@ -68,12 +68,14 @@ my %PRECEDENCE = (
 
 my %STATEMENTS = map { $_ => 1 } qw(source_file block);
 
-# trailing_comma, bracket_spacing: Prettier's options of those names
+# trailing_comma, bracket_spacing: Prettier's options of those names.
+# keep: the statements to leave as written, by Perlier::Formatter::key.
 sub new($class, %opt) {
   return bless {
     src => $opt{src},
     trailing_comma => $opt{trailing_comma} // !!1,
     bracket_spacing => $opt{bracket_spacing} // !!1,
+    keep => $opt{keep} // {},
     verbatim => [],
   }, $class;
 }
@@ -173,6 +175,11 @@ sub _starts_multiline_literal($n) {
     @kids == 3 &&
     _multiline_literal($kids[2])
   );
+}
+
+# What names a node across formatters of the same source
+sub key($n) {
+  return $n->start_char . ':' . $n->end_char;
 }
 
 # Children in source order, with the original text in between.
@@ -356,21 +363,20 @@ sub _edge_text($doc, $end) {
 # Original text of a node (or of a range of nodes). Re-indented when no
 # multi-line literal lies within, else kept byte for byte.
 sub verbatim($self, $first, $last = $first, $reason = 'verbatim') {
-  my $text = substr $self->{src},
-    $first->start_char,
-    $last->end_char - $first->start_char;
-  $text =~ s/\n\z//;
-  push @{$self->{verbatim}}, [
-    $reason,
-    $first->start_row + 1,
-    last_row($last) + 1,
-  ];
+  my $text = _written(
+    $self->{src},
+    $first,
+    $last,
+    keep_space => $reason eq 'pod',
+  );
+  push @{$self->{verbatim}}, [$reason, lines($self->{src}, $first, $last)];
   return $text if $text !~ /\n/;
   my $multiline_literal = !!0;
   for my $node ($first == $last ? ($first) : ($first->parent)) {
     $multiline_literal = 1 if _has_multiline_literal($node, $first, $last);
   }
-  return $text if $multiline_literal;
+  # Kept for failing formatted: its literals may be what the grammar misread
+  return $text if $multiline_literal || $reason eq 'left as written';
 
   my @lines = split /\n/, $text, -1;
   my $col = $first->start_column;
@@ -380,6 +386,23 @@ sub verbatim($self, $first, $last = $first, $reason = 'verbatim') {
     $l = substr $l, $cut;
   }
   return join_docs(hardline(), @lines);
+}
+
+# The text of the nodes from $first to $last. A statement the grammar
+# closes with a made-up token, as `)`, ends where that token was put: after
+# the whitespace that follows the code. POD keeps all its text.
+sub _written($src, $first, $last, %opt) {
+  my $text = substr $src,
+    $first->start_char,
+    $last->end_char - $first->start_char;
+  my $end = $opt{keep_space} ? qr/\n\z/ : qr/\s+\z/;
+  return $text =~ s/$end//r;
+}
+
+# The first and last line of that text, counted from 1
+sub lines($src, $first, $last = $first) {
+  my $rows = _written($src, $first, $last) =~ tr/\n//;
+  return ($first->start_row + 1, $first->start_row + 1 + $rows);
 }
 
 sub _has_multiline_literal($node, $first, $last) {
@@ -577,10 +600,13 @@ sub statements($self, $n, %opt) {
       next;
     }
 
-    my $doc;
+    my ($doc, $kept);
     if ($ignore_next) {
       $doc = $self->verbatim($k, $k, 'perlier-ignore');
       $ignore_next = !!0;
+    } elsif ($self->{keep}{key($k)}) {
+      $doc = $self->verbatim($k, $k, 'left as written');
+      $kept = 1;
     } else {
       $doc = eval { $self->fmt($k) };
       if (!defined $doc) {
@@ -594,7 +620,8 @@ sub statements($self, $n, %opt) {
       first => $k,
       last => $k,
       kind => 'stmt',
-      semi => $type ne 'expression_statement',
+      # as written: also without a semicolon
+      semi => $kept || $type ne 'expression_statement',
     };
   }
 
