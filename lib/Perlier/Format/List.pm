@@ -151,7 +151,7 @@ sub _bare_key($n) {
       $content->type ne 'string_content';
   my $name = $content->text;
   return undef
-    if $name !~ /\A[A-Za-z_]\w*\z/ || $name =~ /\A__(?:END|DATA)__\z/;
+    if $name !~ /\A[A-Za-z_]\w*\z/a || $name =~ /\A__(?:END|DATA)__\z/;
   return $name;
 }
 
