@@ -12,6 +12,10 @@ Revision history for Perlier
       heredocs share it with a string or regex over several lines, or
       that cannot be formatted, stays as written with its bodies.
       Verification compares a `<<~` body as the string perl makes of it.
+    - A comment after a string eval or `do FILE` in an operator chain, as in
+      `eval $code # no critic\n  or die;`, breaks the chain after the
+      operator, as after any other operand: the chain stayed on one line,
+      the comment moved behind the statement and the next run broke it.
     - Lists of numbers, in brackets or parentheses and the list of a
       `for` loop, fill their lines as Prettier's arrays of numbers do:
       when they break, as many numbers go on each line as fit, instead

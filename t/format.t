@@ -779,6 +779,22 @@ my @cases = (
     );
     OUT
 
+  ['a comment after a string eval breaks its `or`', <<~'IN', <<~'OUT'],
+    eval "$x" # no critic
+      or die;
+    IN
+    eval "$x" or # no critic
+      die;
+    OUT
+
+  ['## no critic stays on the line of the eval it follows', <<~'IN', <<~'OUT'],
+    eval qq{\n#line 7 x.pl\nf(); 1}    ## no critic (ProhibitStringyEval)
+      and die 'no error';
+    IN
+    eval qq{\n#line 7 x.pl\nf(); 1} and ## no critic (ProhibitStringyEval)
+      die 'no error';
+    OUT
+
   ['return of a chain that breaks: between parentheses', <<~'IN', <<~'OUT'],
     return $self->is_valid && $other->is_ready;
     return $self->is_valid + $other->ready_count_now;

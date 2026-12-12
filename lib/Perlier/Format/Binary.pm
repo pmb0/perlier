@@ -194,8 +194,11 @@ sub binary($self, $n) {
   my @flat;
   $self->_flatten_binary($n, $level, \@flat);
   my $first = shift @flat;
-  # eval { ... } or do { ... }: the block ends its line anyway
-  if (@flat == 2 && _ends_in_block($kids[0]) && will_break($first)) {
+  # eval { ... } or do { ... }: the block ends its line anyway. A comment
+  # after it breaks $first, too, but ends no line of the block
+  if (
+    @flat == 2 && _ends_in_block($kids[0]) && will_break($self->fmt($kids[0]))
+  ) {
     return [$first, " $flat[0] ", $flat[1]];
   }
   my $returned = returned_by($n);
