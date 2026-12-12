@@ -11,27 +11,23 @@ no warnings qw(experimental::signatures);
 # lines: those before content that does not fit.
 
 use Exporter 'import';
-our @EXPORT_OK = qw(print_doc);
+our @EXPORT_OK = qw(print_doc columns);
 
 use constant { FLAT => 0, BREAK => 1 };
 
-# Options: width, tab_width (one indentation level, and a tab's width),
-# use_tabs (indent with tabs), indent (of the doc's lines, in columns),
-# lead (the whitespace that makes that indent, as written; else it is made
-# as any other), column (where its first line starts; the indent by
-# default)
+# One indentation level, and the tab stops of whitespace a range keeps
+use constant STEP => 2;
+
+# Options: width, indent (of the doc's lines, in columns), lead (the
+# whitespace that makes that indent, as written; else spaces), column
+# (where its first line starts; the indent by default)
 sub print_doc($doc, %opt) {
   my $width = $opt{width} // 80;
-  my $step = $opt{tab_width} // 2;
-  my $levels = $opt{use_tabs}
-    ? sub ($n) { "\t" x ($n / $step) }
-    : sub ($n) { ' ' x $n };
   my $base = $opt{indent} // 0;
-  my $margin = defined $opt{lead}
-    ? sub ($n) {
-      $n < $base ? $levels->($n) : $opt{lead} . $levels->($n - $base);
-    }
-    : $levels;
+  my $lead = $opt{lead};
+  my $margin = sub ($n) {
+    defined $lead && $n >= $base ? $lead . ' ' x ($n - $base) : ' ' x $n;
+  };
   _propagate_breaks($doc);
 
   my @out;
@@ -39,7 +35,7 @@ sub print_doc($doc, %opt) {
   my @suffix;
   my @cmds = ([$opt{indent} // 0, BREAK, $doc]);
   my %modes; # group id => the mode it was printed in
-  my %layout = (modes => \%modes, width => $width, step => $step);
+  my %layout = (modes => \%modes, width => $width);
 
   while (@cmds) {
     my ($ind, $mode, $d) = @{pop @cmds};
@@ -54,7 +50,7 @@ sub print_doc($doc, %opt) {
     }
     my $t = $d->{t};
     if ($t eq 'indent') {
-      push @cmds, [$ind + $step, $mode, $d->{c}];
+      push @cmds, [$ind + STEP, $mode, $d->{c}];
     } elsif ($t eq 'group') {
       my $m =
         $mode == FLAT && !$d->{brk}
@@ -160,6 +156,13 @@ sub _fill($ind, $mode, $d, $rem, $layout) {
   );
 }
 
+# How wide text on one line is, with tabs to the next tab stop
+sub columns($text) {
+  my $col = 0;
+  $col = $_ eq "\t" ? $col + STEP - $col % STEP : $col + 1 for split //, $text;
+  return $col;
+}
+
 # Width is counted in characters; the caller hands in decoded text.
 sub _advance($pos, $text) {
   my $nl = rindex $text, "\n";
@@ -200,7 +203,7 @@ sub _fits($next, $rest, $width, $layout, $must_be_flat = !!0) {
     }
     my $t = $d->{t};
     if ($t eq 'indent') {
-      push @todo, [$ind + $layout->{step}, $mode, $d->{c}];
+      push @todo, [$ind + STEP, $mode, $d->{c}];
     } elsif ($t eq 'group') {
       return !!0 if $must_be_flat && $d->{brk};
       push @todo, [$ind, $d->{brk} ? BREAK : $mode, $d->{c}];

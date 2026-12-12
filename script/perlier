@@ -31,11 +31,6 @@ GetOptions(
   'version|v' => \$opt{version},
   'jobs|j=i' => \$opt{jobs},
   'print-width=i' => \$format{print_width},
-  'tab-width=i' => \$format{tab_width},
-  'use-tabs!' => \$format{use_tabs},
-  'trailing-comma=s' => \$format{trailing_comma},
-  'bracket-spacing!' => \$format{bracket_spacing},
-  'end-of-line=s' => \$format{end_of_line},
 ) or usage(2);
 usage(0) if $opt{help};
 if ($opt{version}) {
@@ -82,16 +77,6 @@ sub usage($code) {
 
       --print-width <int>      The line length where perlier tries to wrap.
                                Defaults to 80.
-      --tab-width <int>        Number of spaces per indentation level.
-                               Defaults to 2.
-      --use-tabs               Indent with tabs instead of spaces.
-      --trailing-comma <all|es5|none>
-                               Print trailing commas when multi-line.
-                               Defaults to all; es5 is the same.
-      --no-bracket-spacing     Print {a => 1} instead of { a => 1 }.
-      --end-of-line <lf|crlf|auto>
-                               Which end of line characters to apply.
-                               Defaults to lf.
 
     Config options:
 
@@ -568,10 +553,10 @@ C<package Foo::Bar> under F<.>.
 
 Ignore F<.prettierrc> and F<.perlierrc>.
 
-=item --print-width N, --tab-width N, --use-tabs, --trailing-comma X, --no-bracket-spacing, --end-of-line X
+=item --print-width N
 
-Prettier's options (see L<Perlier/OPTIONS>), winning over the
-configuration files.
+The line width (see L<Perlier/OPTIONS>), winning over the configuration
+files.
 
 =item --ignore-path FILE
 

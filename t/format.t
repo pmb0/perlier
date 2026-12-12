@@ -1479,40 +1479,32 @@ subtest 'a statement the grammar cannot parse is left as written' => sub {
   is $verbatim, [['parse error', 1, 1]];
 };
 
-subtest "Prettier's options" => sub {
+subtest 'one layout: the width is the only option' => sub {
   my $in = "my \$h = { a => [1, 2], b => { c => 3 } };\nif (\$x) { f(\$h) }\n";
-  my %out = map {
-    my ($name, %opt) = @$_;
-    (
-      $name => (Perlier->new(print_width => 20, verify => 0, %opt)->format_text(
-        $in,
-      ))[0],
-    );
-  } (
-    ['default'],
-    ['tab_width 4', tab_width => 4],
-    ['use_tabs', use_tabs => 1, tab_width => 4],
+  my $out =
+    "my \$h = {\n  a => [1, 2],\n  b => { c => 3 },\n};\nif (\$x) {\n  f(\$h);\n}\n";
+  my $narrow = Perlier->new(print_width => 20, verify => 0);
+  my $crlf = $out =~ s/\n/\r\n/gr;
+  is(
     [
-      'no trailing comma, no bracket spacing',
-      trailing_comma => 'none',
-      bracket_spacing => 0,
+      ($narrow->format_text($in))[0],
+      ($narrow->format_text($in =~ s/\n/\r\n/gr))[0],
+      ($narrow->format_text("f(1);\r\n# c\n"))[0],
+      ($narrow->format_text("\tf(1);\nif (\$x) {\n\tg(1);\n}\n"))[0],
     ],
-    ['crlf', end_of_line => 'crlf'],
+    [$out, $crlf, "f(1);\r\n# c\r\n", "f(1);\nif (\$x) {\n  g(1);\n}\n"],
+    'two spaces, never tabs; lines end as the first one does',
   );
-  is(\%out, {
-    default => "my \$h = {\n  a => [1, 2],\n  b => { c => 3 },\n};\nif (\$x) {\n  f(\$h);\n}\n",
-    'tab_width 4' => "my \$h = {\n    a => [1, 2],\n    b => { c => 3 },\n};\nif (\$x) {\n    f(\$h);\n}\n",
-    use_tabs => "my \$h = {\n\ta => [1, 2],\n\tb => { c => 3 },\n};\nif (\$x) {\n\tf(\$h);\n}\n",
-    'no trailing comma, no bracket spacing' => "my \$h = {\n  a => [1, 2],\n  b => {c => 3}\n};\nif (\$x) {\n  f(\$h);\n}\n",
-    crlf => "my \$h = {\r\n  a => [1, 2],\r\n  b => { c => 3 },\r\n};\r\nif (\$x) {\r\n  f(\$h);\r\n}\r\n",
-  });
-  my ($auto) = Perlier->new(end_of_line => 'auto', verify => 0)->format_text(
-    "f(1);\r\n# c\r\n",
-  );
-  is($auto, "f(1);\r\n# c\r\n", 'auto keeps the line ending of the first line');
-  like(
-    dies { Perlier->new(trailing_comma => 'some') },
-    qr/^trailingComma: one of: all, es5, none/,
+  is(
+    [
+      map { dies { Perlier->new(%$_) } }
+        { tab_width => 4 },
+        { print_width => 0 },
+    ],
+    [
+      match(qr/^unknown option 'tab_width'/),
+      match(qr/^print_width: not a positive integer/),
+    ],
   );
 };
 
@@ -1715,8 +1707,8 @@ subtest 'blanks at line ends that perl reads stay' => sub {
   );
 
   is(
-    ($verified->format_source("print 1;\r\n__DATA__\r\nx \r\n"))->output,
-    "print 1;\n__DATA__\nx \r\n",
+    ($verified->format_source("print 1;\r\nprint 2;\n__DATA__\nx \n"))->output,
+    "print 1;\r\nprint 2;\r\n__DATA__\r\nx \n",
     'the line of __DATA__ ends as the code does, the data as written',
   );
 };
@@ -1983,18 +1975,15 @@ subtest 'a range: only the statements it touches' => sub {
   );
 
   # The indentation a run starts at stays as written; levels inside it are
-  # made as configured
+  # two spaces
   my $tabbed =
     "sub f {\n\tmy \$y  =  [1,2];\n\tif (\$y) { g( \$y ); h() }\n}\n";
   my $odd = "sub f {\n   if (\$y) { g( \$y ); h() }\n}\n";
   is(
-    [
-      $at->($tabbed, [10, 30]),
-      (Perlier->new(use_tabs => 1)->format_text($odd, range => [12, 12]))[0],
-    ],
+    [$at->($tabbed, [10, 30]), $at->($odd, [12, 12])],
     [
       "sub f {\n\tmy \$y = [1, 2];\n\tif (\$y) {\n\t  g(\$y);\n\t  h();\n\t}\n}\n",
-      "sub f {\n   if (\$y) {\n   \tg(\$y);\n   \th();\n   }\n}\n",
+      "sub f {\n   if (\$y) {\n     g(\$y);\n     h();\n   }\n}\n",
     ],
     'tabs before a run stay tabs, spaces stay spaces',
   );

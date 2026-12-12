@@ -18,25 +18,10 @@ use Perlier::Glob qw(glob_regex);
 use Time::HiRes ();
 
 # Prettier's name => [perlier's name, value check and conversion]
-my %OPTIONS = (
-  printWidth => [print_width => \&_positive],
-  tabWidth => [tab_width => \&_positive],
-  useTabs => [use_tabs => \&_boolean],
-  trailingComma => [trailing_comma => _one_of(qw(all es5 none))],
-  bracketSpacing => [bracket_spacing => \&_boolean],
-  # CR alone does not end a line in Perl
-  endOfLine => [end_of_line => _one_of(qw(lf crlf auto))],
-);
+my %OPTIONS = (printWidth => [print_width => \&_positive]);
 my %PRETTIER_NAME = map { $OPTIONS{$_}[0] => $_ } keys %OPTIONS;
 
-our %DEFAULTS = (
-  print_width => 80,
-  tab_width => 2,
-  use_tabs => !!0,
-  trailing_comma => 'all',
-  bracket_spacing => !!1,
-  end_of_line => 'lf',
-);
+our %DEFAULTS = (print_width => 80);
 
 my @EXTENSIONS = ('', '.json', '.yaml', '.yml');
 
@@ -66,7 +51,7 @@ sub checked(%opt) {
   for my $key (sort keys %opt) {
     my $prettier = $PRETTIER_NAME{$key} // die "unknown option '$key'\n";
     my ($ok, $v) = $OPTIONS{$prettier}[1]->($opt{$key});
-    die "$prettier: $v\n" if !$ok;
+    die "$key: $v\n" if !$ok;
     $opt{$key} = $v;
   }
   return %opt;
@@ -191,23 +176,6 @@ sub _positive($v) {
   return defined $v && !ref $v && $v =~ /\A[1-9][0-9]*\z/
     ? (1, 0 + $v)
     : (0, 'not a positive integer');
-}
-
-sub _boolean($v) {
-  return (1, !!$v) if JSON::PP::is_bool($v);
-  return (0, 'not true or false') if !defined $v || ref $v;
-  return (1, !!1) if $v =~ /\A(?:true|1)\z/;
-  return (1, !!0) if $v =~ /\A(?:false|0|)\z/;
-  return (0, 'not true or false');
-}
-
-sub _one_of(@values) {
-  my %ok = map { $_ => 1 } @values;
-  return sub ($v) {
-    return defined $v && !ref $v && $ok{$v}
-      ? (1, $v)
-      : (0, 'one of: ' . join(', ', @values));
-  };
 }
 
 1;

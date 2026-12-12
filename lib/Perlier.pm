@@ -14,7 +14,7 @@ use Perlier::Config;
 use Perlier::Format::Node ();
 use Perlier::Format::Statements ();
 use Perlier::Formatter;
-use Perlier::Printer qw(print_doc);
+use Perlier::Printer qw(print_doc columns);
 use Perlier::Tree;
 use Perlier::Verify;
 
@@ -65,34 +65,19 @@ sub _render($self, $text, $root, $range, $kept) {
 
 # $keep: the statements to leave as written, by Perlier::Format::Node::key
 sub _formatter($self, $text, $keep) {
-  my $o = $self->{options};
-  return Perlier::Formatter->new(
-    src => $text,
-    trailing_comma => $o->{trailing_comma} ne 'none',
-    bracket_spacing => $o->{bracket_spacing},
-    keep => $keep,
-  );
+  return Perlier::Formatter->new(src => $text, keep => $keep);
 }
 
 # indent, column: see Perlier::Printer
 sub _print($self, $doc, %at) {
-  my $o = $self->{options};
-  return print_doc(
-    $doc,
-    width => $o->{print_width},
-    tab_width => $o->{tab_width},
-    use_tabs => $o->{use_tabs},
-    %at,
-  );
+  return print_doc($doc, width => $self->{options}{print_width}, %at);
 }
 
 sub _format($self, $text, $root, $keep) {
   my $f = $self->_formatter($text, $keep);
   my $out = $self->_print($f->format_tree($root));
   # The data section is the program's input, not code: its bytes stay
-  $out =
-    _line_endings($out, $text, $self->{options}{end_of_line}) .
-    ($f->data_section // '');
+  $out = _line_endings($out, $text) . ($f->data_section // '');
   return ($out, [$f->verbatim_regions]);
 }
 
@@ -141,11 +126,11 @@ sub _format_range($self, $text, $root, $units, $keep) {
     my ($lead) = $before =~ /\A([ \t]*)/;
     my $printed = $self->_print(
       $doc,
-      indent => $self->_columns($lead),
+      indent => columns($lead),
       lead => $lead,
-      column => $self->_columns($before),
+      column => columns($before),
     );
-    push @edits, [$start, $span->{end}, _line_endings($printed, $text, 'auto')];
+    push @edits, [$start, $span->{end}, _line_endings($printed, $text)];
   }
   my $out = $text;
   # From the end, so that the positions before stay where they were
@@ -216,21 +201,13 @@ sub _has_heredoc($node) {
   return !!0;
 }
 
-# How wide text on one line is, with tabs to the next tab stop
-sub _columns($self, $lead) {
-  my $tab = $self->{options}{tab_width};
-  my $col = 0;
-  $col = $_ eq "\t" ? $col + $tab - $col % $tab : $col + 1 for split //, $lead;
-  return $col;
-}
-
+# Lines end as the text's first line does, as Prettier's endOfLine auto.
 # The printer ends lines with \n; code kept as written may bring \r\n.
-# Heredocs and strings over several lines change with them: verification
-# then refuses the file.
-sub _line_endings($out, $text, $eol) {
-  $eol = $text =~ /\A[^\n]*\r\n/ ? 'crlf' : 'lf' if $eol eq 'auto';
+# Heredocs and strings over several lines of a mixed file change with
+# them: verification then refuses the file.
+sub _line_endings($out, $text) {
   $out =~ s/\r\n/\n/g;
-  $out =~ s/\n/\r\n/g if $eol eq 'crlf';
+  $out =~ s/\n/\r\n/g if $text =~ /\A[^\n]*\r\n/;
   return $out;
 }
 
@@ -726,16 +703,13 @@ L<https://github.com/pmb0/perlier> for examples.
 
 =head1 OPTIONS
 
-Prettier's options that mean something for Perl, with Prettier's defaults:
+One: C<print_width>, the line width, 80 by default (Prettier's
+C<printWidth>). The rest of the layout is fixed: two spaces per
+indentation level, never tabs; a list that breaks ends with a comma;
+braces are padded, C<{ a =E<gt> 1 }>; lines end as the file's first line
+does.
 
-  print_width     80        printWidth
-  tab_width       2         tabWidth
-  use_tabs        false     useTabs
-  trailing_comma  'all'     trailingComma: all, es5 (= all) or none
-  bracket_spacing true      bracketSpacing: { a => 1 } or {a => 1}
-  end_of_line     'lf'      endOfLine: lf, crlf or auto
-
-They are read from the nearest F<.prettierrc> above a file, and the nearest
+It is read from the nearest F<.prettierrc> above a file, and the nearest
 F<.perlierrc> on top of it (JSON or YAML, also with the extensions
 F<.json>, F<.yaml> and F<.yml>), with Prettier's C<overrides>. Other options
 are ignored, except perlier's own C<includePaths>: directories relative to

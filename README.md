@@ -122,19 +122,14 @@ perlier has Prettier's options and no more: each option is one more thing
 to argue about, and the point of a formatter is to end that. Where
 Prettier decides a layout question, perlier decides it the same way.
 
-perlier reads the options from `.prettierrc`, and from `.perlierrc` for
-settings that apply to Perl only:
+perlier reads the line width from `.prettierrc`, and from `.perlierrc`
+for settings that apply to Perl only:
 
 ```yaml
 printWidth: 80        # line width
-tabWidth: 2           # spaces per indentation level
-useTabs: false        # indent with tabs
-trailingComma: all    # all or none
-bracketSpacing: true  # { a => 1 } or {a => 1}
-endOfLine: lf         # lf, crlf or auto
 ```
 
-These are the defaults. Prettier's `overrides` work too; options for other
+This is the default. Prettier's `overrides` work too; options for other
 languages are ignored. One more is perlier's own: the directories, relative
 to the file, where the modules your code uses are, as with `-I`:
 
@@ -145,8 +140,8 @@ includePaths: [local/lib/perl5, xt/lib]
 As in Prettier, `--range-start` and `--range-end` format only the
 statements a range touches, for editors: offsets count characters, and
 the rest of the file stays byte for byte. Where a range starts, its
-indentation stays as written, tabs included; Prettier would convert it
-to `useTabs`. Given more than once, as pairs,
+indentation stays as written, tabs included; levels inside it are two
+spaces. Given more than once, as pairs,
 they format several ranges in one run. From Perl, it is the `range`
 option of `format_source`: `range => [[$start, $end], ...]`.
 

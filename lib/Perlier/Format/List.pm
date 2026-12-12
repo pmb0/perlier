@@ -264,20 +264,16 @@ sub breaks_before_hug($self, $items, $docs) {
 }
 
 # open + items + close, Prettier style: flat if it fits, else one item
-# per line with a trailing comma. may_hug: the last item may expand, as a
-# call's; expanded: the list is its parent's hugged item, printed broken.
+# per line, with a trailing comma if trailing_comma. Braces pad with a
+# space: `{ a => 1 }`. may_hug: the last item may expand, as a call's;
+# expanded: the list is its parent's hugged item, printed broken.
 sub list_doc($self, $open, $close, $nodes, %opt) {
   my $l = $self->list_items(@$nodes);
   my @items = @{$l->{items}};
   my @dangling = @{$l->{dangling}};
   return "$open$close" if !@items && !@dangling;
 
-  # After `map {...} @x` too: reparsed, the comma ends map's list, which
-  # means the same and prints the same (a bare list drops its own).
-  my $trailing =
-    $opt{trailing_comma} && $self->{trailing_comma} ? if_break(',') : '';
-  my $spaced = $open eq '{' && $self->{bracket_spacing};
-  my $pad = $spaced ? line() : softline();
+  my $pad = $open eq '{' ? line() : softline();
 
   my @docs = map { $self->item_doc($_) } @items;
   # A literal over several lines before the last item would leave the
@@ -296,7 +292,9 @@ sub list_doc($self, $open, $close, $nodes, %opt) {
     push @body, softline() if $i && $items[$i]{blank};
     push @body, map { [$_, hardline()] } @{$items[$i]{leading}};
     push @body, $docs[$i];
-    push @body, $i < $#items ? ',' : $trailing;
+    # After `map {...} @x` too: reparsed, the comma ends map's list, which
+    # means the same and prints the same (a bare list drops its own).
+    push @body, $i < $#items ? ',' : $opt{trailing_comma} ? if_break(',') : '';
     push @body,
       map { (line_suffix(" $_"), break_parent()) } @{$items[$i]{trailing}};
     push @body, line() if $i < $#items;
@@ -311,7 +309,7 @@ sub list_doc($self, $open, $close, $nodes, %opt) {
   my $broken = group([$open, indent([$pad, @body]), $pad, $close]);
   return $broken if $tactic ne HUG_LAST;
 
-  my $sp = $spaced ? ' ' : '';
+  my $sp = $open eq '{' ? ' ' : '';
   my @init = map { ($_, ', ') } @docs[0 .. $#docs - 1];
   my $hugged = $self->item_doc($items[-1], !!1);
   return best_fitting(

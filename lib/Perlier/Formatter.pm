@@ -46,13 +46,10 @@ for my $role (@ROLES) {
   }
 }
 
-# trailing_comma, bracket_spacing: Prettier's options of those names.
 # keep: the statements to leave as written, by Perlier::Format::Node::key.
 sub new($class, %opt) {
   return bless {
     src => $opt{src},
-    trailing_comma => $opt{trailing_comma} // !!1,
-    bracket_spacing => $opt{bracket_spacing} // !!1,
     keep => $opt{keep} // {},
     verbatim => [],
   }, $class;

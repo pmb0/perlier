@@ -94,18 +94,18 @@ is(
 {
   # As an editor calls it: configuration and ignore files of the path
   open my $fh, '>', "$dir/bin/.perlierrc" or die;
-  print {$fh} "tabWidth: 4\n";
+  print {$fh} "printWidth: 10\n";
   my $script = File::Spec->rel2abs('script/perlier');
   my $cwd = Cwd::getcwd();
   chdir $dir or die;
-  my $code = "sub f {\nmy \$x=1;\n}\n";
+  my $code = "f(aaaa,bbbbb);\n";
   run3 [$^X, $script, '--stdin-filepath', 'bin/new.pl'], \$code, \my $out;
   my $status = $? >> 8;
   run3 [$^X, $script, '--stdin-filepath', 'lib/B/new.pm'], \$code, \my $kept;
   chdir $cwd or die;
   is(
     [$out, $status, $kept],
-    ["sub f {\n    my \$x = 1;\n}\n", 0, $code],
+    ["f(\n  aaaa,\n  bbbbb,\n);\n", 0, $code],
     '--stdin-filepath: as if the code were that file; an ignored one stays',
   );
 }
@@ -371,10 +371,10 @@ subtest 'the cache: formatted contents are not formatted again' => sub {
 
   $put->('a.pl', "my \$x=1;\n");
   is($run->('--check', $file), $unformatted, 'changed contents are formatted');
-  $put->('a.pl', "if (1) {\n  f();\n}\n");
+  $put->('a.pl', "f(aaaa, bbbbb);\n");
   $run->('--check', $file);
   is(
-    $run->('--check', '--tab-width', '4', $file)->[2],
+    $run->('--check', '--print-width', '10', $file)->[2],
     1,
     'other options are another profile',
   );

@@ -2,6 +2,16 @@ Revision history for Perlier
 
 {{$NEXT}}
 
+    - The layout options tabWidth, useTabs, trailingComma, bracketSpacing
+      and endOfLine are gone, as are --tab-width, --use-tabs,
+      --trailing-comma, --no-bracket-spacing, --end-of-line and the
+      options tab_width, use_tabs, trailing_comma, bracket_spacing and
+      end_of_line of Perlier->new, which now dies on them. Code that set
+      them comes out differently: indentation is two spaces, never tabs
+      (a range keeps the indentation it starts at as written); a list
+      that breaks ends with a comma; braces are padded, `{ a => 1 }`;
+      lines end as the file's first line does, as endOfLine auto did:
+      a file with \r\n line endings keeps them instead of getting \n.
     - Comments after commas on lines of their own, as in a signature
       written one token per line, keep a line each: they were joined
       onto the line of the item before them.
