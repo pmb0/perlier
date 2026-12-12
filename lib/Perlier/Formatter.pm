@@ -99,6 +99,7 @@ sub format_tree($self, $root) {
   die $err if ref $err ne 'HASH';
   # Not even the statements of the file could be told apart.
   $self->{verbatim} = [[$err->{unformattable}, 1, $root->end_row + 1]];
+  delete $self->{data_section};
   return $self->{src};
 }
 
@@ -543,16 +544,19 @@ sub statements($self, $n, %opt) {
       next;
     }
     if ($type eq 'eof_marker') {
-      # __END__ / __DATA__: everything after it is data.
-      my $rest = substr $self->{src}, $k->start_char;
-      $rest =~ s/\n\z//;
-      $self->{data_section} = $rest;
+      # __END__ / __DATA__: everything after it is data, byte for byte
+      $self->{data_section} = substr $self->{src}, $k->end_char;
       push @{$self->{verbatim}}, [
         '__END__',
         $k->start_row + 1,
         $k->tree->root_node->end_row + 1,
       ];
-      push @items, { doc => [$rest], first => $k, last => $k, kind => 'pod' };
+      push @items, {
+        doc => [$k->text],
+        first => $k,
+        last => $k,
+        kind => 'pod',
+      };
       last;
     }
     if ($type eq 'ERROR' || $k->is_missing) {
@@ -667,7 +671,8 @@ $PRINTER{format_statement} = sub ($self, $n) {
   shift @lines; # the rest of the line after `=`
   return [
     join(' ', map { $_->text } @kids),
-    map { (literalline(), $_) } @lines,
+    literalline(),
+    join_docs(literalline(keep_space => 1), @lines),
   ];
 };
 

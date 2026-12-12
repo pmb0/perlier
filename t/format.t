@@ -1564,6 +1564,25 @@ subtest verification => sub {
   );
 };
 
+subtest 'blanks at line ends that perl reads stay' => sub {
+  my $verified = Perlier->new;
+  my @in = (
+    "my \$x=1;\n__DATA__\none  \nlast   ",
+    "my \$x=1;\n__END__  x\nlast   \n",
+    "format STDOUT =\n@<<<   @>>>  \n\$a,    \$b  \n.\nmy \$x=1;\n",
+  );
+  is(
+    [
+      map {
+        my $r = $verified->format_source($_);
+        [$r->status, $r->output, [$r->kept]];
+      } @in,
+    ],
+    [map { ['formatted', s/\$x=1/\$x = 1/r, []] } @in],
+    'in the data section and in format pictures',
+  );
+};
+
 subtest 'statements that fail verification are left as written' => sub {
   # Under Perlier::Test::Tight, 2+3 is 6 and 2 + 3 is 5: formatted, the
   # statement compiles to something else

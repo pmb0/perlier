@@ -86,11 +86,12 @@ sub _print($self, $doc, %at) {
 sub _format($self, $text, $root, $keep) {
   my $f = $self->_formatter($text, $keep);
   my $out = $self->_print($f->format_tree($root));
-  # The data section is the program's input, not code: its bytes stay
-  my $data = length($f->data_section // '');
-  my $code = substr $out, 0, length($out) - ($data ? $data + 1 : 0);
-  my $tail = substr $out, length $code;
-  $out = _line_endings($code, $text, $self->{options}{end_of_line}) . $tail;
+  # The data section is the program's input, not code: its bytes stay. The
+  # code ends with __END__ and the newline the printer adds.
+  my $data = $f->data_section;
+  $out = substr $out, 0, -1 if defined $data;
+  $out =
+    _line_endings($out, $text, $self->{options}{end_of_line}) . ($data // '');
   return ($out, [$f->verbatim_regions]);
 }
 

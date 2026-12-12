@@ -75,8 +75,18 @@ sub hardline(%opt) {
 }
 
 # A newline without indentation, for text that must start at column 0 (POD).
-sub literalline() {
-  return [{ t => 'line', hard => !!1, literal => !!1 }, break_parent()];
+# keep_space: the line before it keeps its trailing blanks, as perl reads
+# them (format pictures).
+sub literalline(%opt) {
+  return [
+    {
+      t => 'line',
+      hard => !!1,
+      literal => !!1,
+      keep_space => !!$opt{keep_space},
+    },
+    break_parent(),
+  ];
 }
 
 sub if_break($broken, $flat = '', %opt) {

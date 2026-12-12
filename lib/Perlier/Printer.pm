@@ -102,7 +102,7 @@ sub print_doc($doc, %opt) {
         @suffix = ();
         next;
       }
-      _trim_trailing(\@out);
+      _trim_trailing(\@out) if !$d->{keep_space};
       if ($d->{literal}) {
         push @out, "\n";
         $pos = 0;
