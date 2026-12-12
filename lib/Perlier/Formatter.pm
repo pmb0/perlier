@@ -15,20 +15,17 @@ no warnings qw(experimental::signatures);
 
 use Perlier::Doc qw(:all);
 use Perlier::Format::Node qw(kids is_tok last_row inside);
-use Perlier::Format::Literal qw(
-  %VERBATIM multiline_literal holds_multiline_literal qw_parts
-);
+use Perlier::Format::Literal qw(%VERBATIM);
 use Perlier::Format::Call qw(%SHORT is_call short_receiver is_stage);
 use Perlier::Format::Generic;
 use Perlier::Format::Statements qw(heredoc_positions);
-use Perlier::Format::Binary qw(
-  %CHAIN return_value return_commented returned_by
-);
+use Perlier::Format::Binary qw(return_value return_commented returned_by);
+use Perlier::Format::List qw(huggable_item hugs_last block_like_braces);
 
 # The rules for kinds of nodes, by topic; their methods are the formatter's
 use parent -norequire, qw(
   Perlier::Format::Statements Perlier::Format::Generic Perlier::Format::Literal
-  Perlier::Format::Call Perlier::Format::Binary
+  Perlier::Format::Call Perlier::Format::Binary Perlier::Format::List
 );
 
 # Printers that place comments among their children themselves. Any other
@@ -41,11 +38,6 @@ my %COMMENT_AWARE = map { $_ => 1 } qw(
   anonymous_array_expression anonymous_hash_expression parenthesized_expression
   signature binary_expression lowprec_logical_expression equality_expression
   relational_expression return_expression
-);
-
-my %HUGGABLE = map { $_ => 1 } qw(
-  anonymous_subroutine_expression anonymous_hash_expression
-  anonymous_array_expression quoted_word_list
 );
 
 my %STATEMENTS = map { $_ => 1 } qw(source_file block);
@@ -103,6 +95,7 @@ my %PRINTER = (
   Perlier::Format::Literal::printers(),
   Perlier::Format::Call::printers(),
   Perlier::Format::Binary::printers(),
+  Perlier::Format::List::printers(),
 );
 
 # Alternative layouts format the same node again (a hugged last item, a
@@ -136,221 +129,6 @@ sub _fmt($self, $n) {
 # Types printed by rules of their own, or as written
 sub has_printer($type) {
   return !!($PRINTER{$type} || $VERBATIM{$type});
-}
-
-# --- lists -------------------------------------------------------------------
-
-# Splits list children into items at commas; `=>` keeps key and value in
-# one item. Comments go before the next item (own line) or after the
-# previous one (same line).
-sub list_items($self, @nodes) {
-  @nodes = map { $_->type eq 'list_expression' ? kids($_) : $_ } @nodes;
-  my @items;
-  my $cur;
-  my $last_tok;
-  my @leading;
-  my $trailing_comma = !!0;
-  my $prev;
-  my $blank = !!0;
-  for my $k (@nodes) {
-    # A blank line before an item (or its comments) is kept, as in Prettier.
-    $blank = 1
-      if $prev && !$cur && !@leading && $k->start_row > last_row($prev) + 1;
-    $prev = $k;
-    if (is_tok($k, ',')) {
-      if ($cur) {
-        push @items, $cur;
-        $cur = undef;
-      }
-      $trailing_comma = 1;
-      $last_tok = $k;
-      next;
-    }
-    if (is_tok($k, '=>')) {
-      die { unformattable => 'list with empty element' } if !$cur;
-      push @{$cur->{parts}}, undef;
-      $last_tok = $k;
-      next;
-    }
-    if ($k->type eq 'comment') {
-      my $same_line = $last_tok && $k->start_row == last_row($last_tok);
-      if ($same_line && !$cur && @items) {
-        push @{$items[-1]{trailing}}, $k->text;
-      } elsif ($same_line && $cur && defined $cur->{parts}[-1]) {
-        push @{$cur->{trailing}}, $k->text;
-      } elsif ($cur) {
-        die { unformattable => 'comment inside a list element' };
-      } else {
-        push @leading, $k->text;
-      }
-      next;
-    }
-    $trailing_comma = !!0;
-    if ($cur && defined $cur->{parts}[-1]) {
-      die { unformattable => 'list elements without separator' };
-    }
-    if (!$cur) {
-      $cur = {
-        parts => [undef],
-        leading => [splice @leading],
-        trailing => [],
-        blank => $blank,
-      };
-      $blank = !!0;
-    }
-    $cur->{parts}[-1] = $k;
-    $last_tok = $k;
-  }
-  push @items, $cur if $cur;
-  if (@items && grep { !defined } @{$items[-1]{parts}}) {
-    die { unformattable => 'list ends with =>' };
-  }
-  return {
-    items => \@items,
-    dangling => \@leading,
-    trailing_comma => $trailing_comma,
-  };
-}
-
-# As Prettier's quoteProps "as-needed": => quotes a name on its left, so
-# quotes around one go. Only in hashes, as Prettier only in objects: the
-# first argument of a call, `it 'works' => sub {...}`, is a string. Not
-# around numbers: '1' is a string, 1 is not, which a list shows, as in
-# JSON. __END__ and __DATA__ would end the code to the grammar.
-sub _bare_key($n) {
-  return undef if $n->type !~ /\A(?:interpolated_)?string_literal\z/;
-  my $list = $n->parent;
-  my $holder = $list && $list->type eq 'list_expression' && $list->parent;
-  return undef
-    if !$holder ||
-      $holder->type !~ /\A(?:anonymous_hash|parenthesized)_expression\z/;
-  my ($open, $content, $close) = $n->child_nodes;
-  return undef
-    if !$close ||
-      $n->child_count != 3 ||
-      $open->text !~ /\A['"]\z/ ||
-      $content->type ne 'string_content';
-  my $name = $content->text;
-  return undef
-    if $name !~ /\A[A-Za-z_]\w*\z/ || $name =~ /\A__(?:END|DATA)__\z/;
-  return $name;
-}
-
-sub item_doc($self, $item, $expand_last = !!0) {
-  my @parts = @{$item->{parts}};
-  my $key = sub ($n) { _bare_key($n) // $self->fmt($n) };
-  if (!$expand_last && @parts == 2 && $CHAIN{$parts[1]->type}) {
-    return [
-      $key->($parts[0]),
-      ' =>',
-      group(indent([line(), $self->fmt($parts[1])])),
-    ];
-  }
-  # Hugged, only the last part may break: `KEY => sub {` stays on one line.
-  my @docs = map {
-    $expand_last ? flat_doc($key->($_)) : $key->($_)
-  } @parts[0 .. $#parts - 1];
-  push @docs,
-    $expand_last ? $self->expanded($parts[-1]) : $self->fmt($parts[-1]);
-  return join_docs(' => ', @docs);
-}
-
-# A huggable node printed in its broken form, for "last argument
-# expansion": foo($x, sub {\n ...\n}) instead of breaking every argument.
-sub expanded($self, $n) {
-  return $self->fmt($n) if multiline_literal($n);
-  my $t = $n->type;
-  return $self->anon_sub($n, break => 1)
-    if $t eq 'anonymous_subroutine_expression';
-  return $self->word_list($n, break => 1) if $t eq 'quoted_word_list';
-  return $self->delimited($n, break => 1);
-}
-
-sub _huggable_item($item) {
-  my $last = $item->{parts}[-1];
-  return !!1 if multiline_literal($last);
-  my $t = $last->type;
-  return !!0 if !$HUGGABLE{$t};
-  return !!1 if $t eq 'anonymous_subroutine_expression';
-  # [], {} and qw() have nothing to expand
-  if ($t eq 'quoted_word_list') {
-    my $qw = qw_parts($last);
-    return !!($qw && @{$qw->{words}});
-  }
-  return $last->child_count > 2;
-}
-
-# As Prettier: the last item expands, unless the one before it is of the
-# same kind, ([1, 2], [3, 4]), which would then look unlike it
-sub _hugs_last(@items) {
-  return !!0 if !_huggable_item($items[-1]);
-  return !!1 if @items < 2 || @{$items[-2]{parts}} != 1;
-  return $items[-2]{parts}[0]->type ne $items[-1]{parts}[-1]->type;
-}
-
-# As Prettier's printArguments: hugging the last item is no option when
-# something before what it expands must break, also a key of that item
-sub _breaks_before_hug($self, $items, $docs) {
-  my @parts = @{$items->[-1]{parts}};
-  return (
-    grep({ will_break($_) } @$docs[0 .. $#$docs - 1]) ||
-    grep({ will_break($self->fmt($_)) } @parts[0 .. $#parts - 1])
-  );
-}
-
-# open + items + close, Prettier style: flat if it fits, else one item
-# per line with a trailing comma.
-sub list_doc($self, $open, $close, $nodes, %opt) {
-  my $l = $self->list_items(@$nodes);
-  my @items = @{$l->{items}};
-  my @dangling = @{$l->{dangling}};
-  return "$open$close" if !@items && !@dangling;
-
-  my $comments =
-    @dangling || grep { @{$_->{leading}} || @{$_->{trailing}} } @items;
-  # After `map {...} @x` too: reparsed, the comma ends map's list, which
-  # means the same and prints the same (a bare list drops its own).
-  my $trailing =
-    $opt{trailing_comma} && $self->{trailing_comma} ? if_break(',') : '';
-  my $pad = $opt{spaced} ? line() : softline();
-
-  my @docs = map { $self->item_doc($_) } @items;
-  my @body;
-  for my $i (0 .. $#items) {
-    push @body, softline() if $i && $items[$i]{blank};
-    push @body, map { [$_, hardline()] } @{$items[$i]{leading}};
-    push @body, $docs[$i];
-    push @body, $i < $#items ? ',' : $trailing;
-    push @body,
-      map { (line_suffix(" $_"), break_parent()) } @{$items[$i]{trailing}};
-    push @body, line() if $i < $#items;
-  }
-  push @body, map { [hardline(), $_] } @dangling;
-  # A literal over several lines before the last item would leave the
-  # items after it hanging on its last line, as Prettier's literal lines
-  # break the list around them
-  my $multiline = grep { holds_multiline_literal($_) } @items[0 .. $#items - 1];
-  my $broken = group(
-    [$open, indent([$pad, @body]), $pad, $close],
-    break => !!$opt{break} || $multiline,
-  );
-
-  return $broken
-    if $comments ||
-      !$opt{hug} ||
-      $opt{break} ||
-      $multiline ||
-      !_hugs_last(@items);
-  return $broken if $self->_breaks_before_hug(\@items, \@docs);
-
-  my $sp = $opt{spaced} ? ' ' : '';
-  my @init = map { ($_, ', ') } @docs[0 .. $#docs - 1];
-  my $hugged = $self->item_doc($items[-1], !!1);
-  return conditional_group(
-    [$open, $sp, @init, $docs[-1], $sp, $close],
-    [$open, $sp, @init, group($hugged, break => !!1), $sp, $close],
-    group([$open, indent([$pad, @body]), $pad, $close], break => !!1),
-  );
 }
 
 # A list without delimiters after its head (`die`, `use Module`, `map
@@ -421,8 +199,8 @@ sub bare_list_doc($self, $head, $nodes, %opt) {
     # is_deeply { X->env }, {...}: the last argument expands as usual
     my @init = @rest[0 .. $#rest - 1];
     my @hug_last =
-      _huggable_item($items[-1]) &&
-        !$self->_breaks_before_hug([@items[1 .. $#items]], \@rest)
+      huggable_item($items[-1]) &&
+        !$self->breaks_before_hug([@items[1 .. $#items]], \@rest)
         ? [
           $head,
           ' ',
@@ -469,29 +247,14 @@ sub bare_list_doc($self, $head, $nodes, %opt) {
       $broken->(break => !!1),
     );
   }
-  return $broken->() if !_hugs_last(@items);
-  return $broken->() if $self->_breaks_before_hug(\@items, \@docs);
+  return $broken->() if !hugs_last(@items);
+  return $broken->() if $self->breaks_before_hug(\@items, \@docs);
   my @init = map { ($_, ', ') } @docs[0 .. $#docs - 1];
   return conditional_group(
     [$head, ' ', @init, $docs[-1]],
     [$head, ' ', @init, group($self->item_doc($items[-1], !!1), break => !!1)],
     $broken->(break => !!1),
   );
-}
-
-# bless {...}, $class: the first item expands, the short rest follows its
-# closing brace, like Prettier's setTimeout(function () {...}, 500)
-# dies { X->new }, lives { my $x = f() }: one item in braces that makes no
-# list is a block to perl (a `&` prototype the grammar cannot know);
-# { %h } and { map ... } stay hashes
-my %MAKES_LIST = map { $_ => 1 } qw(
-  hash array list_expression quoted_word_list map_grep_expression
-  sort_expression hash_deref_expression array_deref_expression
-);
-
-sub _block_like_braces($inner) {
-  my @named = grep { $_->is_named && $_->type ne 'comment' } @$inner;
-  return @named == 1 && !$MAKES_LIST{$named[0]->type};
 }
 
 # The grammar reads `like dies {...}, qr//` as dies({...}, qr//), but qr//
@@ -502,15 +265,17 @@ sub _leads_with_block(@items) {
     @items > 1 &&
     @{$items[0]{parts}} == 1 &&
     $first->type eq 'anonymous_hash_expression' &&
-    _block_like_braces([inside($first, '{', '}')])
+    block_like_braces([inside($first, '{', '}')])
   );
 }
 
+# bless {...}, $class: the first item expands, the short rest follows its
+# closing brace, like Prettier's setTimeout(function () {...}, 500)
 sub _hugs_first(@items) {
   return (
     @items > 1 &&
     @{$items[0]{parts}} == 1 &&
-    _huggable_item($items[0]) &&
+    huggable_item($items[0]) &&
     !grep { @{$_->{parts}} > 1 || !$SHORT{$_->{parts}[0]->type} } @items[1 ..
       $#items]
   );
@@ -603,80 +368,6 @@ sub _after_closing_line($head, $first, @rest) {
     ]),
   ];
 }
-
-sub delimited($self, $n, %opt) {
-  my ($open, $close, %style) =
-    $n->type eq 'anonymous_hash_expression'
-      ? ('{', '}', spaced => $self->{bracket_spacing})
-      : ('[', ']');
-  my @kids = kids($n);
-  my $prefix = '';
-  # `+{` and friends: keep whatever precedes the delimiter
-  while (@kids && !is_tok($kids[0], $open)) {
-    $prefix .= shift(@kids)->text;
-  }
-  my @inner = inside($n, $open, $close);
-  my $block_like = $open eq '{' && _block_like_braces(\@inner);
-  # [qw(...)] is one literal to the reader: an array ref of words
-  my $words =
-    $open eq '[' && @inner == 1 && $inner[0]->type eq 'quoted_word_list';
-  return [$prefix, '[', $self->word_list($inner[0], break => 1), ']']
-    if $words && $opt{break} && qw_parts($inner[0]);
-  return [
-    $prefix,
-    $self->list_doc(
-      $open,
-      $close,
-      \@inner,
-      %style,
-      trailing_comma => !$block_like,
-      break => $open eq '{' && _written_broken($kids[0], \@inner),
-      hug => $words,
-      %opt,
-    ),
-  ];
-}
-
-# As Prettier's objects: a hash written with a line break after its opening
-# delimiter stays broken, so that one key per line, kept for small diffs,
-# is not undone when the keys would fit on one line
-sub _written_broken($open, $inner) {
-  return @$inner && $inner->[0]->start_row > $open->start_row;
-}
-
-$PRINTER{anonymous_array_expression} = sub ($self, $n) { $self->delimited($n) };
-$PRINTER{anonymous_hash_expression} = sub ($self, $n) { $self->delimited($n) };
-
-my %HUGS_PARENS = map { $_ => 1 } qw(
-  binary_expression lowprec_logical_expression equality_expression
-  relational_expression conditional_expression function_call_expression
-  method_call_expression anonymous_array_expression anonymous_hash_expression
-  anonymous_subroutine_expression
-);
-
-$PRINTER{parenthesized_expression} = sub ($self, $n) {
-  my @inner = inside($n, '(', ')');
-  my $is_list = grep { $_->type eq 'list_expression' } @inner;
-  # Grouping parentheses hug an operator chain or what delimits itself
-  return ['(', $self->fmt($inner[0]), ')']
-    if @inner == 1 && ($HUGS_PARENS{$inner[0]->type} || is_call($inner[0]));
-  # A list of pairs is a hash's
-  my $pairs = grep {
-    $_->type eq 'list_expression' && grep { is_tok($_, '=>') } kids($_)
-  } @inner;
-  return $self->list_doc(
-    '(',
-    ')',
-    \@inner,
-    trailing_comma => $is_list,
-    hug => 1,
-    break => $pairs && _written_broken((kids($n))[0], \@inner),
-  );
-};
-
-$PRINTER{signature} = sub ($self, $n) {
-  return $self->list_doc('(', ')', [inside($n, '(', ')')], trailing_comma => 1);
-};
 
 # EXPR if COND: the modifier moves to the next line when it does not fit.
 sub postfix($self, $n) {
