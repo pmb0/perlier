@@ -9,8 +9,10 @@ runs:
   steps:
     - shell: bash
       run: |
-        brew install tree-sitter perl cpanminus
+        brew install tree-sitter perl cpanminus openssl@3
         echo "$(brew --prefix)/bin" >> "$GITHUB_PATH"
+        # Net::SSLeay (for the upload) does not build with OpenSSL 4 yet
+        echo "OPENSSL_PREFIX=$(brew --prefix openssl@3)" >> "$GITHUB_ENV"
     - id: perl
       shell: bash
       run: echo "version=$(perl -e 'print $^V')" >> "$GITHUB_OUTPUT"
