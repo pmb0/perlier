@@ -55,9 +55,10 @@ sub new($class, %opt) {
   }, $class;
 }
 
-# The lines after __END__ or __DATA__, as written: perl reads them as data
-sub data_section($self) {
-  return $self->{data_section};
+# The end of the file, as written: the lines after __END__ or __DATA__,
+# which perl reads as data, or POD that ends the file
+sub tail($self) {
+  return $self->{tail};
 }
 
 # Regions left as written, for the report: [reason, first row, last row].
@@ -68,13 +69,16 @@ sub verbatim_regions($self) {
 
 sub format_tree($self, $root) {
   $self->{heredocs} //= Perlier::Format::Statements::heredoc_positions($root);
-  my $doc = eval { [$self->statements($root), hardline()] };
+  my $doc = eval {
+    my $body = $self->statements($root);
+    [$body, defined $self->{tail} ? () : hardline()];
+  };
   return $doc if $doc;
   my $err = $@;
   die $err if ref $err ne 'HASH';
   # Not even the statements of the file could be told apart.
   $self->{verbatim} = [[$err->{unformattable}, 1, $root->end_row + 1]];
-  delete $self->{data_section};
+  delete $self->{tail};
   return $self->{src};
 }
 

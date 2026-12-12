@@ -79,8 +79,8 @@ sub _print($self, $doc, %at) {
 sub _format($self, $text, $root, $keep) {
   my $f = $self->_formatter($text, $keep);
   my $out = $self->_print($f->format_tree($root));
-  # The data section is the program's input, not code: its bytes stay
-  $out = _line_endings($out, $text) . ($f->data_section // '');
+  # Data and POD are not code: their bytes stay
+  $out = _line_endings($out, $text) . ($f->tail // '');
   return ($out, [$f->verbatim_regions]);
 }
 

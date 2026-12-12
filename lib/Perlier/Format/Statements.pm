@@ -314,8 +314,19 @@ sub statements($self, $n, %opt) {
       next;
     }
     if ($type eq 'pod') {
+      my $doc = $self->verbatim($k, $k, 'pod');
+      if (
+        !$opt{kids} &&
+        $k->end_char == length $self->{src} &&
+        $k->text !~ /^=cut(?:[ \t\r][^\n]*)?\z/m
+      ) {
+        # Without =cut, POD runs to the end of the file: the blanks and line
+        # ending (or none) of its last line are POD
+        $self->{tail} = substr $self->{src}, $k->start_char;
+        $doc = '';
+      }
       push @items, {
-        doc => [$self->verbatim($k, $k, 'pod')],
+        doc => [$doc],
         first => $k,
         last => $k,
         kind => 'pod',
@@ -327,14 +338,14 @@ sub statements($self, $n, %opt) {
       # its own line ends as the code's do
       my ($line, $data) =
         substr($self->{src}, $k->end_char) =~ /\A([^\n]*?)\r?(?:\n(.*))?\z/s;
-      $self->{data_section} = $data // '';
+      $self->{tail} = $data // '';
       push @{$self->{verbatim}}, [
         '__END__',
         $k->start_row + 1,
         $k->tree->root_node->end_row + 1,
       ];
       push @items, {
-        doc => [$k->text . $line],
+        doc => [$k->text . $line, hardline()],
         first => $k,
         last => $k,
         kind => 'pod',
@@ -440,7 +451,8 @@ sub statements($self, $n, %opt) {
       if ($it->{first}->start_row > last_row($prev->{last}) + 1) {
         push @out, $it->{kind} eq 'pod' ? literalline() : hardline();
       }
-    } elsif ($it->{kind} eq 'pod') {
+    } elsif ($it->{kind} eq 'pod' && $n->type ne 'source_file') {
+      # Off the block's first line, which is indented
       push @out, literalline();
     }
     # Every expression statement ends with a semicolon.

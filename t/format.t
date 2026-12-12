@@ -1958,6 +1958,24 @@ my @cases = (
       OUT
   ],
 
+  [
+    'POD that starts the file stays at its start',
+    "=head1 A\n\n=cut\n\nmy \$x=1;\n",
+    "=head1 A\n\n=cut\n\nmy \$x = 1;\n",
+  ],
+
+  [
+    'a file ending in =cut ends with a line ending, as code does',
+    "my \$x=1;\n\n=head1 A\n\n=cut",
+    "my \$x = 1;\n\n=head1 A\n\n=cut\n",
+  ],
+
+  [
+    'quotes stay around non-ASCII keys: no names to perl without use utf8',
+    qq{my %h = ("M\x{e4}r" => 1, 'b' => 2);\n},
+    qq{my %h = ('M\x{e4}r' => 1, b => 2);\n},
+  ],
+
   ['quotes go from keys of hashes only, not from arguments', <<~'IN', <<~'OUT'],
     my %h = ('a' => 1);
     f('a' => 1);
@@ -2240,6 +2258,9 @@ subtest 'blanks at line ends that perl reads stay' => sub {
   my @in = (
     "my \$x=1;\n__DATA__\none  \nlast   ",
     "my \$x=1;\n__END__  x\nlast   \n",
+    "my \$x=1;\n\n=head1 A\n\nlast   ",
+    "my \$x=1;\n\n=head1 A\n\nlast   \n\n",
+    "my \$x=1;\r\n\r\n=head1 A\r\n\r\nlast   ",
     "format STDOUT =\n@<<<   @>>>  \n\$a,    \$b  \n.\nmy \$x=1;\n",
   );
   is(
@@ -2250,7 +2271,7 @@ subtest 'blanks at line ends that perl reads stay' => sub {
       } @in,
     ],
     [map { ['formatted', s/\$x=1/\$x = 1/r, []] } @in],
-    'in the data section and in format pictures',
+    'in the data section, in POD that ends the file and in format pictures',
   );
 
   is(
