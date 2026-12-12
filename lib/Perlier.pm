@@ -12,6 +12,7 @@ use List::Util ();
 
 use Perlier::Config;
 use Perlier::Format::Node ();
+use Perlier::Format::Statements ();
 use Perlier::Formatter;
 use Perlier::Printer qw(print_doc);
 use Perlier::Tree;
@@ -201,7 +202,7 @@ sub _span($text, $run) {
 # comments right before it
 sub _ignored($kids, $i) {
   for (my $k = $i - 1; $k >= 0 && $kids->[$k]->type eq 'comment'; $k--) {
-    return $k if Perlier::Formatter::is_ignore($kids->[$k]);
+    return $k if Perlier::Format::Statements::is_ignore($kids->[$k]);
   }
   return undef;
 }
