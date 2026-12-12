@@ -113,12 +113,12 @@ jobs:
       - name: Deploy key
         env:
           DEPLOY_KEY: ${{ secrets.RELEASE_DEPLOY_KEY }}
+          # Unauthenticated, the shared runners hit the API's rate limit
+          GH_TOKEN: ${{ github.token }}
         run: |
           install -d -m 700 ~/.ssh
           (umask 077 && printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/release_key)
-          curl -fsS --retry 3 https://api.github.com/meta \
-            | perl -MJSON::PP -0777 -ne 'print "github.com $_\n" for @{decode_json($_)->{ssh_keys}}' \
-            > ~/.ssh/known_hosts
+          gh api meta --jq '.ssh_keys[] | "github.com " + .' > ~/.ssh/known_hosts
           git config core.sshCommand 'ssh -i ~/.ssh/release_key -o IdentitiesOnly=yes'
           git remote set-url origin "git@github.com:$GITHUB_REPOSITORY.git"
           git push --dry-run origin HEAD:refs/heads/main

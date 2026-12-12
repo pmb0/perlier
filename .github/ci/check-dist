@@ -20,7 +20,9 @@ if [[ -n $missing ]]; then
   exit 1
 fi
 
-# -L: only core modules count, as on a fresh perl
+# -L: only core modules count, as on a fresh perl. The dependencies' own
+# tests are their authors' business: only perlier's run.
+cpanm --notest --quiet -L "$dir/local" --installdeps "$tarball"
 cpanm -L "$dir/local" "$tarball" || { cat ~/.cpanm/build.log; exit 1; }
 printf 'my %%h=(a=>1,b=>2);\n' > "$dir/x.pl"
 got=$(PERL5LIB=$dir/local/lib/perl5${PERL5LIB:+:$PERL5LIB} "$dir/local/bin/perlier" "$dir/x.pl")
