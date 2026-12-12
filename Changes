@@ -106,6 +106,9 @@ Revision history for Perlier
       a filetest prints like a call, -f($x), not -f ($x).
     - As Prettier: an assigned ternary that does not fit keeps a condition
       that is no operator chain beside the =, with ? and : below it.
+    - An assigned map/grep/sort { short } LIST that does not fit goes on a
+      line of its own below the = if it fits there, instead of breaking its
+      block around one short line.
 
     - Files are formatted in parallel, one process per CPU core (--jobs to
       choose): --check over 490 files of a real-world project went from 88 s to

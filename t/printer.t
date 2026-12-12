@@ -66,6 +66,17 @@ subtest 'conditional group: first alternative that fits' => sub {
   is print_doc($doc, width => 10), "call(\n  a,\n  sub {\n    body;\n  },\n)";
 };
 
+subtest 'an alternative fits past a measured hardline only if what follows does' => sub {
+  my $doc = conditional_group(
+    'x = value_x;',
+    ['x =', indent([hardline(measured => 1), 'value_x;'])],
+    'x = fallback;',
+  );
+  is print_doc($doc, width => 12), "x = value_x;";
+  is print_doc($doc, width => 10), "x =\n  value_x;";
+  is print_doc($doc, width => 9), "x = fallback;";
+};
+
 subtest 'indent_if_break follows another group' => sub {
   my $id = group_id();
   my $doc = group([

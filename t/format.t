@@ -132,12 +132,36 @@ my @cases = (
     OUT
 
   ['the list of a map that does not fit goes below it', <<~'IN', <<~'OUT'],
-    my @m = map { f($_) } undef, '', ['no host'];
+    my @m = map { f($_) } undef, '', ['no such host'];
     IN
     my @m = map { f($_) }
       undef,
       '',
-      ['no host'];
+      ['no such host'];
+    OUT
+
+  ['an assigned map that fits on a line of its own goes there', <<~'IN', <<~'OUT'],
+    my @ids = map { $_->{id} } @{ $data->{items} };
+    my @ids = map {
+      $_->{id}
+    } @{ $data->{items} };
+    IN
+    my @ids =
+      map { $_->{id} } @{$data->{items}};
+    my @ids =
+      map { $_->{id} } @{$data->{items}};
+    OUT
+
+  ['an assigned map too long for its own line breaks as before', <<~'IN', <<~'OUT'],
+    my @ids = map { $_->{id} } @{ $data->{items} || [] };
+    my %by_id = map { $_->{id} => $_->{title} } @items;
+    IN
+    my @ids = map { $_->{id} } @{
+      $data->{items} || []
+    };
+    my %by_id = map {
+      $_->{id} => $_->{title}
+    } @items;
     OUT
 
   ['a block that fits stays with dies, the rest goes below', <<~'IN', <<~'OUT'],

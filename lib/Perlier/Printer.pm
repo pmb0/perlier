@@ -29,6 +29,7 @@ sub print_doc ($doc, %opt) {
   my @suffix;
   my @cmds = ([0, BREAK, $doc]);
   my %modes; # group id => the mode it was printed in
+  my %layout = (modes => \%modes, width => $width, step => $step);
 
   while (@cmds) {
     my ($ind, $mode, $d) = @{pop @cmds};
@@ -49,7 +50,7 @@ sub print_doc ($doc, %opt) {
         $mode == FLAT && !$d->{brk}
           ? FLAT
           : !$d->{brk} &&
-            _fits([$ind, FLAT, $d->{c}], \@cmds, $width - $pos, \%modes)
+            _fits([$ind, FLAT, $d->{c}], \@cmds, $width - $pos, \%layout)
             ? FLAT
             : BREAK;
       $modes{$d->{id}} = $m if defined $d->{id};
@@ -63,7 +64,7 @@ sub print_doc ($doc, %opt) {
       my $chosen;
       if (
         !$d->{brk} &&
-        _fits([$ind, FLAT, $states[0]], \@cmds, $width - $pos, \%modes)
+        _fits([$ind, FLAT, $states[0]], \@cmds, $width - $pos, \%layout)
       ) {
         $chosen = [$ind, FLAT, $states[0]];
       } else {
@@ -71,7 +72,7 @@ sub print_doc ($doc, %opt) {
         # inside it that must break still do.
         for my $i (1 .. $#states - 1) {
           my $try = [$ind, FLAT, $states[$i]];
-          if (_fits($try, \@cmds, $width - $pos, \%modes)) {
+          if (_fits($try, \@cmds, $width - $pos, \%layout)) {
             $chosen = $try;
             last;
           }
@@ -135,8 +136,9 @@ sub _trim_trailing ($out) {
 }
 
 # Whether $next, followed by the rest of the current line from @$rest,
-# fits in $width columns. Stops at the first line that is broken anyway.
-sub _fits ($next, $rest, $width, $modes) {
+# fits in $width columns. Stops at the first line that is broken anyway,
+# unless that line asks for the line after it to be measured, too.
+sub _fits ($next, $rest, $width, $layout) {
   my @todo = ($next);
   my $rest_idx = @$rest;
   while ($width >= 0) {
@@ -158,17 +160,21 @@ sub _fits ($next, $rest, $width, $modes) {
     }
     my $t = $d->{t};
     if ($t eq 'indent') {
-      push @todo, [$ind + 2, $mode, $d->{c}];
+      push @todo, [$ind + $layout->{step}, $mode, $d->{c}];
     } elsif ($t eq 'group') {
       push @todo, [$ind, $d->{brk} ? BREAK : $mode, $d->{c}];
     } elsif ($t eq 'cgroup') {
       my $m = $d->{brk} ? BREAK : $mode;
       push @todo, [$ind, $m, $m == BREAK ? $d->{states}[-1] : $d->{states}[0]];
     } elsif ($t eq 'if_break') {
-      my $m = defined $d->{group} ? $modes->{$d->{group}} // FLAT : $mode;
+      my $m = defined $d->{group}
+        ? $layout->{modes}{$d->{group}} // FLAT
+        : $mode;
       push @todo, [$ind, $mode, $m == BREAK ? $d->{brk} : $d->{flat}];
+    } elsif ($t eq 'line' && ($mode == BREAK || $d->{hard})) {
+      return !!1 if !$d->{measured};
+      $width = $layout->{width} - $ind;
     } elsif ($t eq 'line') {
-      return !!1 if $mode == BREAK || $d->{hard};
       $width-- if !$d->{soft};
     }
   }

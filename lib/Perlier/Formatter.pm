@@ -521,9 +521,8 @@ sub statements ($self, $n, %opt) {
       if (@items && $items[-1]{kind} eq 'stmt') {
         $first = (pop @items)->{first};
         # what was recorded inside it is superseded
-        @{$self->{verbatim}} = grep {
-          $_->[1] <= $first->start_row
-        } @{$self->{verbatim}};
+        @{$self->{verbatim}} =
+          grep { $_->[1] <= $first->start_row } @{$self->{verbatim}};
       }
       push @items, {
         doc => [$self->verbatim($first, $k, 'parse error')],
@@ -637,9 +636,8 @@ sub block ($self, $n, $mode, %opt) {
   if (grep { $_->is_missing } @kids) {
     die { unformattable => 'parse error' };
   }
-  my @inner = grep {
-    !is_tok($_, '{') && !($_->type eq '}' && !$_->is_named)
-  } @kids;
+  my @inner =
+    grep { !is_tok($_, '{') && !($_->type eq '}' && !$_->is_named) } @kids;
   return '{}' if !@inner;
 
   # map {; "$_" => 1 }: the leading semicolon tells perl this is no hash
@@ -1113,6 +1111,12 @@ sub _is_stage ($n) {
   return !!0;
 }
 
+# map {...} grep {...} @x: a stage applied to another
+sub _feeds_on_stage ($n) {
+  my (undef, undef, @rest) = kids($n);
+  return @rest == 1 && _is_stage($rest[0]);
+}
+
 # A stage's head (keyword and block or object) and the list it applies to.
 sub _stage ($self, $n) {
   my ($kw, $object, @rest) = kids($n);
@@ -1383,9 +1387,8 @@ $PRINTER{method_call_expression} = sub ($self, $n) {
     @merged,
     indent([hardline(), join_docs(hardline(), @rest)]),
   ];
-  my $complex_args = grep {
-    grep { !_simple_argument($_) } @{$_->{args}}
-  } @segs;
+  my $complex_args =
+    grep { grep { !_simple_argument($_) } @{$_->{args}} } @segs;
   return group($expanded) if $complex_args;
   return conditional_group($one_line, $expanded);
 };
@@ -1619,19 +1622,27 @@ $PRINTER{assignment_expression} = sub ($self, $n) {
   # As Prettier's template literals: what starts a literal over several
   # lines stays beside the operator, its lines stay where they are
   return [$lhs, ' ', $op->text, ' ', $rhs] if _starts_multiline_literal($r);
-  if (_breaks_itself($r)) {
-    # Prettier's "fluid" layout: break after the operator only if not even
-    # the first line of the value fits beside it.
-    my $id = group_id();
-    return group([
-      $lhs,
-      ' ',
-      $op->text,
-      group(indent(line()), id => $id),
-      indent_if_break($rhs, $id),
-    ]);
-  }
-  return group([$lhs, ' ', $op->text, group(indent([line(), $rhs]))]);
+  return group([$lhs, ' ', $op->text, group(indent([line(), $rhs]))])
+    if !_breaks_itself($r);
+  # Prettier's "fluid" layout: break after the operator only if not even
+  # the first line of the value fits beside it.
+  my $id = group_id();
+  my $fluid = group([
+    $lhs,
+    ' ',
+    $op->text,
+    group(indent(line()), id => $id),
+    indent_if_break($rhs, $id),
+  ]);
+  # map { short } LIST: on a line of its own rather than its block broken
+  # around one short line. Chained stages break like a call chain instead.
+  return $fluid
+    if !_is_stage($r) || _feeds_on_stage($r) || will_break([$lhs, $rhs]);
+  return conditional_group(
+    [$lhs, ' ', $op->text, ' ', $rhs],
+    [$lhs, ' ', $op->text, indent([hardline(measured => 1), flat_doc($rhs)])],
+    $fluid,
+  );
 };
 
 # A chain of conditionals breaks as a whole, each nested one indented

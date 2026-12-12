@@ -43,8 +43,8 @@ for my $f (sort @files) {
   my ($variant, $w, $g) = @{$fails[0]};
   my @w = split /\n/, $w;
   my @g = split /\n/, $g;
-  my ($i) = grep { ($w[$_] // '') ne ($g[$_] // '') } 0 ..
-    ($#w > $#g ? $#w : $#g);
+  my ($i) =
+    grep { ($w[$_] // '') ne ($g[$_] // '') } 0 .. ($#w > $#g ? $#w : $#g);
   say "$rel ($variant), line ", $i + 1, ':';
   say "  want: ", $w[$_] // '<eof>' for $i .. $i + 2;
   say "  got:  ", $g[$_] // '<eof>' for $i .. $i + 2;
