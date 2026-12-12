@@ -30,6 +30,16 @@ files=$(git diff --cached --name-only --diff-filter=ACM -- '*.pm' '*.pl' '*.t')
 [ -z "$files" ] || exec perlier --check $files
 ```
 
+With [pre-commit](https://pre-commit.com) (`.pre-commit-config.yaml`):
+
+```yaml
+repos:
+  - repo: https://github.com/pmb0/perlier
+    rev: 1.0.0
+    hooks:
+      - id: perlier
+```
+
 ## Effect
 
 <!-- comparison:start -->

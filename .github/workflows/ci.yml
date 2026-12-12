@@ -43,3 +43,23 @@ jobs:
       - uses: ./.github/actions/deps
       - run: minil dist --no-test
       - run: .github/ci/check-dist Perlier-*.tar.gz
+
+  pre-commit:
+    name: pre-commit hook
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # As a user has it: perl and libtree-sitter, the rest installs pre-commit
+      - run: brew install tree-sitter perl pre-commit
+      - name: The hook formats a file
+        run: |
+          dir=$(mktemp -d)
+          cd "$dir"
+          git init -q
+          printf 'my %%h=(a=>1,b=>2);\n' > X.pm
+          git add X.pm
+          pre-commit try-repo "$GITHUB_WORKSPACE" perlier --files X.pm || true
+          [[ $(cat X.pm) == 'my %h = (a => 1, b => 2);' ]] || { cat X.pm; exit 1; }

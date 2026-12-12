@@ -1,0 +1,6 @@
+- id: perlier
+  name: perlier
+  description: Formats Perl code the one way; leaves a file alone if it cannot prove the result equivalent
+  entry: perlier --write
+  language: perl
+  types: [perl]
