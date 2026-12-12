@@ -2,6 +2,11 @@ Revision history for Perlier
 
 {{$NEXT}}
 
+    - A range over a statement with a heredoc whose line holds `__END__`
+      after it, as in `  1);  __END__ x` below a body, no longer takes
+      `__END__` in: the data after it went missing, so verification left
+      the statement as written with a warning. `__END__` goes on a line of
+      its own, as when the whole file is formatted.
     - A width is a whole number from 1 to 10000. A bigger one in
       .editorconfig, as `max_line_length = 99999999999999999999`, which perl
       read as 1e+20, is ignored like any value that is no width, instead of

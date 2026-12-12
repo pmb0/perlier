@@ -111,7 +111,8 @@ sub _format_range($self, $text, $root, $units, $keep, $tab) {
       die "overlapping ranges of different lists\n"
         if $span->{list} != $last->{list};
       $last->{to} = $span->{to} if $span->{to} > $last->{to};
-      $last->{end} = $span->{end} if $span->{end} > $last->{end};
+      @$last{qw(end suffix)} = @$span{qw(end suffix)}
+        if $span->{end} > $last->{end};
       next;
     }
     push @spans, $span;
@@ -133,7 +134,11 @@ sub _format_range($self, $text, $root, $units, $keep, $tab) {
       lead => $lead,
       column => columns($before, $tab),
     );
-    push @edits, [$start, $span->{end}, _line_endings($printed, $text)];
+    push @edits, [
+      $start,
+      $span->{end},
+      _line_endings($printed . $span->{suffix}, $text),
+    ];
   }
   my $out = $text;
   # From the end, so that the positions before stay where they were
@@ -146,7 +151,9 @@ sub _format_range($self, $text, $root, $units, $keep, $tab) {
 # What a run of statements reaches, as children of its list: from what
 # shares a line with it and has a heredoc, or a perlier-ignore comment
 # before it, to its semicolon, the bodies of its heredocs, and what the
-# grammar could not read after it, which statements() keeps with it
+# grammar could not read after it, which statements() keeps with it. Never
+# __END__: statements() would print the rest of its line, which the span
+# leaves in the text. suffix: what the printed run needs after it.
 sub _span($text, $run) {
   my $list = $run->[0]{node}->parent;
   my @kids = $list->child_nodes;
@@ -167,17 +174,21 @@ sub _span($text, $run) {
   }
   $from = _ignored(\@kids, $from) // $from;
   # ... and so does what follows it there: their bodies interleave
+  my $owns_line = sub {
+    my $row = $kids[$to]->end_row;
+    return grep {
+      $kids[$_]->end_row == $row && _has_heredoc($kids[$_])
+    } $from .. $to;
+  };
   $moved = 1;
   while ($moved) {
     $moved = 0;
+    next if !$owns_line->();
     my $row = $kids[$to]->end_row;
-    next if !grep {
-      $kids[$_]->end_row == $row && _has_heredoc($kids[$_])
-    } $from .. $to;
     while (
       $to < $#kids &&
       $kids[$to + 1]->start_row == $row &&
-      $kids[$to + 1]->type ne 'heredoc_content'
+      $kids[$to + 1]->type !~ /\A(?:heredoc_content|eof_marker)\z/
     ) {
       ($to, $moved) = ($to + 1, 1);
     }
@@ -191,6 +202,16 @@ sub _span($text, $run) {
   # terminator, a format's `.`); the printed text ends before it
   $end--
     while $end > $kids[$from]->start_char && substr($text, $end - 1, 1) =~ /\s/;
+  # Printed, a body above the line of __END__ moves below the code there:
+  # __END__ goes on a line of its own. Not where the grammar put the body
+  # after __END__: perl reads it from the next line, which a break moves.
+  my $next = $kids[$to + 1];
+  my $before_end =
+    $next &&
+    $next->type eq 'eof_marker' &&
+    $next->start_row == $kids[$to]->end_row &&
+    $owns_line->() &&
+    grep { _holds($_, qr/\Aheredoc_content\z/) } @kids[$from .. $to];
   return {
     list => $run->[0]{list},
     list_node => $list,
@@ -198,7 +219,8 @@ sub _span($text, $run) {
     from => $from,
     to => $to,
     start => $kids[$from]->start_char,
-    end => $end,
+    end => $before_end ? $next->start_char : $end,
+    suffix => $before_end ? "\n" : '',
   };
 }
 
@@ -212,9 +234,14 @@ sub _ignored($kids, $i) {
 }
 
 sub _has_heredoc($node) {
+  return _holds($node, qr/heredoc_token\z/);
+}
+
+# Whether $node or a node below it has a type that matches $type
+sub _holds($node, $type) {
   my @todo = ($node);
   while (my $n = shift @todo) {
-    return !!1 if $n->type =~ /heredoc_token\z/;
+    return !!1 if $n->type =~ $type;
     push @todo, $n->child_nodes;
   }
   return !!0;

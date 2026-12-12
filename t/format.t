@@ -2721,6 +2721,37 @@ subtest 'a range: only the statements it touches' => sub {
     ],
     'a statement in the range that fails stays as written',
   );
+
+  # The body moves above the line of __END__, which keeps the rest of it;
+  # __END__ and what follows it touch no statement
+  my $end = "my \$x=1;\nprint(<<EOT,\nbody\nEOT\n  1);  __END__ zz\ndata\n";
+  my @at = map { index $end, $_ } 'print', '1);', '__END__', 'zz';
+  my $moved = "my \$x=1;\nprint(<<EOT, 1);\nbody\nEOT\n__END__ zz\ndata\n";
+  # A body below the line of __END__: perl reads it from the next line
+  my $late = "print(<<EOT,1); __END__\nbody\nEOT\n";
+  is(
+    [
+      map {
+        my ($from, $to, $code) = (@$_, $end);
+        my $r = $verified->format_source($code, undef, range => [$from, $to]);
+        [$r->status, $r->output, [$r->kept]];
+      } (map { [$_, $_] } @at),
+        [$at[0], $at[-1]],
+        [$at[2], $at[-1]],
+        [0, length $end],
+        [0, 0, $late],
+    ],
+    [
+      (['formatted', $moved, []]) x 2,
+      (['unchanged', $end, []]) x 2,
+      ['formatted', $moved, []],
+      ['unchanged', $end, []],
+      ['formatted', $moved =~ s/x=1/x = 1/r, []],
+      ['unchanged', $late, []],
+    ],
+    'a range never takes __END__ on the line where a statement with a ' .
+      'heredoc ends',
+  );
 };
 
 subtest 'modules from CPAN' => sub {
