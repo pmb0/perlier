@@ -165,6 +165,7 @@ sub in_parallel ($workers, $report) {
     pipe my $r, my $wr or die "pipe: $!";
     my $pid = fork // die "fork: $!";
     if (!$pid) {
+      $SIG{$_} = 'DEFAULT' for qw(INT TERM);
       close $r;
       for (my $i = $w; $i < @jobs; $i += $workers) {
         my $res =
@@ -179,6 +180,13 @@ sub in_parallel ($workers, $report) {
     $pid{$pid} = 1;
     $pipe{fileno $r} = $r;
   }
+  # ^C reaches the workers too; stop the rest, and those that ignore it
+  local @SIG{qw(INT TERM)} = (sub ($sig) {
+    kill TERM => keys %pid;
+    waitpid $_, 0 for keys %pid;
+    $SIG{$sig} = 'DEFAULT';
+    kill $sig, $$;
+  }) x 2;
   my $select = IO::Select->new(values %pipe);
   my (%done, $next);
   $next = 0;

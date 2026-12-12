@@ -67,16 +67,24 @@ sub _opaque_parts ($root) {
   return \%parts;
 }
 
+# run3 waits like system: while perl runs, SIGINT and SIGQUIT are ignored
+# here. A ^C kills that perl only, so pass its signal on to ourselves.
+sub _run (@args) {
+  run3 @args;
+  kill $? & 127, $$ if $? & 127;
+  return;
+}
+
+sub compiles ($self, $bytes) {
+  my @cmd = ($^X, (map { "-I$_" } @{$self->{inc}}), '-c', '-');
+  _run(\@cmd, \$bytes, \my $out, \my $err);
+  return $? == 0;
+}
+
 # Both versions are compiled from stdin under one name, so __FILE__ and the
 # subs B::Deparse picks by file agree. That name is the file's own path, and
 # $0 too, so code that finds its way from there (FindBin, use lib
 # dirname(__FILE__)) compiles as when run.
-sub compiles ($self, $bytes) {
-  my @cmd = ($^X, (map { "-I$_" } @{$self->{inc}}), '-c', '-');
-  run3 \@cmd, \$bytes, \my $out, \my $err;
-  return $? == 0;
-}
-
 sub deparse ($self, $bytes) {
   # B::Deparse lists stubs in hash order: make it the same for both runs
   local $ENV{PERL_HASH_SEED} = 0;
@@ -89,8 +97,9 @@ sub deparse ($self, $bytes) {
       : 'BEGIN { $0 = $ENV{PERLIER_FILE} }' .
         ($file =~ /["\n]/ ? "\n" : qq{\n#line 1 "$file"\n});
   my @cmd = ($^X, (map { "-I$_" } @{$self->{inc}}), '-MO=Deparse,-p', '-');
-  run3 \@cmd, \"$prelude$bytes", \my $dep, \my $err;
-  return (!!0, $err) if $?;
+  _run(\@cmd, \"$prelude$bytes", \my $dep, \my $err);
+  return (!!0, $err =~ /\S/ ? $err : "perl exited with status @{[$? >> 8]}")
+    if $?;
   # `use re 'debug'` keeps the address of its regex engine in %^H
   $dep =~ s/(\$\^H\{'regcomp'\} = )'\d+'/$1'ADDRESS'/g;
   return (!!1, $dep);
