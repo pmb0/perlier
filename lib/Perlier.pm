@@ -166,6 +166,22 @@ sub _span($text, $run) {
     }
   }
   $from = _ignored(\@kids, $from) // $from;
+  # ... and so does what follows it there: their bodies interleave
+  $moved = 1;
+  while ($moved) {
+    $moved = 0;
+    my $row = $kids[$to]->end_row;
+    next if !grep {
+      $kids[$_]->end_row == $row && _has_heredoc($kids[$_])
+    } $from .. $to;
+    while (
+      $to < $#kids &&
+      $kids[$to + 1]->start_row == $row &&
+      $kids[$to + 1]->type ne 'heredoc_content'
+    ) {
+      ($to, $moved) = ($to + 1, 1);
+    }
+  }
   $to++
     while $to < $#kids &&
       ($kids[$to + 1]->type =~ /\A(?:;|heredoc_content|ERROR)\z/ ||

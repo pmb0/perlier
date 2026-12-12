@@ -68,7 +68,7 @@ sub list_items($self, @nodes) {
   for my $k (@nodes) {
     # A blank line before an item (or its comments) is kept, as in Prettier.
     $blank = 1
-      if $prev && !$cur && !@leading && $k->start_row > last_row($prev) + 1;
+      if $prev && !$cur && !@leading && $self->blank_line_between($prev, $k);
     $prev = $k;
     if (is_tok($k, ',')) {
       if ($cur) {

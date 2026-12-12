@@ -122,8 +122,10 @@ Besides layout, perlier changes only this:
 - A statement gets its semicolon, also the last one of a block.
 - Parentheses that perl does not need come and go where layout calls for
   them: `return (` around a broken chain, `-f($x)` becomes `-f $x`.
+- A `<<~` heredoc's body moves with the indentation of its line; its
+  value stays the same.
 
-Regexes, POD, heredoc bodies, `format` pictures and what follows
+Regexes, POD, other heredoc bodies, `format` pictures and what follows
 `__END__` or `__DATA__` stay byte for byte; strings and comments keep
 their text.
 

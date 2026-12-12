@@ -11,7 +11,7 @@ no warnings qw(experimental::signatures);
 # Same code, same output: nodes without a rule of their own are printed
 # token by token, spaced by the kinds of the tokens, never by the source
 # (generic printing). Only what cannot be formatted safely (parse errors,
-# heredocs, some comments) keeps the original text of its statement.
+# some heredocs and comments) keeps the original text of its statement.
 
 use B ();
 use Perlier::Doc qw(hardline);

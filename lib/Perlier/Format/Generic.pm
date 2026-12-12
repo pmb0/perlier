@@ -151,7 +151,9 @@ sub _edge_text($doc, $end) {
   while (ref $doc) {
     if (ref $doc eq 'ARRAY') {
       my @parts = grep {
-        !ref $_ ? length $_ : ref $_ ne 'HASH' || $_->{t} ne 'break_parent'
+        !ref $_
+          ? length $_
+          : ref $_ ne 'HASH' || $_->{t} !~ /\A(?:break_parent|after_line)\z/
       } @$doc;
       return if !@parts;
       $doc = $parts[$end];

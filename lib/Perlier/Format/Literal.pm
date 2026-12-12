@@ -33,7 +33,43 @@ sub leaf_text($self, $n) {
   if ($n->type eq 'ERROR' || $n->is_missing) {
     die { unformattable => 'parse error' };
   }
+  return $self->heredoc($n) if $n->type =~ /heredoc_token\z/;
   return _single_quoted($n) // $n->text;
+}
+
+# <<E and its body, which follows the line that holds <<E, byte for byte.
+# The lines of a <<~ body keep their indentation relative to that line
+# where perl then strips the same: all start with the terminator's spaces,
+# none holds whitespace only.
+sub heredoc($self, $n) {
+  # `<< "E"`: the grammar's token leaves out `<<`
+  die { unformattable => 'heredoc token without <<' } if $n->text !~ /\A<</;
+  my $body =
+    $self->heredoc_body($n) //
+    die { unformattable => 'heredoc without its body' };
+  my $end = ($body->child_nodes)[-1];
+  die { unformattable => 'heredoc ended by an empty line' }
+    if !$end ||
+      $end->type ne 'heredoc_end' ||
+      $end->start_char == $end->end_char;
+  my $src = $self->{src};
+  my $text = substr $src,
+    $body->start_char,
+    $body->end_char - $body->start_char;
+  # The grammar's terminator holds the \r of its line ending
+  $text =~ s/\r\z//;
+  my %shift;
+  if ($n->text =~ /\A<<~/) {
+    my $line = rindex($src, "\n", $n->start_char - 1) + 1;
+    my ($from) = substr($src, $line, $n->start_char - $line) =~ /\A([ \t]*)/;
+    my @lines = split /\n/, $text, -1;
+    my ($cut) = pop(@lines) =~ /\A( *)\S/;
+    %shift = (shift_from => $from, shift_max => length $cut)
+      if defined $cut &&
+        $text !~ /\r/ &&
+        !grep { length($_) && !/\A\Q$cut\E/ || /\A\s+\z/ } @lines;
+  }
+  return [$n->text, after_line($text, id => $n->start_char, %shift)];
 }
 
 # As Perl::Critic's ProhibitInterpolationOfLiterals: "..." that interpolates

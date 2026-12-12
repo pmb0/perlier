@@ -5,16 +5,17 @@ use feature qw(signatures);
 no warnings qw(experimental::signatures);
 
 # Statement lists and blocks: one statement per line, comments and POD
-# among them, and the statements kept as written (heredocs, parse errors,
-# perlier-ignore, those the caller names). A role of Perlier::Formatter:
-# its methods are the formatter's.
+# among them, the bodies of their heredocs, and the statements kept as
+# written (parse errors, perlier-ignore, those the caller names). A role of
+# Perlier::Formatter: its methods are the formatter's.
 
 use Exporter 'import';
+use List::Util ();
 our @EXPORT_OK = qw(heredoc_positions);
 
 use Perlier::Doc qw(:all);
 use Perlier::Format::Node qw(key kids is_tok last_row written lines);
-use Perlier::Format::Literal qw(%VERBATIM);
+use Perlier::Format::Literal qw(%VERBATIM multiline_literal);
 
 my %PRINTER;
 
@@ -28,6 +29,7 @@ sub verbatim($self, $first, $last = $first, $reason = 'verbatim') {
     keep_space => $reason eq 'pod',
   );
   push @{$self->{verbatim}}, [$reason, lines($self->{src}, $first, $last)];
+  push @{$self->{written}}, [$first->start_char, $last->end_char];
   return $text if $text !~ /\n/;
   my $multiline_literal = !!0;
   for my $node ($first == $last ? ($first) : ($first->parent)) {
@@ -69,28 +71,159 @@ sub _has_multiline_literal($node, $first, $last) {
 }
 
 # Where heredoc tokens and bodies start, in order: counted per statement by
-# range, not by walking each statement's subtree again
+# range, not by walking each statement's subtree again. The n-th body is
+# the n-th token's, as perl reads them.
 sub heredoc_positions($root) {
-  my %at = (tokens => [], bodies => []);
+  my %at = (tokens => [], bodies => [], body => []);
   my @todo = ($root);
   while (my $x = shift @todo) {
     my $t = $x->type;
     push @{$at{tokens}}, $x->start_char
       if $t eq 'heredoc_token' || $t eq 'command_heredoc_token';
-    push @{$at{bodies}}, $x->start_char if $t eq 'heredoc_content';
+    if ($t eq 'heredoc_content') {
+      push @{$at{bodies}}, $x->start_char;
+      push @{$at{body}}, $x;
+    }
     unshift @todo, $x->child_nodes;
   }
   return \%at;
 }
 
-sub _holds_own_body($stmt) {
-  my @todo = $stmt->child_nodes;
-  while (my $x = shift @todo) {
-    return !!1 if $x->type eq 'heredoc_content';
-    # A block's bodies belong to its statements
-    push @todo, $x->child_nodes if $x->type !~ /^(?:block|indirect_object)$/;
+# The body of heredoc token $n; undef where the grammar lost count
+sub heredoc_body($self, $n) {
+  my $at = $self->{heredocs};
+  return undef if @{$at->{tokens}} != @{$at->{bodies}};
+  my $i = _first_at($at->{tokens}, $n->start_char);
+  my $body = $at->{body}[$i];
+  return $body && $body->start_char > $n->end_char ? $body : undef;
+}
+
+# Whether the token of heredoc body $body lies before node $first
+sub _token_before($self, $body, $first) {
+  my $at = $self->{heredocs};
+  return !!0 if @{$at->{tokens}} != @{$at->{bodies}};
+  my $i = _first_at($at->{bodies}, $body->start_char);
+  return $at->{tokens}[$i] < $first->start_char;
+}
+
+# Whether a blank line lies between nodes $prev and $k, besides the lines
+# of the heredoc bodies there
+sub blank_line_between($self, $prev, $k) {
+  my $at = $self->{heredocs};
+  my $rows = 0;
+  for my $i (
+    _first_at($at->{bodies}, $prev->end_char) ..
+      _first_at($at->{bodies}, $k->start_char) - 1,
+  ) {
+    my $body = $at->{body}[$i];
+    $rows += $body->end_row - $body->start_row + 1;
   }
-  return !!0;
+  return $k->start_row - $rows > last_row($prev) + 1;
+}
+
+# The statements from $kids->[$i] on that the bodies of its heredocs end:
+# the index of the last of them, undef if any lies outside this list.
+# Bodies are found by their tokens: a block's statements may hold tokens
+# whose bodies are elsewhere.
+sub _heredoc_cluster($self, $kids, $i) {
+  my $at = $self->{heredocs};
+  return undef if @{$at->{tokens}} != @{$at->{bodies}};
+  my %index = map { $kids->[$_]->start_char => $_ } $i .. $#$kids;
+  my $end = $i;
+  for (my $j = $i; $j <= $end; $j++) {
+    my $k = $kids->[$j];
+    next if !$k->is_named || $k->type eq 'heredoc_content';
+    for my $t (
+      _first_at($at->{tokens}, $k->start_char) ..
+        _first_at($at->{tokens}, $k->end_char) - 1,
+    ) {
+      my $body = $at->{bodies}[$t];
+      next if $body < $k->end_char;
+      my $last = $index{$body} // return undef;
+      $end = $last if $last > $end;
+    }
+  }
+  return $end;
+}
+
+# Whether the statements of a cluster, $kids->[$from .. $to], can all be
+# formatted, with their heredoc bodies after the lines of their tokens:
+# then none of them may be kept as written, which would print bodies the
+# others print, too. Nor may what the grammar could not read follow: it
+# would be kept as written with the statement before it.
+sub _formattable_cluster($self, $kids, $from, $to, $ignored) {
+  return !!0 if $ignored;
+  my $next = List::Util::first { !is_tok($_, ';') } @$kids[$to + 1 .. $#$kids];
+  return !!0 if $next && ($next->type eq 'ERROR' || $next->is_missing);
+  for my $k (@$kids[$from .. $to]) {
+    next if !$k->is_named || $k->type eq 'heredoc_content';
+    if ($k->type eq 'comment') {
+      return !!0 if is_ignore($k);
+      next;
+    }
+    return !!0
+      if $k->type =~ /\A(?:ERROR|pod|eof_marker)\z/ ||
+        $k->is_missing ||
+        $self->{keep}{key($k)} ||
+        !$self->_heredoc_safe($k);
+  }
+  return !!1;
+}
+
+# Whether statement $k with heredocs formats with each body after the
+# line of its token. A line break inside a literal is none the printer
+# knows of: a body would follow it too late. The statements of a block
+# with several start on lines of their own, after any body pending.
+sub _heredoc_safe($self, $k) {
+  my $doc = eval { $self->fmt($k) };
+  if (!defined $doc) {
+    die $@ if ref $@ ne 'HASH';
+    return !!0;
+  }
+  my @todo = ($k);
+  while (my $n = shift @todo) {
+    next
+      if $n->start_row == $n->end_row ||
+        $n->type eq 'heredoc_content' ||
+        ($n->type eq 'block' && (grep { $_->is_named } kids($n)) > 1);
+    return !!0 if multiline_literal($n);
+    push @todo, $n->child_nodes;
+  }
+  my %printed = map { $_ => 1 } _after_line_ids($doc);
+  my ($from, $to) = ($k->start_char, $k->end_char);
+  my @written =
+    grep { $_->[0] >= $from && $_->[1] <= $to } @{$self->{written} // []};
+  my $at = $self->{heredocs};
+  for my $i (
+    _first_at($at->{tokens}, $from) .. _first_at($at->{tokens}, $to) - 1,
+  ) {
+    my $token = $at->{tokens}[$i];
+    next if $printed{$token};
+    # Inside a statement of it kept as written together with its body
+    my $body = $at->{bodies}[$i] // return !!0;
+    return !!0 if !grep { $_->[0] <= $token && $body < $_->[1] } @written;
+  }
+  return !!1;
+}
+
+# The ids of the after_line texts in a doc. Docs share parts: each is
+# looked at once.
+sub _after_line_ids($doc) {
+  my (@ids, %seen);
+  my @todo = ($doc);
+  while (@todo) {
+    my $d = pop @todo;
+    next if !ref $d || $seen{$d}++;
+    if (ref $d eq 'ARRAY') {
+      push @todo, @$d;
+      next;
+    }
+    push @ids, $d->{id} if $d->{t} eq 'after_line';
+    push @todo, grep { defined } @$d{qw(c brk flat)};
+    push @todo, @{$d->{parts}} if $d->{parts};
+    push @todo, @{$d->{states}} if $d->{states};
+  }
+  return @ids;
 }
 
 sub _heredoc_balance($self, $n) {
@@ -118,7 +251,7 @@ sub _first_at($at, $pos) {
 # blank line kept between them, comments attached to the line they were on.
 # kids: only these of its children.
 sub statements($self, $n, %opt) {
-  my @kids = $opt{kids} ? @{$opt{kids}} : kids($n);
+  my @kids = $opt{kids} ? @{$opt{kids}} : $n->child_nodes;
   if (!$opt{kids} && $n->type ne 'source_file') {
     shift @kids if @kids && is_tok($kids[0], '{');
     pop @kids if @kids && $kids[-1]->type eq '}';
@@ -126,10 +259,23 @@ sub statements($self, $n, %opt) {
   shift @kids if $opt{skip_first_comment};
   my @items; # { doc, first, last, kind }
   my $ignore_next = !!0;
+  # Up to this index, bodies are printed with their tokens
+  my $cluster_end = -1;
   my $i = 0;
   while ($i < @kids) {
     my $k = $kids[$i++];
     my $type = $k->type;
+
+    # A body printed with its token: of a statement here, or of one that
+    # holds this block, its token before the block
+    if (
+      $type eq 'heredoc_content' &&
+      ($i - 1 <= $cluster_end || $self->_token_before($k, $n))
+    ) {
+      # Blank lines after it are counted from its end
+      $items[-1]{last} = $k if @items;
+      next;
+    }
 
     if (is_tok($k, ';')) {
       if (@items && $items[-1]{kind} eq 'stmt') {
@@ -215,41 +361,50 @@ sub statements($self, $n, %opt) {
       next;
     }
 
-    # A heredoc's body follows the line of its statement: the statement
-    # and the bodies after it stay exactly as written.
+    # A statement whose heredoc bodies follow it: with the statements
+    # that share its lines up to the last body, formatted, or else all
+    # kept as written
     my ($tokens, $bodies) = $self->_heredoc_balance($k);
-    if ($tokens > $bodies) {
-      my $last = $k;
-      my $pending = $tokens - $bodies;
-      while ($pending && $i < @kids) {
-        $last = $kids[$i++];
-        $pending-- if $last->type eq 'heredoc_content';
+    if ($tokens > $bodies && $i - 1 > $cluster_end) {
+      # Bodies outside the list are those of a statement that holds it
+      my $end = $self->_heredoc_cluster(\@kids, $i - 1);
+      if (
+        defined $end &&
+        $self->_formattable_cluster(\@kids, $i - 1, $end, $ignore_next)
+      ) {
+        $cluster_end = $end;
+      } else {
+        $i = ($end // $#kids) + 1;
+        my $last = $kids[$i - 1];
+        # Its `;` below the terminator, which the grammar puts after the body
+        $last = $kids[$i++] if $i < @kids && is_tok($kids[$i], ';');
+        push @items, {
+          doc => [$self->verbatim($k, $last, 'heredoc')],
+          first => $k,
+          last => $last,
+          kind => 'stmt',
+          semi => !!1,
+        };
+        $ignore_next = !!0;
+        next;
       }
-      # Its `;` below the terminator, which the grammar puts after the body
-      $last = $kids[$i++] if $i < @kids && is_tok($kids[$i], ';');
-      push @items, {
-        doc => [$self->verbatim($k, $last, 'heredoc')],
-        first => $k,
-        last => $last,
-        kind => 'stmt',
-        semi => !!1,
-      };
-      $ignore_next = !!0;
-      next;
-    }
-    # A statement that goes on after a body, as `print <<E` with its `;`
-    # below the terminator: moved, the rest would join the terminator line.
-    # Bodies in statements of a block inside are those statements' own.
-    if ($bodies && _holds_own_body($k)) {
-      push @items, {
-        doc => [$self->verbatim($k, $k, 'heredoc')],
-        first => $k,
-        last => $k,
-        kind => 'stmt',
-        semi => !!1,
-      };
-      $ignore_next = !!0;
-      next;
+    } elsif (
+      $tokens &&
+      $i - 1 > $cluster_end &&
+      !$ignore_next &&
+      !$self->{keep}{key($k)}
+    ) {
+      # Bodies of its own, inside it
+      if (!$self->_heredoc_safe($k)) {
+        push @items, {
+          doc => [$self->verbatim($k, $k, 'heredoc')],
+          first => $k,
+          last => $k,
+          kind => 'stmt',
+          semi => !!1,
+        };
+        next;
+      }
     }
 
     my ($doc, $kept);
@@ -321,10 +476,11 @@ sub block($self, $n, $mode, %opt) {
     @stmts == 1 &&
     $stmts[0]->type eq 'block_statement' &&
     _maybe_hash($stmts[0]);
+  # A heredoc body written inside the braces stays there
   my $one =
     @stmts == 1 &&
     ($stmts[0]->type eq 'expression_statement' || $hash) &&
-    !grep { $_->type eq 'comment' } @inner;
+    !grep { $_->type =~ /\A(?:comment|heredoc_content)\z/ } $n->child_nodes;
   # Hugged (expanded), the block is broken, but its one statement keeps the
   # semicolon rules of the flat form
   if ($mode ne 'always' && $one) {

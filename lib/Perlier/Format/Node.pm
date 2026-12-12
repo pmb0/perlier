@@ -15,9 +15,10 @@ sub key($n) {
   return $n->start_char . ':' . $n->end_char;
 }
 
-# Children in source order, with the original text in between.
+# Children in source order. Heredoc bodies are not among them: they are
+# printed with their tokens.
 sub kids($n) {
-  return $n->child_nodes;
+  return grep { $_->type ne 'heredoc_content' } $n->child_nodes;
 }
 
 sub is_tok($n, $text) {

@@ -2,6 +2,16 @@ Revision history for Perlier
 
 {{$NEXT}}
 
+    - Statements with heredocs are formatted like any other: spacing,
+      quotes, line breaks. Each body follows the line that holds its
+      `<<`, byte for byte, also when breaking moves `<<` to another line;
+      what a statement had below a body joins the code above it. A `<<~`
+      body keeps its indentation relative to that line where perl strips
+      the same from it: written with spaces, each line starting with the
+      terminator's, none blank but for whitespace. A statement whose
+      heredocs share it with a string or regex over several lines, or
+      that cannot be formatted, stays as written with its bodies.
+      Verification compares a `<<~` body as the string perl makes of it.
     - Lists of numbers, in brackets or parentheses and the list of a
       `for` loop, fill their lines as Prettier's arrays of numbers do:
       when they break, as many numbers go on each line as fit, instead

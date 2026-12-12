@@ -18,15 +18,19 @@ my @cases = (
     my %h = (a => 1, b => 2);
     OUT
 
-  ['broken: one item per line, trailing comma, no alignment', <<~'IN', <<~'OUT'],
-    my %h = (alpha   => 1, beta    => 2, gamma   => 3);
-    IN
-    my %h = (
-      alpha => 1,
-      beta => 2,
-      gamma => 3,
-    );
-    OUT
+  [
+    'broken: one item per line, trailing comma, no alignment',
+    <<~'IN',
+      my %h = (alpha   => 1, beta    => 2, gamma   => 3);
+      IN
+    <<~'OUT',
+      my %h = (
+        alpha => 1,
+        beta => 2,
+        gamma => 3,
+      );
+      OUT
+  ],
 
   ['hash refs keep spaces inside braces', <<~'IN', <<~'OUT'],
     my $h = {a => [1,2]};
@@ -43,12 +47,16 @@ my @cases = (
     }, $class;
     OUT
 
-  ['bless: no hash expanded when the class overflows its closing line', <<~'IN', <<~'OUT'],
-    my $s = bless { log => \&_log }, 'Some::Integration::Log4perl::Appender';
-    IN
-    my $s = bless { log => \&_log },
-      'Some::Integration::Log4perl::Appender';
-    OUT
+  [
+    'bless: no hash expanded when the class overflows its closing line',
+    <<~'IN',
+      my $s = bless { log => \&_log }, 'Some::Integration::Log4perl::Appender';
+      IN
+    <<~'OUT',
+      my $s = bless { log => \&_log },
+        'Some::Integration::Log4perl::Appender';
+      OUT
+  ],
 
   ['last sub argument hugged', <<~'IN', <<~'OUT'],
     $app->hook(before_dispatch => sub ($c) { $c->x; $c->y });
@@ -65,13 +73,17 @@ my @cases = (
     has x => sub { [] };
     OUT
 
-  ['a hugged sub returning a hash gets no semicolon after it', <<~'IN', <<~'OUT'],
-    my $l = f(sub { { iterates => 0, probing => 0 } });
-    IN
-    my $l = f(sub {
-      { iterates => 0, probing => 0 }
-    });
-    OUT
+  [
+    'a hugged sub returning a hash gets no semicolon after it',
+    <<~'IN',
+      my $l = f(sub { { iterates => 0, probing => 0 } });
+      IN
+    <<~'OUT',
+      my $l = f(sub {
+        { iterates => 0, probing => 0 }
+      });
+      OUT
+  ],
 
   ['long method chain breaks before ->', <<~'IN', <<~'OUT'],
     my $r = $self->ua->get($url)->result->json;
@@ -82,34 +94,46 @@ my @cases = (
       ->json;
     OUT
 
-  ['a chain with simple arguments stays on its line when it fits', <<~'IN', <<~'OUT'],
-    $object->new([$d])->Sort(1)->Dump;
-    $object->new([$d])->cb(sub { 1 })->Dump;
-    IN
-    $object->new([$d])->Sort(1)->Dump;
-    $object
-      ->new([$d])
-      ->cb(sub { 1 })
-      ->Dump;
-    OUT
+  [
+    'a chain with simple arguments stays on its line when it fits',
+    <<~'IN',
+      $object->new([$d])->Sort(1)->Dump;
+      $object->new([$d])->cb(sub { 1 })->Dump;
+      IN
+    <<~'OUT',
+      $object->new([$d])->Sort(1)->Dump;
+      $object
+        ->new([$d])
+        ->cb(sub { 1 })
+        ->Dump;
+      OUT
+  ],
 
-  ['the last item is not hugged when the one before is alike', <<~'IN', <<~'OUT'],
-    my @nets = ([AF_INET, '127.0.0.0', 8], [AF_INET6, '::1', 128]);
-    IN
-    my @nets = (
-      [AF_INET, '127.0.0.0', 8],
-      [AF_INET6, '::1', 128],
-    );
-    OUT
+  [
+    'the last item is not hugged when the one before is alike',
+    <<~'IN',
+      my @nets = ([AF_INET, '127.0.0.0', 8], [AF_INET6, '::1', 128]);
+      IN
+    <<~'OUT',
+      my @nets = (
+        [AF_INET, '127.0.0.0', 8],
+        [AF_INET6, '::1', 128],
+      );
+      OUT
+  ],
 
-  ['a list without parentheses whose first item would break', <<~'IN', <<~'OUT'],
-    my $p = substr inet_pton(AF_INET6, '::ffff:0.0.0.0'), 0, 12;
-    IN
-    my $p = substr
-      inet_pton(AF_INET6, '::ffff:0.0.0.0'),
-      0,
-      12;
-    OUT
+  [
+    'a list without parentheses whose first item would break',
+    <<~'IN',
+      my $p = substr inet_pton(AF_INET6, '::ffff:0.0.0.0'), 0, 12;
+      IN
+    <<~'OUT',
+      my $p = substr
+        inet_pton(AF_INET6, '::ffff:0.0.0.0'),
+        0,
+        12;
+      OUT
+  ],
 
   ['the list after a broken map block breaks on its own', <<~'IN', <<~'OUT'],
     my @e = map { eval { $_->(); 1 } ? () : $@ } sub { $r->[1] = 'x' }, sub { $r->@* = () };
@@ -125,13 +149,17 @@ my @cases = (
       sub { $r->@* = () };
     OUT
 
-  ['a comment before a modifier stays on the line of the expression', <<~'IN', <<~'OUT'],
-    $SIG{__DIE__} = $old    ## no critic (Vars)
-      if $ours;
-    IN
-    $SIG{__DIE__} = $old ## no critic (Vars)
-      if $ours;
-    OUT
+  [
+    'a comment before a modifier stays on the line of the expression',
+    <<~'IN',
+      $SIG{__DIE__} = $old    ## no critic (Vars)
+        if $ours;
+      IN
+    <<~'OUT',
+      $SIG{__DIE__} = $old ## no critic (Vars)
+        if $ours;
+      OUT
+  ],
 
   ['calls with simple arguments keep a chain on its line', <<~'IN', <<~'OUT'],
     $s->req->url->query(P->new);
@@ -156,29 +184,37 @@ my @cases = (
       ['no such host'];
     OUT
 
-  ['an assigned map that fits on a line of its own goes there', <<~'IN', <<~'OUT'],
-    my @ids = map { $_->{id} } @{ $data->{items} };
-    my @ids = map {
-      $_->{id}
-    } @{ $data->{items} };
-    IN
-    my @ids =
-      map { $_->{id} } @{$data->{items}};
-    my @ids =
-      map { $_->{id} } @{$data->{items}};
-    OUT
+  [
+    'an assigned map that fits on a line of its own goes there',
+    <<~'IN',
+      my @ids = map { $_->{id} } @{ $data->{items} };
+      my @ids = map {
+        $_->{id}
+      } @{ $data->{items} };
+      IN
+    <<~'OUT',
+      my @ids =
+        map { $_->{id} } @{$data->{items}};
+      my @ids =
+        map { $_->{id} } @{$data->{items}};
+      OUT
+  ],
 
-  ['an assigned map too long for its own line breaks as before', <<~'IN', <<~'OUT'],
-    my @ids = map { $_->{id} } @{ $data->{items} || [] };
-    my %by_id = map { $_->{id} => $_->{title} } @items;
-    IN
-    my @ids = map { $_->{id} } @{
-      $data->{items} || []
-    };
-    my %by_id = map {
-      $_->{id} => $_->{title}
-    } @items;
-    OUT
+  [
+    'an assigned map too long for its own line breaks as before',
+    <<~'IN',
+      my @ids = map { $_->{id} } @{ $data->{items} || [] };
+      my %by_id = map { $_->{id} => $_->{title} } @items;
+      IN
+    <<~'OUT',
+      my @ids = map { $_->{id} } @{
+        $data->{items} || []
+      };
+      my %by_id = map {
+        $_->{id} => $_->{title}
+      } @items;
+      OUT
+  ],
 
   ['a block that fits stays with dies, the rest goes below', <<~'IN', <<~'OUT'],
     like dies { $m->call(1) }, qr/a long regular expression that does not fit/;
@@ -187,14 +223,18 @@ my @cases = (
       qr/a long regular expression that does not fit/;
     OUT
 
-  ['in parentheses, what follows dies {...} lines up with it', <<~'IN', <<~'OUT'],
-    like(dies { f($x) }, qr/a long regular expression/);
-    IN
-    like(
-      dies { f($x) },
-      qr/a long regular expression/,
-    );
-    OUT
+  [
+    'in parentheses, what follows dies {...} lines up with it',
+    <<~'IN',
+      like(dies { f($x) }, qr/a long regular expression/);
+      IN
+    <<~'OUT',
+      like(
+        dies { f($x) },
+        qr/a long regular expression/,
+      );
+      OUT
+  ],
 
   ['also in a parenthesized list', <<~'IN', <<~'OUT'],
     my @a = (dies { f($x) }, 'a longer string here', 3);
@@ -307,15 +347,19 @@ my @cases = (
         : 0;
     OUT
 
-  ['a ternary whose condition is a call breaks the call first', <<~'IN', <<~'OUT'],
-    my $x = exists($self->{things}{$key_name}) ? $then_value : $else;
-    IN
-    my $x = exists(
-      $self->{things}{$key_name}
-    )
-      ? $then_value
-      : $else;
-    OUT
+  [
+    'a ternary whose condition is a call breaks the call first',
+    <<~'IN',
+      my $x = exists($self->{things}{$key_name}) ? $then_value : $else;
+      IN
+    <<~'OUT',
+      my $x = exists(
+        $self->{things}{$key_name}
+      )
+        ? $then_value
+        : $else;
+      OUT
+  ],
 
   ['postfix modifier moves to the next line', <<~'IN', <<~'OUT'],
     return $self->value_of($key) if $self->has($key);
@@ -379,11 +423,15 @@ my @cases = (
     }
     OUT
 
-  ['map { { ... } }: perl may read a hash, so no semicolon goes in', <<~'IN', <<~'OUT'],
-    my @x = map { { $_->%*, c => 1 } } @l;
-    IN
-    my @x = map { { $_->%*, c => 1 } } @l;
-    OUT
+  [
+    'map { { ... } }: perl may read a hash, so no semicolon goes in',
+    <<~'IN',
+      my @x = map { { $_->%*, c => 1 } } @l;
+      IN
+    <<~'OUT',
+      my @x = map { { $_->%*, c => 1 } } @l;
+      OUT
+  ],
 
   ['comments inside a list', <<~'IN', <<~'OUT'],
     my @l = (
@@ -401,17 +449,244 @@ my @cases = (
     );
     OUT
 
-  ['heredoc statement kept verbatim', <<~'IN', <<~'OUT'],
+  ['a statement with a heredoc is formatted, its body kept', <<~'IN', <<~'OUT'],
     my $t = foo(<<~EOT,   1);
         keep   this
         EOT
     my %h = (a=>1);
     IN
-    my $t = foo(<<~EOT,   1);
+    my $t = foo(<<~EOT, 1);
         keep   this
         EOT
     my %h = (a => 1);
     OUT
+
+  ['each body follows the line that holds its <<', <<~'IN', <<~'OUT'],
+    my %h = (a=><<"A",b=><<'B',c=><<\C,d=><<D);
+    a $x
+    A
+    b
+    B
+    c
+    C
+    d
+    D
+    IN
+    my %h = (
+      a => <<"A",
+    a $x
+    A
+      b => <<'B',
+    b
+    B
+      c => <<\C,
+    c
+    C
+      d => <<D,
+    d
+    D
+    );
+    OUT
+
+  [
+    'bodies of a line follow it in order, then the next statement',
+    <<~'IN',
+      $x->foo(<<E)->bar(<<F) ;  baz( );
+      e
+      E
+      f
+      F
+      IN
+    <<~'OUT',
+      $x->foo(<<E)->bar(<<F);
+      e
+      E
+      f
+      F
+      baz();
+      OUT
+  ],
+
+  [
+    'a heredoc before a modifier that moves to the next line',
+    <<~'IN',
+      print_something(<<E, $foo) if $condition_long;
+      body
+      E
+      IN
+    <<~'OUT',
+      print_something(<<E, $foo)
+      body
+      E
+        if $condition_long;
+      OUT
+  ],
+
+  ['a blank line after a body is kept, none added', <<~'IN', <<~'OUT'],
+    my %h = (
+      aaaaaaaa => <<A,
+    x
+    A
+      bbbbbbbbbbbbb => 1, cccccccccccccccc => 2,
+      dddddddd => <<D,
+    y
+    D
+
+      e => 3,
+    );
+    IN
+    my %h = (
+      aaaaaaaa => <<A,
+    x
+    A
+      bbbbbbbbbbbbb => 1,
+      cccccccccccccccc => 2,
+      dddddddd => <<D,
+    y
+    D
+
+      e => 3,
+    );
+    OUT
+
+  [
+    '<<~ bodies follow the indentation of their line, << bodies stay',
+    <<~'IN',
+      if ($x) {
+      foo(<<~E);
+        a
+
+          b
+        E
+              bar(<<~E, <<F);
+                  c
+                  E
+                  d
+      F
+      }
+      IN
+    <<~'OUT',
+      if ($x) {
+        foo(<<~E);
+          a
+
+            b
+          E
+        bar(<<~E, <<F);
+            c
+            E
+                  d
+      F
+      }
+      OUT
+  ],
+
+  [
+    '<<~ bodies with tabs or blank-only lines stay as written',
+    <<~'IN',
+    if ($x) {
+    	foo(<<~E);
+    	  tab
+    	E
+        bar(<<~E);
+          ws
+            
+          E
+    }
+    IN
+    <<~'OUT',
+    if ($x) {
+      foo(<<~E);
+    	  tab
+    	E
+      bar(<<~E);
+          ws
+            
+          E
+    }
+    OUT
+  ],
+
+  [
+    'a <<~ body shifts left only as far as its terminator allows',
+    <<~'IN',
+          foo(<<~E);
+            a
+       E
+      IN
+    <<~'OUT',
+      foo(<<~E);
+            a
+       E
+      OUT
+  ],
+
+  ['a body in the block after its token is printed once', <<~'IN', <<~'OUT'],
+    if ($x eq <<E) {
+    body
+    E
+    bar( );
+    }
+    foo(<<A, sub { print <<B;
+    a
+    A
+    b
+    B
+    });
+    IN
+    if ($x eq <<E) {
+    body
+    E
+      bar();
+    }
+    foo(<<A, sub {
+    a
+    A
+      print <<B;
+    b
+    B
+    });
+    OUT
+
+  [
+    'stay as written: `<< "E"`, a parse error after the bodies',
+    <<~'IN',
+      push @l, << "E";
+      x
+      E
+      print <<A; foo( );
+      a
+      A
+      );
+      IN
+    <<~'OUT',
+      push @l, << "E";
+      x
+      E
+      print <<A; foo( );
+      a
+      A
+      );
+      OUT
+  ],
+
+  [
+    'a heredoc beside a string over several lines stays as written',
+    <<~'IN',
+      foo("a
+      b", <<E,  1);
+      x
+      E
+      my %h = (a=>1);
+      IN
+    <<~'OUT',
+      foo("a
+      b", <<E,  1);
+      x
+      E
+      my %h = (a => 1);
+      OUT
+  ],
 
   ['perlier-ignore keeps the next statement', <<~'IN', <<~'OUT'],
     # perlier-ignore
@@ -533,76 +808,88 @@ my @cases = (
     ) if $cond;
     OUT
 
-  ['return: parentheses only when the operator breaks, not an operand', <<~'IN', <<~'OUT'],
-    return {
-      de => 'de_de', en => 'en_us' }->{$x} || 'de_de';
-    return f({ de => 'de_de', en => 'en_us', fr => 'fr_fr' }) || 'de';
-    return f({ de => 'de_de', en => 'en_us' }) || 'de';
-    return $self->is_valid && f(sub { g(); h() });
-    return f($first_argument, $second_argument_x) || [];
-    return f($first_argument, $second) || $other_value;
-    return -1 - 2 if $x;
-    IN
-    return {
-      de => 'de_de',
-      en => 'en_us',
-    }->{$x} || 'de_de';
-    return f({
-      de => 'de_de',
-      en => 'en_us',
-      fr => 'fr_fr',
-    }) || 'de';
-    return (
-      f({ de => 'de_de', en => 'en_us' }) ||
-      'de'
-    );
-    return $self->is_valid && f(sub {
-      g();
-      h();
-    });
-    return f(
-      $first_argument,
-      $second_argument_x,
-    ) || [];
-    return (
-      f($first_argument, $second) ||
-      $other_value
-    );
-    return -1 - 2 if $x;
-    OUT
-
-  ['return: what follows a broken operand must fit its closing line', <<~'IN', <<~'OUT'],
-    return f($first_argument, $second_argument_x) // X->new;
-    return f($first_argument, $second_argument_x) // Some::Package::Name->new_with_defaults;
-    return ok($x, $name) || diag(sprintf 'the %d of %d', $x, $y, $z);
-    IN
-    return f(
-      $first_argument,
-      $second_argument_x,
-    ) // X->new;
-    return (
-      f(
+  [
+    'return: parentheses only when the operator breaks, not an operand',
+    <<~'IN',
+      return {
+        de => 'de_de', en => 'en_us' }->{$x} || 'de_de';
+      return f({ de => 'de_de', en => 'en_us', fr => 'fr_fr' }) || 'de';
+      return f({ de => 'de_de', en => 'en_us' }) || 'de';
+      return $self->is_valid && f(sub { g(); h() });
+      return f($first_argument, $second_argument_x) || [];
+      return f($first_argument, $second) || $other_value;
+      return -1 - 2 if $x;
+      IN
+    <<~'OUT',
+      return {
+        de => 'de_de',
+        en => 'en_us',
+      }->{$x} || 'de_de';
+      return f({
+        de => 'de_de',
+        en => 'en_us',
+        fr => 'fr_fr',
+      }) || 'de';
+      return (
+        f({ de => 'de_de', en => 'en_us' }) ||
+        'de'
+      );
+      return $self->is_valid && f(sub {
+        g();
+        h();
+      });
+      return f(
         $first_argument,
         $second_argument_x,
-      ) //
-      Some::Package::Name->new_with_defaults
-    );
-    return ok($x, $name) || diag(
-      sprintf 'the %d of %d', $x, $y, $z,
-    );
-    OUT
+      ) || [];
+      return (
+        f($first_argument, $second) ||
+        $other_value
+      );
+      return -1 - 2 if $x;
+      OUT
+  ],
 
-  ['return of a signed value stays signed, which the grammar misreads', <<~'IN', <<~'OUT'],
-    return -1 || $x;
-    return - 1;
-    return -$y // 0;
-    return - -1;
-    IN
-    return -1 || $x;
-    return -1;
-    return -$y // 0;
-    return - -1;
-    OUT
+  [
+    'return: what follows a broken operand must fit its closing line',
+    <<~'IN',
+      return f($first_argument, $second_argument_x) // X->new;
+      return f($first_argument, $second_argument_x) // Some::Package::Name->new_with_defaults;
+      return ok($x, $name) || diag(sprintf 'the %d of %d', $x, $y, $z);
+      IN
+    <<~'OUT',
+      return f(
+        $first_argument,
+        $second_argument_x,
+      ) // X->new;
+      return (
+        f(
+          $first_argument,
+          $second_argument_x,
+        ) //
+        Some::Package::Name->new_with_defaults
+      );
+      return ok($x, $name) || diag(
+        sprintf 'the %d of %d', $x, $y, $z,
+      );
+      OUT
+  ],
+
+  [
+    'return of a signed value stays signed, which the grammar misreads',
+    <<~'IN',
+      return -1 || $x;
+      return - 1;
+      return -$y // 0;
+      return - -1;
+      IN
+    <<~'OUT',
+      return -1 || $x;
+      return -1;
+      return -$y // 0;
+      return - -1;
+      OUT
+  ],
 
   ['return of a list, a ternary or `or`: no parentheses', <<~'IN', <<~'OUT'],
     return $self->is_valid, $other->is_ready;
@@ -652,48 +939,56 @@ my @cases = (
     } or do { warn $@ };
     OUT
 
-  ['a lone operator stays where its broken left operand closes', <<~'IN', <<~'OUT'],
-    $self->search({ id => $id, name => $name }) // {};
-    $self->search({ id => $id, name => $name }) // $self->fallback_value_for_this_one;
-    IN
-    $self->search({
-      id => $id,
-      name => $name,
-    }) // {};
-    $self->search({
-      id => $id,
-      name => $name,
-    }) //
-      $self->fallback_value_for_this_one;
-    OUT
-
-  ['a chain, a condition or a comment still breaks after each operator', <<~'IN', <<~'OUT'],
-    $self->search({ id => $id, name => $name }) # c
-      // {};
-    $self->search({ id => $id, name => $name }) // $default || [];
-    if ($self->search({ id => $id, name => $name }) || $f) { 1 }
-    IN
-    $self->search({
-      id => $id,
-      name => $name,
-    }) // # c
-      {};
-    $self->search({
-      id => $id,
-      name => $name,
-    }) //
-      $default ||
-      [];
-    if (
+  [
+    'a lone operator stays where its broken left operand closes',
+    <<~'IN',
+      $self->search({ id => $id, name => $name }) // {};
+      $self->search({ id => $id, name => $name }) // $self->fallback_value_for_this_one;
+      IN
+    <<~'OUT',
       $self->search({
         id => $id,
         name => $name,
-      }) ||
-      $f
-    ) {
-      1;
-    }
-    OUT
+      }) // {};
+      $self->search({
+        id => $id,
+        name => $name,
+      }) //
+        $self->fallback_value_for_this_one;
+      OUT
+  ],
+
+  [
+    'a chain, a condition or a comment still breaks after each operator',
+    <<~'IN',
+      $self->search({ id => $id, name => $name }) # c
+        // {};
+      $self->search({ id => $id, name => $name }) // $default || [];
+      if ($self->search({ id => $id, name => $name }) || $f) { 1 }
+      IN
+    <<~'OUT',
+      $self->search({
+        id => $id,
+        name => $name,
+      }) // # c
+        {};
+      $self->search({
+        id => $id,
+        name => $name,
+      }) //
+        $default ||
+        [];
+      if (
+        $self->search({
+          id => $id,
+          name => $name,
+        }) ||
+        $f
+      ) {
+        1;
+      }
+      OUT
+  ],
 
   ['tokens spaced by kind, not by the source', <<~'IN', <<~'OUT'],
     LINE  :  while(1){ last  LINE }
@@ -751,38 +1046,50 @@ my @cases = (
     }
     OUT
 
-  ['parameters follow the name of a sub, a space after an anonymous sub', <<~'IN', <<~'OUT'],
-    sub add ($x, $y) { $x + $y }
-    sub f ($$);
-    my sub g :lvalue ($z) { $z }
-    my $h = sub($x) { $x };
-    IN
-    sub add($x, $y) {
-      $x + $y;
-    }
-    sub f($$);
-    my sub g :lvalue ($z) {
-      $z;
-    }
-    my $h = sub ($x) { $x };
-    OUT
+  [
+    'parameters follow the name of a sub, a space after an anonymous sub',
+    <<~'IN',
+      sub add ($x, $y) { $x + $y }
+      sub f ($$);
+      my sub g :lvalue ($z) { $z }
+      my $h = sub($x) { $x };
+      IN
+    <<~'OUT',
+      sub add($x, $y) {
+        $x + $y;
+      }
+      sub f($$);
+      my sub g :lvalue ($z) {
+        $z;
+      }
+      my $h = sub ($x) { $x };
+      OUT
+  ],
 
-  ['a list trailing comma is dropped where the enclosing list adds one', <<~'IN', <<~'OUT'],
-    my @x = (alpha_beta(), map { $_ * 2 } sort keys %$data,);
-    IN
-    my @x = (
-      alpha_beta(),
-      map { $_ * 2 } sort keys %$data,
-    );
-    OUT
+  [
+    'a list trailing comma is dropped where the enclosing list adds one',
+    <<~'IN',
+      my @x = (alpha_beta(), map { $_ * 2 } sort keys %$data,);
+      IN
+    <<~'OUT',
+      my @x = (
+        alpha_beta(),
+        map { $_ * 2 } sort keys %$data,
+      );
+      OUT
+  ],
 
-  ['minus before a call stays apart: -f would be a filetest', <<~'IN', <<~'OUT'],
-    $z = - f($y);
-    $z = -$x;
-    IN
-    $z = - f($y);
-    $z = -$x;
-    OUT
+  [
+    'minus before a call stays apart: -f would be a filetest',
+    <<~'IN',
+      $z = - f($y);
+      $z = -$x;
+      IN
+    <<~'OUT',
+      $z = - f($y);
+      $z = -$x;
+      OUT
+  ],
 
   ['a filetest drops parentheses around a plain operand', <<~'IN', <<~'OUT'],
     $z = -f ($y) && -s($h{x}) > 9 || -d("a");
@@ -792,19 +1099,23 @@ my @cases = (
     $z = -t STDIN || -e $x->{y}[0];
     OUT
 
-  ['a filetest keeps parentheses around anything else, apart', <<~'IN', <<~'OUT'],
-    $z = -f($dir . "/x") && -e($x->path);
-    # perl reads -M($f * 24): the parentheses do not end the operand
-    $z = -M($f) * 24;
-    $z = -f($some_long_directory . "/and/file");
-    IN
-    $z = -f ($dir . '/x') && -e ($x->path);
-    # perl reads -M($f * 24): the parentheses do not end the operand
-    $z = -M ($f) * 24;
-    $z = -f (
-      $some_long_directory . '/and/file'
-    );
-    OUT
+  [
+    'a filetest keeps parentheses around anything else, apart',
+    <<~'IN',
+      $z = -f($dir . "/x") && -e($x->path);
+      # perl reads -M($f * 24): the parentheses do not end the operand
+      $z = -M($f) * 24;
+      $z = -f($some_long_directory . "/and/file");
+      IN
+    <<~'OUT',
+      $z = -f ($dir . '/x') && -e ($x->path);
+      # perl reads -M($f * 24): the parentheses do not end the operand
+      $z = -M ($f) * 24;
+      $z = -f (
+        $some_long_directory . '/and/file'
+      );
+      OUT
+  ],
 
   ['lc(...) breaks inside its parentheses first', <<~'IN', <<~'OUT'],
     return { method => uc($request->{method} // $default) };
@@ -826,16 +1137,20 @@ my @cases = (
     );
     OUT
 
-  ['a dereference moves to its own line, then breaks in its braces', <<~'IN', <<~'OUT'],
-    push @all, @{ $self->{config}{things} || [] };
-    my @ids = sort @{ $self->{config}{more_things} || [] };
-    IN
-    push @all,
-      @{$self->{config}{things} || []};
-    my @ids = sort @{
-      $self->{config}{more_things} || []
-    };
-    OUT
+  [
+    'a dereference moves to its own line, then breaks in its braces',
+    <<~'IN',
+      push @all, @{ $self->{config}{things} || [] };
+      my @ids = sort @{ $self->{config}{more_things} || [] };
+      IN
+    <<~'OUT',
+      push @all,
+        @{$self->{config}{things} || []};
+      my @ids = sort @{
+        $self->{config}{more_things} || []
+      };
+      OUT
+  ],
 
   ['attributes of a declared list survive', <<~'IN', <<~'OUT'],
     my ($x, $y) :shared = (1, 2);
@@ -843,15 +1158,16 @@ my @cases = (
     my ($x, $y) :shared = (1, 2);
     OUT
 
-  ['command heredoc keeps its statement', <<~'IN', <<~'OUT'],
+  ['a command heredoc: the next statement follows its body', <<~'IN', <<~'OUT'],
     my $x = <<`EOC`; my $y = 2;
     echo hi
     EOC
     my $z=3;
     IN
-    my $x = <<`EOC`; my $y = 2;
+    my $x = <<`EOC`;
     echo hi
     EOC
+    my $y = 2;
     my $z = 3;
     OUT
 
@@ -861,17 +1177,21 @@ my @cases = (
     my %h = map {; "$_" => 1 } @x;
     OUT
 
-  ['a bare block is broken whether or not it ends in a semicolon', <<~'IN', <<~'OUT'],
-    BLOCK: { last BLOCK if $x }
-    BLOCK: { last BLOCK if $x; }
-    IN
-    BLOCK: {
-      last BLOCK if $x;
-    }
-    BLOCK: {
-      last BLOCK if $x;
-    }
-    OUT
+  [
+    'a bare block is broken whether or not it ends in a semicolon',
+    <<~'IN',
+      BLOCK: { last BLOCK if $x }
+      BLOCK: { last BLOCK if $x; }
+      IN
+    <<~'OUT',
+      BLOCK: {
+        last BLOCK if $x;
+      }
+      BLOCK: {
+        last BLOCK if $x;
+      }
+      OUT
+  ],
 
   ['grouping parentheses around a chain break like a list', <<~'IN', <<~'OUT'],
     my %h = (map { $_ => 1 } grep { defined $_ } @values_of_some_length);
@@ -883,15 +1203,19 @@ my @cases = (
     );
     OUT
 
-  ['a broken list without parentheses: first item beside the head', <<~'IN', <<~'OUT'],
-    return join '-', '00', $trace_id, $span_id, $sampled ? '01' : '00';
-    IN
-    return join '-',
-      '00',
-      $trace_id,
-      $span_id,
-      $sampled ? '01' : '00';
-    OUT
+  [
+    'a broken list without parentheses: first item beside the head',
+    <<~'IN',
+      return join '-', '00', $trace_id, $span_id, $sampled ? '01' : '00';
+      IN
+    <<~'OUT',
+      return join '-',
+        '00',
+        $trace_id,
+        $span_id,
+        $sampled ? '01' : '00';
+      OUT
+  ],
 
   ['POD stays at column 0, untouched', <<~'IN', <<~'OUT'],
     sub f {1}
@@ -917,17 +1241,16 @@ my @cases = (
     1;
     OUT
 
-  ['a statement that goes on after a heredoc body stays as written', <<~'IN', <<~'OUT'],
+  ['a semicolon below the body joins the line of <<', <<~'IN', <<~'OUT'],
     print <<"E"
      a
     E
         ;
     exit  1;
     IN
-    print <<"E"
+    print <<"E";
      a
     E
-        ;
     exit 1;
     OUT
 
@@ -996,19 +1319,23 @@ my @cases = (
     );
     OUT
 
-  ['v-strings and filehandles before a sign stay as perl reads them', <<~'IN', <<~'OUT'],
-    our $VERSION = 1.0.0;
-    my %h = (2.16.840 => "a".1);
-    print $fh -1;
-    say ${fh} +1, 2;
-    my $d = $x -1;
-    IN
-    our $VERSION = 1.0.0;
-    my %h = (2.16.840 => 'a' . 1);
-    print $fh -1;
-    say ${fh} +1, 2;
-    my $d = $x - 1;
-    OUT
+  [
+    'v-strings and filehandles before a sign stay as perl reads them',
+    <<~'IN',
+      our $VERSION = 1.0.0;
+      my %h = (2.16.840 => "a".1);
+      print $fh -1;
+      say ${fh} +1, 2;
+      my $d = $x -1;
+      IN
+    <<~'OUT',
+      our $VERSION = 1.0.0;
+      my %h = (2.16.840 => 'a' . 1);
+      print $fh -1;
+      say ${fh} +1, 2;
+      my $d = $x - 1;
+      OUT
+  ],
 
   ['for with two variables breaks like for with one', <<~'IN', <<~'OUT'],
     foreach my ( $k , $v ) ( %h ) { say $k }
@@ -1037,29 +1364,33 @@ my @cases = (
     print STDERR %2;
     OUT
 
-  ['a hash written broken after its opening delimiter stays broken', <<~'IN', <<~'OUT'],
-    my %color = (
-        red => 1, green => 2);
-    my $h = {
-      a => 1 };
-    my $g = { a => 1,
-      b => 2 };
-    my @list = (
-      1, 2);
-    f(
-      a => 1);
-    IN
-    my %color = (
-      red => 1,
-      green => 2,
-    );
-    my $h = {
-      a => 1,
-    };
-    my $g = { a => 1, b => 2 };
-    my @list = (1, 2);
-    f(a => 1);
-    OUT
+  [
+    'a hash written broken after its opening delimiter stays broken',
+    <<~'IN',
+      my %color = (
+          red => 1, green => 2);
+      my $h = {
+        a => 1 };
+      my $g = { a => 1,
+        b => 2 };
+      my @list = (
+        1, 2);
+      f(
+        a => 1);
+      IN
+    <<~'OUT',
+      my %color = (
+        red => 1,
+        green => 2,
+      );
+      my $h = {
+        a => 1,
+      };
+      my $g = { a => 1, b => 2 };
+      my @list = (1, 2);
+      f(a => 1);
+      OUT
+  ],
 
   ['such a hash breaks what holds it', <<~'IN', <<~'OUT'],
     my $e = defined $x ? $c->from($x, {
@@ -1081,54 +1412,66 @@ my @cases = (
     } if !$c->{trace};
     OUT
 
-  ['an item that must break, before the last, puts all below the head', <<~'IN', <<~'OUT'],
-    is_deeply [f({
-      a => 1 })], [g(1), g(2)], 'n';
-    IN
-    is_deeply
-      [
-        f({
-          a => 1,
-        }),
-      ],
-      [g(1), g(2)],
-      'n';
-    OUT
+  [
+    'an item that must break, before the last, puts all below the head',
+    <<~'IN',
+      is_deeply [f({
+        a => 1 })], [g(1), g(2)], 'n';
+      IN
+    <<~'OUT',
+      is_deeply
+        [
+          f({
+            a => 1,
+          }),
+        ],
+        [g(1), g(2)],
+        'n';
+      OUT
+  ],
 
-  ['an item that must break keeps those before it as for its length', <<~'IN', <<~'OUT'],
-    ok [x(1)], [{
-      a => 1 }], 'n';
-    is_deeply { $s->%{qw(a b)} }, {
-      a => 1 }, 'n';
-    IN
-    ok [x(1)],
-      [
+  [
+    'an item that must break keeps those before it as for its length',
+    <<~'IN',
+      ok [x(1)], [{
+        a => 1 }], 'n';
+      is_deeply { $s->%{qw(a b)} }, {
+        a => 1 }, 'n';
+      IN
+    <<~'OUT',
+      ok [x(1)],
+        [
+          {
+            a => 1,
+          },
+        ],
+        'n';
+      is_deeply { $s->%{qw(a b)} },
         {
           a => 1,
         },
-      ],
-      'n';
-    is_deeply { $s->%{qw(a b)} },
-      {
-        a => 1,
-      },
-      'n';
-    OUT
+        'n';
+      OUT
+  ],
 
-  ['a map block that must break keeps its list on its closing line', <<~'IN', <<~'OUT'],
-    my @x = map { f({ a => 1, b => 2 })->{$_} } 'aa', 'bb';
-    my @y = map { f({
-      a => 1 })->{$_} } 'aa', 'bb';
-    IN
-    my @x = map {
-      f({ a => 1, b => 2 })->{$_}
-    } 'aa', 'bb';
-    my @y = map {
-      f({
-        a => 1,
-      })->{$_}
-    } 'aa', 'bb';
-    OUT
+  [
+    'a map block that must break keeps its list on its closing line',
+    <<~'IN',
+      my @x = map { f({ a => 1, b => 2 })->{$_} } 'aa', 'bb';
+      my @y = map { f({
+        a => 1 })->{$_} } 'aa', 'bb';
+      IN
+    <<~'OUT',
+      my @x = map {
+        f({ a => 1, b => 2 })->{$_}
+      } 'aa', 'bb';
+      my @y = map {
+        f({
+          a => 1,
+        })->{$_}
+      } 'aa', 'bb';
+      OUT
+  ],
 
   ['a list after for breaks one item per line', <<~'IN', <<~'OUT'],
     f($_) for 'first item', 'second item', 'third';
@@ -1146,94 +1489,110 @@ my @cases = (
     }
     OUT
 
-  ['a modifier stays on the line that closes a list or block', <<~'IN', <<~'OUT'],
-    return $o->(1, sub { g(2); h(3) }) if $cond;
-    push @a, {
-      a => 1, bb => 2, cc => 3 } if $y;
-    IN
-    return $o->(1, sub {
-      g(2);
-      h(3);
-    }) if $cond;
-    push @a, {
-      a => 1,
-      bb => 2,
-      cc => 3,
-    } if $y;
-    OUT
+  [
+    'a modifier stays on the line that closes a list or block',
+    <<~'IN',
+      return $o->(1, sub { g(2); h(3) }) if $cond;
+      push @a, {
+        a => 1, bb => 2, cc => 3 } if $y;
+      IN
+    <<~'OUT',
+      return $o->(1, sub {
+        g(2);
+        h(3);
+      }) if $cond;
+      push @a, {
+        a => 1,
+        bb => 2,
+        cc => 3,
+      } if $y;
+      OUT
+  ],
 
-  ['a modifier after a list that must break is measured from its closing line', <<~'IN', <<~'OUT'],
-    die { why => 'after the modifier' } if grep { $_->start > $kw } @c;
-    die {
-      why => 'after' } if grep { $_->start > $kw->start } @comments;
-    f({
-      a => 1 }) if $logentry && defined $logentry->{params};
-    IN
-    die { why => 'after the modifier' }
-      if grep { $_->start > $kw } @c;
-    die {
-      why => 'after',
-    } if grep {
-      $_->start > $kw->start
-    } @comments;
-    f({
-      a => 1,
-    }) if $logentry &&
-      defined $logentry->{params};
-    OUT
+  [
+    'a modifier after a list that must break is measured from its closing line',
+    <<~'IN',
+      die { why => 'after the modifier' } if grep { $_->start > $kw } @c;
+      die {
+        why => 'after' } if grep { $_->start > $kw->start } @comments;
+      f({
+        a => 1 }) if $logentry && defined $logentry->{params};
+      IN
+    <<~'OUT',
+      die { why => 'after the modifier' }
+        if grep { $_->start > $kw } @c;
+      die {
+        why => 'after',
+      } if grep {
+        $_->start > $kw->start
+      } @comments;
+      f({
+        a => 1,
+      }) if $logentry &&
+        defined $logentry->{params};
+      OUT
+  ],
 
-  ['a modifier that breaks in its brackets starts on the line before', <<~'IN', <<~'OUT'],
-    push @l, { n => $n, v => $v } if any { my $k = $_; $k eq $n } @ok;
-    push @l, { name => $name, value => $value } if any { $_ eq $name } @allowed;
-    $r->add($_) for f(sub { my $x = shift; $x->ok });
-    $r->add($_) for f(sub { $_[0]->ok_and_long_enough });
-    $r->add($_) for f(sub { $_[0]->ok_enough });
-    IN
-    push @l, { n => $n, v => $v } if any {
-      my $k = $_;
-      $k eq $n;
-    } @ok;
-    push @l, {
-      name => $name,
-      value => $value,
-    } if any { $_ eq $name } @allowed;
-    $r->add($_) for f(sub {
-      my $x = shift;
-      $x->ok;
-    });
-    $r->add($_) for f(sub {
-      $_[0]->ok_and_long_enough;
-    });
-    $r->add($_)
-      for f(sub { $_[0]->ok_enough });
-    OUT
+  [
+    'a modifier that breaks in its brackets starts on the line before',
+    <<~'IN',
+      push @l, { n => $n, v => $v } if any { my $k = $_; $k eq $n } @ok;
+      push @l, { name => $name, value => $value } if any { $_ eq $name } @allowed;
+      $r->add($_) for f(sub { my $x = shift; $x->ok });
+      $r->add($_) for f(sub { $_[0]->ok_and_long_enough });
+      $r->add($_) for f(sub { $_[0]->ok_enough });
+      IN
+    <<~'OUT',
+      push @l, { n => $n, v => $v } if any {
+        my $k = $_;
+        $k eq $n;
+      } @ok;
+      push @l, {
+        name => $name,
+        value => $value,
+      } if any { $_ eq $name } @allowed;
+      $r->add($_) for f(sub {
+        my $x = shift;
+        $x->ok;
+      });
+      $r->add($_) for f(sub {
+        $_[0]->ok_and_long_enough;
+      });
+      $r->add($_)
+        for f(sub { $_[0]->ok_enough });
+      OUT
+  ],
 
-  ['comments after commas on lines of their own are never merged', <<~'IN', <<~'OUT'],
-    sub t ( #c1
-      $a #c2
-      , #c3
-      , #c4
-      $b #c5
-      ) { $a }
-    my @x = (1, # one
-      , # two
-      2);
-    IN
-    sub t(
-      #c1
-      $a, #c2
-      #c3
-      #c4
-      $b, #c5
-    ) {
-      $a;
-    }
-    my @x = (
-      1, # one
-      # two
-      2,
-    );
-    OUT
+  [
+    'comments after commas on lines of their own are never merged',
+    <<~'IN',
+      sub t ( #c1
+        $a #c2
+        , #c3
+        , #c4
+        $b #c5
+        ) { $a }
+      my @x = (1, # one
+        , # two
+        2);
+      IN
+    <<~'OUT',
+      sub t(
+        #c1
+        $a, #c2
+        #c3
+        #c4
+        $b, #c5
+      ) {
+        $a;
+      }
+      my @x = (
+        1, # one
+        # two
+        2,
+      );
+      OUT
+  ],
 
   ['comments in a list without parentheses', <<~'IN', <<~'OUT'],
     print 1,
@@ -1423,90 +1782,102 @@ my @cases = (
       [10, 20, 30, 40, 50, 60, 70, 80, 90];
     OUT
 
-  ['numbers of a loop fill lines, a call\'s arguments do not', <<~'IN', <<~'OUT'],
-    for my $x (10, 20, 30, 40, 50, 60, 70, 80, 90, 100) { f($x) }
-    foreach (-1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13) { f($_) }
-    for my $x (10, 20, 30, 40, 50, 60, 70, $y) { f($x) }
-    f(10, 20, 30, 40, 50, 60, 70, 80, 90, 100);
-    IN
-    for my $x (
-      10, 20, 30, 40, 50, 60, 70, 80, 90,
-      100,
-    ) {
-      f($x);
-    }
-    foreach (
-      -1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
-      12, 13,
-    ) {
-      f($_);
-    }
-    for my $x (
-      10,
-      20,
-      30,
-      40,
-      50,
-      60,
-      70,
-      $y,
-    ) {
-      f($x);
-    }
-    f(
-      10,
-      20,
-      30,
-      40,
-      50,
-      60,
-      70,
-      80,
-      90,
-      100,
-    );
-    OUT
+  [
+    'numbers of a loop fill lines, a call\'s arguments do not',
+    <<~'IN',
+      for my $x (10, 20, 30, 40, 50, 60, 70, 80, 90, 100) { f($x) }
+      foreach (-1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13) { f($_) }
+      for my $x (10, 20, 30, 40, 50, 60, 70, $y) { f($x) }
+      f(10, 20, 30, 40, 50, 60, 70, 80, 90, 100);
+      IN
+    <<~'OUT',
+      for my $x (
+        10, 20, 30, 40, 50, 60, 70, 80, 90,
+        100,
+      ) {
+        f($x);
+      }
+      foreach (
+        -1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
+        12, 13,
+      ) {
+        f($_);
+      }
+      for my $x (
+        10,
+        20,
+        30,
+        40,
+        50,
+        60,
+        70,
+        $y,
+      ) {
+        f($x);
+      }
+      f(
+        10,
+        20,
+        30,
+        40,
+        50,
+        60,
+        70,
+        80,
+        90,
+        100,
+      );
+      OUT
+  ],
 
-  ['qw broken with odd delimiters, brackets and backslashes', <<~'IN', <<~'OUT'],
-    my @a = qw#alpha beta gamma delta epsilon zeta#;
-    my @b = qw xalpha beta gamma delta epsilon zetax;
-    my @c = qw(alpha(beta gamma) delta epsilon zeta);
-    my @d = qw(alpha beta gamma delta epsilon\\);
-    IN
-    my @a = qw#
-      alpha beta gamma delta epsilon zeta
-    #;
-    my @b = qw x
-      alpha beta gamma delta epsilon zeta
-    x;
-    my @c = qw(
-      alpha(beta gamma) delta epsilon zeta
-    );
-    my @d = qw(
-      alpha beta gamma delta epsilon\\
-    );
-    OUT
+  [
+    'qw broken with odd delimiters, brackets and backslashes',
+    <<~'IN',
+      my @a = qw#alpha beta gamma delta epsilon zeta#;
+      my @b = qw xalpha beta gamma delta epsilon zetax;
+      my @c = qw(alpha(beta gamma) delta epsilon zeta);
+      my @d = qw(alpha beta gamma delta epsilon\\);
+      IN
+    <<~'OUT',
+      my @a = qw#
+        alpha beta gamma delta epsilon zeta
+      #;
+      my @b = qw x
+        alpha beta gamma delta epsilon zeta
+      x;
+      my @c = qw(
+        alpha(beta gamma) delta epsilon zeta
+      );
+      my @d = qw(
+        alpha beta gamma delta epsilon\\
+      );
+      OUT
+  ],
 
-  ['a qw kept as written still counts as a literal over several lines', <<~'IN', <<~'OUT'],
-    my @e = qw #c
-    (a b);
-    foo($x, qw(
-          a
-          b\
-        ), $yyyyyyyyyyyyyyyy, $zzzzzzzzzzzzzzzzzzzz);
-    IN
-    my @e = qw #c
-    (a b);
-    foo(
-      $x,
-      qw(
-          a
-          b\
-        ),
-      $yyyyyyyyyyyyyyyy,
-      $zzzzzzzzzzzzzzzzzzzz,
-    );
-    OUT
+  [
+    'a qw kept as written still counts as a literal over several lines',
+    <<~'IN',
+      my @e = qw #c
+      (a b);
+      foo($x, qw(
+            a
+            b\
+          ), $yyyyyyyyyyyyyyyy, $zzzzzzzzzzzzzzzzzzzz);
+      IN
+    <<~'OUT',
+      my @e = qw #c
+      (a b);
+      foo(
+        $x,
+        qw(
+            a
+            b\
+          ),
+        $yyyyyyyyyyyyyyyy,
+        $zzzzzzzzzzzzzzzzzzzz,
+      );
+      OUT
+  ],
 
   ['a modifier follows a broken qw', <<~'IN', <<~'OUT'],
     push @x, qw(alpha beta gamma delta epsilon zeta eta) if $y;
@@ -1517,28 +1888,32 @@ my @cases = (
     ) if $y;
     OUT
 
-  ['a literal over several lines breaks the list it leaves items after', <<~'IN', <<~'OUT'],
-    my @x = (["a b
-      c"], 1);
-    my $re = qr{
-      a
-    }x;
-    $s =~ s{a}{
-      b
-    }e;
-    IN
-    my @x = (
-      ['a b
-      c'],
-      1,
-    );
-    my $re = qr{
-      a
-    }x;
-    $s =~ s{a}{
-      b
-    }e;
-    OUT
+  [
+    'a literal over several lines breaks the list it leaves items after',
+    <<~'IN',
+      my @x = (["a b
+        c"], 1);
+      my $re = qr{
+        a
+      }x;
+      $s =~ s{a}{
+        b
+      }e;
+      IN
+    <<~'OUT',
+      my @x = (
+        ['a b
+        c'],
+        1,
+      );
+      my $re = qr{
+        a
+      }x;
+      $s =~ s{a}{
+        b
+      }e;
+      OUT
+  ],
 
   ['a modifier after eval or do stays on the closing line', <<~'IN', <<~'OUT'],
     return eval { g(); 1 } if $x;
@@ -1557,27 +1932,31 @@ my @cases = (
     };
     OUT
 
-  ['heredocs in nested blocks leave the blocks around formatted', <<~'IN', <<~'OUT'],
-    describe 'x' => sub {
-      my %h = (a   =>  1);
-      it 'y' => sub {
-        my $p = <<"E";
-    x
-    E
-        return   $p;
+  [
+    'heredocs in nested blocks leave the blocks around formatted',
+    <<~'IN',
+      describe 'x' => sub {
+        my %h = (a   =>  1);
+        it 'y' => sub {
+          my $p = <<"E";
+      x
+      E
+          return   $p;
+        };
       };
-    };
-    IN
-    describe 'x' => sub {
-      my %h = (a => 1);
-      it 'y' => sub {
-        my $p = <<"E";
-    x
-    E
-        return $p;
+      IN
+    <<~'OUT',
+      describe 'x' => sub {
+        my %h = (a => 1);
+        it 'y' => sub {
+          my $p = <<"E";
+      x
+      E
+          return $p;
+        };
       };
-    };
-    OUT
+      OUT
+  ],
 
   ['quotes go from keys of hashes only, not from arguments', <<~'IN', <<~'OUT'],
     my %h = ('a' => 1);
@@ -1781,6 +2160,17 @@ subtest 'fast verification: tokens, tree and safe whitespace' => sub {
     ],
     [T(), F(), F()],
     'a <<~ body compares as the string perl makes of it, a << body as written',
+  );
+  my $shifted = Perlier->new->format_source(
+    "use No::Such::Module;\nif (\$x) {\nf(<<~E);\n  a\n  E\n}\n",
+  );
+  is(
+    [$shifted->status, $shifted->output],
+    [
+      'formatted',
+      "use No::Such::Module;\nif (\$x) {\n  f(<<~E);\n    a\n    E\n}\n",
+    ],
+    'so a shifted <<~ body needs no compiling either',
   );
 };
 
@@ -2022,20 +2412,16 @@ subtest 'statements the grammar cannot read are left as written' => sub {
     IN
   is(
     [$misread->status, $misread->output, [$misread->kept]],
-    [
-      'formatted',
-      <<~'OUT',
-        use constant { N => 2 };
-        sub f {
-          my @l = (1);
-          my  $b = N * @l;
-          for my $a (grep { ref } $l[0], map { $_ } @l) {
-            $b++;
-          }
+    ['formatted', <<~'OUT', []],
+      use constant { N => 2 };
+      sub f {
+        my @l = (1);
+        my  $b = N * @l;
+        for my $a (grep { ref } $l[0], map { $_ } @l) {
+          $b++;
         }
-        OUT
-      [],
-    ],
+      }
+      OUT
     'what the grammar misreads is formatted where it verifies',
   );
 };
