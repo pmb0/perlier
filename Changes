@@ -2,6 +2,8 @@ Revision history for Perlier
 
 {{$NEXT}}
 
+    - Object::Pad classes were refused when compiled for verification: the
+      address of a class's META differs from run to run.
     - `for my ($k, $v) (%h) {...}` (perl 5.36) is formatted like a loop
       over one variable; it was kept as written.
     - The modulus right after print, say or printf is spaced like other

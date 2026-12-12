@@ -417,6 +417,9 @@ sub deparse($self, $bytes) {
   $dep =~ s/(\$\^H\{'regcomp'\} = )'\d+'/$1'ADDRESS'/g;
   $dep =~
     s/(\$\^H\{'[^']*'\} = ')(?:[\w:]+=)?[A-Z]+\(0x[0-9a-f]+\)'/$1ADDRESS'/g;
+  # So does a constant sub that returns a reference, as Object::Pad's META:
+  # B::Deparse prints the reference as its address
+  $dep =~ s/^(sub [\w:]+ \(\) \{ \(?\\)\d{6,}(?=\)? \}$)/${1}ADDRESS/mg;
   return (!!1, $dep);
 }
 

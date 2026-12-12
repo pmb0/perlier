@@ -1555,4 +1555,20 @@ subtest verification => sub {
   );
 };
 
+subtest 'modules from CPAN' => sub {
+  my $verified = Perlier->new;
+  SKIP: {
+    skip 'Object::Pad is not installed', 1 if !eval { require Object::Pad };
+    # `$x-1`: spacing perl reads, so the code is compiled
+    my $r = $verified->format_source(
+      "use Object::Pad;\nclass P { field \$x :param :reader; method m { \$x-1 } }\n",
+    );
+    is(
+      [$r->status, $r->reason],
+      ['formatted', undef],
+      'the address of a class\'s META differs from run to run, not in meaning',
+    );
+  }
+};
+
 done_testing;
