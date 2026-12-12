@@ -14,6 +14,7 @@ no warnings qw(experimental::signatures);
 # heredocs, some comments) keeps the original text of its statement.
 
 use Perlier::Doc qw(:all);
+use Perlier::Format::Node qw(key kids is_tok last_row written lines inside);
 
 # Printers that place comments among their children themselves. Any other
 # node with a comment as a direct child is printed generically, which
@@ -189,26 +190,6 @@ sub _starts_multiline_literal($n) {
   );
 }
 
-# What names a node across formatters of the same source
-sub key($n) {
-  return $n->start_char . ':' . $n->end_char;
-}
-
-# Children in source order, with the original text in between.
-sub kids($n) {
-  return $n->child_nodes;
-}
-
-sub is_tok($n, $text) {
-  return !$n->is_named && $n->text eq $text;
-}
-
-sub last_row($n) {
-  # A node ending with its newline ends on the row before.
-  my $row = $n->end_row;
-  return $row > $n->start_row && $n->end_column == 0 ? $row - 1 : $row;
-}
-
 # --- generic printing ------------------------------------------------------
 
 # How generic printing spaces the tokens of the nodes without a printer of
@@ -375,7 +356,7 @@ sub _edge_text($doc, $end) {
 # Original text of a node (or of a range of nodes). Re-indented when no
 # multi-line literal lies within, else kept byte for byte.
 sub verbatim($self, $first, $last = $first, $reason = 'verbatim') {
-  my $text = _written(
+  my $text = written(
     $self->{src},
     $first,
     $last,
@@ -400,27 +381,10 @@ sub verbatim($self, $first, $last = $first, $reason = 'verbatim') {
   return join_docs(hardline(), @lines);
 }
 
-# The text of the nodes from $first to $last. A statement the grammar
-# closes with a made-up token, as `)`, ends where that token was put: after
-# the whitespace that follows the code. POD keeps all its text.
-sub _written($src, $first, $last, %opt) {
-  my $text = substr $src,
-    $first->start_char,
-    $last->end_char - $first->start_char;
-  my $end = $opt{keep_space} ? qr/\n\z/ : qr/\s+\z/;
-  return $text =~ s/$end//r;
-}
-
 # A `# perlier-ignore` comment: the next statement stays as written, also
 # with other comments between them
 sub is_ignore($node) {
   return $node->type eq 'comment' && $node->text =~ /^#\s*perlier-ignore\b/;
-}
-
-# The first and last line of that text, counted from 1
-sub lines($src, $first, $last = $first) {
-  my $rows = _written($src, $first, $last) =~ tr/\n//;
-  return ($first->start_row + 1, $first->start_row + 1 + $rows);
 }
 
 sub _has_multiline_literal($node, $first, $last) {
@@ -1268,15 +1232,6 @@ sub _after_closing_line($head, $first, @rest) {
       @rest ? (',', indent([line(), join_docs([',', line()], @rest)])) : (),
     ]),
   ];
-}
-
-# Children strictly between the first $open and the last $close token.
-sub inside($n, $open, $close) {
-  my @kids = kids($n);
-  my ($from) = grep { is_tok($kids[$_], $open) } 0 .. $#kids;
-  my ($to) = grep { is_tok($kids[$_], $close) } reverse 0 .. $#kids;
-  return if !defined $from || !defined $to || $to <= $from;
-  return @kids[$from + 1 .. $to - 1];
 }
 
 sub delimited($self, $n, %opt) {

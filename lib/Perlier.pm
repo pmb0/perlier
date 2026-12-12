@@ -11,6 +11,7 @@ use Encode ();
 use List::Util ();
 
 use Perlier::Config;
+use Perlier::Format::Node ();
 use Perlier::Formatter;
 use Perlier::Printer qw(print_doc);
 use Perlier::Tree;
@@ -61,7 +62,7 @@ sub _render($self, $text, $root, $range, $kept) {
   );
 }
 
-# $keep: the statements to leave as written, by Perlier::Formatter::key
+# $keep: the statements to leave as written, by Perlier::Format::Node::key
 sub _formatter($self, $text, $keep) {
   my $o = $self->{options};
   return Perlier::Formatter->new(
@@ -161,8 +162,8 @@ sub _span($text, $run) {
   my $list = $run->[0]{node}->parent;
   my @kids = $list->child_nodes;
   my ($from, $to) = map {
-    my $key = Perlier::Formatter::key($_->{node});
-    List::Util::first { Perlier::Formatter::key($kids[$_]) eq $key } 0 ..
+    my $key = Perlier::Format::Node::key($_->{node});
+    List::Util::first { Perlier::Format::Node::key($kids[$_]) eq $key } 0 ..
       $#kids;
   } $run->[0], $run->[-1];
   # A statement with a heredoc owns the next line: what follows it on its
@@ -265,7 +266,7 @@ sub format_source($self, $bytes, $file = undef, %opt) {
     verbatim => $try->{verbatim},
     kept => [
       map {
-        [$_->{why}, Perlier::Formatter::lines($text, $_->{node})]
+        [$_->{why}, Perlier::Format::Node::lines($text, $_->{node})]
       } @{$try->{kept}},
     ],
   );
@@ -348,7 +349,7 @@ sub _same($root, $range, $kept) {
 }
 
 sub _keys(@nodes) {
-  return { map { Perlier::Formatter::key($_) => 1 } @nodes };
+  return { map { Perlier::Format::Node::key($_) => 1 } @nodes };
 }
 
 # Statements left as written, one by one, until the rest passes: bisection
@@ -622,13 +623,13 @@ sub _touched($root, $from, $to) {
     my $i = $_;
     my $end = $kids[$i]->end_char;
     $end = $kids[$i + 1]->end_char if $i < $#kids && $kids[$i + 1]->type eq ';';
-    (Perlier::Formatter::key($kids[$i]) => $end);
+    (Perlier::Format::Node::key($kids[$i]) => $end);
   } 0 .. $#kids;
   my @units = _units($list);
   my @touched = grep {
     my ($start, $end) = (
       $units[$_]{node}->start_char,
-      $end{Perlier::Formatter::key($units[$_]{node})},
+      $end{Perlier::Format::Node::key($units[$_]{node})},
     );
     $from == $to
       ? $start <= $from && $from <= $end
