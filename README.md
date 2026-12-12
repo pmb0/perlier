@@ -64,6 +64,11 @@ turn it off), so unchanged files cost next to nothing, also after a fresh
 clone or a branch switch. In a project of 530 files, `--write` takes
 1.7 s, and a second `--check` 0.12 s.
 
+`--write` writes nothing until every file is formatted and proven, so a
+run that fails halfway leaves no half-formatted project behind. It
+overwrites each file in place: links, owner and permissions stay. A
+second run changes nothing, which makes `perlier --check` a CI gate.
+
 As with Prettier, `# perlier-ignore` keeps the next statement as written,
 and files listed in `.perlierignore` or `.gitignore` are skipped:
 
@@ -107,6 +112,9 @@ is missing. An unformatted file is better than a broken one. Regexes,
 heredocs and POD are never touched, strings and comments keep their text.
 Only a double-quoted string that interpolates nothing gets single quotes,
 as Perl::Critic asks: `"abc"` becomes `'abc'`, `"a\n"` and `"$x"` stay.
+A hash key that is a plain name loses its quotes: `{"foo" => 1}` becomes
+`{ foo => 1 }`. What follows `__END__` or `__DATA__` is your program's
+data and stays byte for byte, as do `format` pictures.
 
 ## Options
 
@@ -136,7 +144,9 @@ includePaths: [local/lib/perl5, xt/lib]
 
 As in Prettier, `--range-start` and `--range-end` format only the
 statements a range touches, for editors: offsets count characters, and
-the rest of the file stays byte for byte. Given more than once, as pairs,
+the rest of the file stays byte for byte. Where a range starts, its
+indentation stays as written, tabs included; Prettier would convert it
+to `useTabs`. Given more than once, as pairs,
 they format several ranges in one run. From Perl, it is the `range`
 option of `format_source`: `range => [[$start, $end], ...]`.
 
