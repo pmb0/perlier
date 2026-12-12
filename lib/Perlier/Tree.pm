@@ -4,7 +4,7 @@ use warnings;
 use feature qw(signatures);
 no warnings qw(experimental::signatures);
 
-our $VERSION = '1.0.1';
+our $VERSION = '1.0.2';
 
 use XSLoader;
 XSLoader::load(__PACKAGE__, $VERSION);

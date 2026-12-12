@@ -5,7 +5,7 @@ use feature qw(signatures);
 no warnings qw(experimental::signatures);
 
 use version;
-our $VERSION = version->declare('1.0.1');
+our $VERSION = version->declare('1.0.2');
 
 use Encode ();
 
