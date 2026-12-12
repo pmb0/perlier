@@ -104,6 +104,41 @@ is(
   );
 }
 
+{
+  # --write keeps a file's permissions, and a symbolic link: in a directory
+  # it is skipped, named it changes the file it points to
+  my $d = tempdir(CLEANUP => 1);
+  make_path("$d/lib", "$d/elsewhere");
+  for my $f ('bin.pl', 'elsewhere/T.pm') {
+    open my $fh, '>', "$d/$f" or die;
+    print {$fh} "my \$x=1;\n";
+  }
+  chmod 0755, "$d/bin.pl" or die;
+  symlink '../elsewhere/T.pm', "$d/lib/T.pm" or die;
+  run3 [$^X, 'script/perlier', '-w', "$d/lib"], undef, \my $in_dir;
+  my $kept = -l "$d/lib/T.pm" && slurp("$d/elsewhere/T.pm");
+  run3 [$^X, 'script/perlier', '-w', "$d/bin.pl", "$d/lib/T.pm"],
+    undef,
+    \my $named;
+  is(
+    [
+      $in_dir,
+      $kept,
+      (stat "$d/bin.pl")[2] & 07777,
+      -l "$d/lib/T.pm",
+      slurp("$d/elsewhere/T.pm"),
+    ],
+    ['', "my \$x=1;\n", 0755, T(), "my \$x = 1;\n"],
+    'permissions and symbolic links survive --write',
+  );
+}
+
+sub slurp ($file) {
+  open my $fh, '<', $file or die "$file: $!";
+  local $/;
+  return scalar <$fh>;
+}
+
 run3 [$^X, 'script/perlier', '--version'], undef, \my $version;
 is($version, "$Perlier::VERSION\n", '--version');
 

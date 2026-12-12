@@ -14,6 +14,10 @@ Revision history for Perlier
     - Why B::Deparse failed is reported in full.
     - As Prettier: -c for --check, --list-different (-l), and
       --stdin-filepath for editors.
+    - --write replaced a symbolic link with a formatted copy, and reset the
+      permissions of the files it wrote, such as a script's executable
+      bit. Now a link stays a link and permissions stay; as in Prettier,
+      links in a directory are skipped.
     - ^C stops perlier: it reached only the perl that verifies, so files
       were refused and perlier went on.
     - `like dies { short }, qr/long/` keeps the block on the line and

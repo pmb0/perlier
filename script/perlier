@@ -4,6 +4,7 @@ use warnings;
 use feature qw(signatures);
 no warnings qw(experimental::signatures);
 
+use Cwd ();
 use File::Find ();
 use List::Util qw(min);
 use POSIX ();
@@ -206,10 +207,7 @@ sub check_bytes ($file, $perlier, $bytes) {
   if ($opt{write}) {
     return { %r, out => "$file (unchanged)\n" } if !$res->changed;
     my $ok = eval {
-      open my $fh, '>:raw', "$file.perlier-tmp" or die "$file: $!\n";
-      print {$fh} $res->output;
-      close $fh or die "$file: $!\n";
-      rename "$file.perlier-tmp", $file or die "$file: $!\n";
+      replace($file, $res->output);
       1;
     };
     return { %r, err => "[error] $@", exit => 2 } if !$ok;
@@ -279,6 +277,20 @@ sub cores () {
 
 # Like Prettier: hidden directories and build output are not the project's
 # code
+# Written next to the file and renamed over it, so a failure leaves it whole.
+# A symbolic link stays one: what changes is the file it points to, keeping
+# its permissions.
+sub replace ($file, $bytes) {
+  my $real = -l $file ? Cwd::abs_path($file) // die "$file: $!\n" : $file;
+  my $mode = (stat $real)[2] // die "$file: $!\n";
+  my $tmp = "$real.perlier-tmp";
+  open my $fh, '>:raw', $tmp or die "$file: $!\n";
+  print {$fh} $bytes;
+  close $fh or die "$file: $!\n";
+  chmod $mode & 07777, $tmp or die "$file: $!\n";
+  rename $tmp, $real or die "$file: $!\n";
+}
+
 sub perl_files ($dir) {
   my @files;
   File::Find::find(
@@ -287,7 +299,8 @@ sub perl_files ($dir) {
       preprocess => sub {
         sort grep { !/^\./ && !/^(?:blib|local|_build|node_modules)\z/ } @_;
       },
-      wanted => sub { push @files, $_ if -f && /\.(?:pm|pl|t|psgi)\z/ },
+      # As Prettier: a directory's symbolic links are not followed
+      wanted => sub { push @files, $_ if !-l && -f && /\.(?:pm|pl|t|psgi)\z/ },
     },
     $dir,
   );
@@ -370,7 +383,8 @@ Print the options.
 
 A directory stands for the F<.pm>, F<.pl>, F<.t> and F<.psgi> files in it,
 except in hidden directories and in F<blib>, F<local>, F<_build> and
-F<node_modules>.
+F<node_modules>, and except symbolic links. A symbolic link named on the
+command line is followed: C<--write> changes the file it points to.
 
 A file whose result perlier cannot prove equivalent is left alone, and
 perlier exits 2.
