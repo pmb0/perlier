@@ -1,0 +1,270 @@
+package Perlier::Format::Call;
+use v5.26;
+use warnings;
+use feature qw(signatures);
+no warnings qw(experimental::signatures);
+
+# Calls: f(...), lc(...) and filetests, `name LIST`, method chains, and
+# what tells a call's simple argument or a map/grep/sort stage by its
+# shape. A role of Perlier::Formatter: its methods are the formatter's.
+
+use Exporter 'import';
+our @EXPORT_OK = qw(
+  %SHORT %TAKES_FILEHANDLE is_call simple_argument short_receiver is_stage
+  feeds_on_stage
+);
+
+use Perlier::Doc qw(:all);
+use Perlier::Format::Node qw(kids is_tok inside);
+
+my %PRINTER;
+
+sub _args($self, $n) {
+  my @inner = inside($n, '(', ')');
+  return $self->list_doc('(', ')', \@inner, trailing_comma => 1, hug => 1);
+}
+
+$PRINTER{coderef_call_expression} = sub ($self, $n) {
+  my @kids = kids($n);
+  return $self->generic($n) if !grep { is_tok($_, '(') } @kids;
+  my @head;
+  push @head, shift @kids while @kids && !is_tok($kids[0], '(');
+  return [(map { $self->fmt($_) } @head), $self->_args($n)];
+};
+
+$PRINTER{function_call_expression} = sub ($self, $n) {
+  my @kids = kids($n);
+  return $self->generic($n) if !grep { is_tok($_, '(') } @kids;
+  my @head;
+  push @head, shift @kids while @kids && !is_tok($kids[0], '(');
+  die { unformattable => 'comment in call head' }
+    if grep { $_->type eq 'comment' } @head;
+  return [(map { $self->generic_or_text($_) } @head), $self->_args($n)];
+};
+
+# lc(...): the parentheses break like a call's. Without a trailing comma:
+# these take one argument. A filetest's parentheses only group, and mislead:
+# -f($y) . 'z' is -f($y . 'z'). As Prettier turns typeof(x) into typeof x,
+# they are dropped around a plain operand; others keep them, apart from the
+# operator.
+$PRINTER{func1op_call_expression} = sub ($self, $n) {
+  my ($op) = kids($n);
+  return $self->generic($n) if !_in_parens($n);
+  my $plain = _plain_filetest_operand($n);
+  return [$op->text, ' ', $self->fmt($plain)] if $plain;
+  return [
+    $op->text,
+    $op->type eq '-x' ? ' ' : '',
+    $self->list_doc('(', ')', [inside($n, '(', ')')], hug => 1),
+  ];
+};
+
+# lc(...), -f(...): a named operator with its operand in parentheses
+sub _in_parens($n) {
+  my (undef, $open, @rest) = kids($n);
+  return $open && is_tok($open, '(') && is_tok($rest[-1] // $open, ')');
+}
+
+my %PLAIN_OPERAND = map { $_ => 1 } qw(
+  scalar string_literal interpolated_string_literal filehandle
+);
+
+# -f($x), -d($h{dir}), -e("a"), -t(STDIN): the operand, which reads the
+# same without the parentheses
+sub _plain_filetest_operand($n) {
+  my ($op, @inner) = grep { !is_tok($_, '(') && !is_tok($_, ')') } kids($n);
+  return undef
+    if $op->type ne '-x' || @inner != 1 || _tighter_operator_follows($n);
+  my $operand = $inner[0];
+  my $base = $operand;
+  $base = (kids($base))[0]
+    while $base->type =~ /\A(?:hash|array)_element_expression\z/;
+  return $operand
+    if $PLAIN_OPERAND{$base->type} ||
+      $base->type eq 'container_variable' &&
+        $operand->type =~ /_element_expression\z/ ||
+      $base->type eq 'bareword' && $base->text =~ /\A[A-Z_][A-Z0-9_]*\z/;
+  return undef;
+}
+
+# Operators binding tighter than a filetest: perl takes what follows them
+# into the operand, -f($y) . 'z' is -f($y . 'z'), where the grammar reads
+# (-f $y) . 'z'. Without the parentheses it would read the other, so the
+# next run would lay out another tree.
+my %BINDS_TIGHTER = map { $_ => 1 } qw(** =~ !~ * / % x + - . << >>);
+
+sub _tighter_operator_follows($n) {
+  for (my $x = $n; my $parent = $x->parent; $x = $parent) {
+    my ($next) = grep {
+      $_->start_char >= $x->end_char && $_->type ne 'comment'
+    } kids($parent);
+    return !$next->is_named && $BINDS_TIGHTER{$next->text} if $next;
+  }
+  return !!0;
+}
+
+# f(...), and lc(...) with parentheses
+sub is_call($n) {
+  my $t = $n->type;
+  return $t eq 'function_call_expression' if $t ne 'func1op_call_expression';
+  return _in_parens($n) && !_plain_filetest_operand($n);
+}
+
+my %IN_LIST = map { $_ => 1 } qw(
+  function_call_expression method_call_expression list_expression
+  parenthesized_expression anonymous_array_expression
+);
+
+# `name LIST` without parentheses (print, die, push, has, ...).
+$PRINTER{ambiguous_function_call_expression} = sub ($self, $n) {
+  my @kids = kids($n);
+  return $self->stages($n) if is_stage($n);
+  # No filehandle: the hash prints it as what perl reads
+  splice @kids, 1, 1 if _modulus($n);
+  my $name = shift @kids;
+  # like(dies {...}, qr//): what follows the block are items of the
+  # enclosing list, so they line up with it
+  my $parent = $n->parent;
+  my $in_list = $parent && $IN_LIST{$parent->type};
+  return $self->bare_list_doc(
+    $self->generic_or_text($name),
+    \@kids,
+    in_list => $in_list,
+  );
+};
+
+# Method chains. Up to two calls (three after a short receiver such as
+# $self or a class name) stay on one line; longer chains that do not fit
+# put each ->call on its own line.
+$PRINTER{method_call_expression} = sub ($self, $n) {
+  my @segs;
+  my $head = $n;
+  while ($head->type eq 'method_call_expression') {
+    my @kids = kids($head);
+    # Comments among the arguments are the argument list's; others, as in
+    # `$x # c\n->m`, are not placed
+    for my $k (@kids) {
+      last if is_tok($k, '(');
+      return $self->generic($n) if $k->type eq 'comment';
+    }
+    my $inv = shift @kids;
+    my $arrow = shift @kids;
+    my $method = shift @kids;
+    my $seg = ['->', $self->generic_or_text($method)];
+    push @$seg, $self->_args($head) if @kids;
+    unshift @segs, { doc => $seg, args => [inside($head, '(', ')')] };
+    $head = $inv;
+  }
+  my $head_doc = $self->fmt($head);
+  my $short = short_receiver($head);
+  my @seg_docs = map { $_->{doc} } @segs;
+  my $one_line = [$head_doc, @seg_docs];
+  return group($one_line) if @segs <= ($short ? 3 : 2);
+
+  my @rest = @seg_docs;
+  my @merged = $short ? (shift @rest) : ();
+  my $expanded = [
+    $head_doc,
+    @merged,
+    indent([hardline(), join_docs(hardline(), @rest)]),
+  ];
+  my $complex_args = grep { grep { !simple_argument($_) } @{$_->{args}} } @segs;
+  return group($expanded) if $complex_args;
+  return conditional_group($one_line, $expanded);
+};
+
+sub short_receiver($head) {
+  return (
+    ($head->type eq 'scalar' && length($head->text) <= 5) ||
+    $head->type =~ /^(?:bareword|package|function)$/
+  );
+}
+
+# Items too plain to break
+our %SHORT = map { $_ => 1 } qw(
+  scalar bareword number string_literal interpolated_string_literal
+  func0op_call_expression quoted_regexp
+);
+
+# As Prettier's isSimpleCallArgument: literals and variables, a few levels
+# of containers and calls around them, and member access at any depth
+my %SIMPLE_LEAF = map { $_ => 1 } qw(
+  comment autoquoted_bareword varname package method function
+);
+my %SIMPLE_CONTAINER = map { $_ => 1 } qw(
+  anonymous_array_expression anonymous_hash_expression list_expression
+  function_call_expression method_call_expression
+  ambiguous_function_call_expression
+);
+my %MEMBER = map { $_ => 1 } qw(
+  array_deref_expression hash_deref_expression scalar_deref_expression
+  array_element_expression hash_element_expression container_variable array hash
+  glob
+);
+
+sub simple_argument($n, $depth = 0) {
+  my $t = $n->type;
+  return !!1 if !$n->is_named || $SHORT{$t} || $SIMPLE_LEAF{$t};
+  return !grep { !simple_argument($_, $depth) } kids($n) if $MEMBER{$t};
+  return !!0 if !($SIMPLE_CONTAINER{$t} || is_call($n)) || $depth > 2;
+  return !grep { !simple_argument($_, $depth + 1) } kids($n);
+}
+
+# The functions that take a filehandle before their list
+our %TAKES_FILEHANDLE = map { $_ => 1 } qw(print printf say exec system);
+
+# `print $x %2` prints $x % 2: perl takes the variable for a filehandle
+# only when a name follows the %, as in `print $fh %h`. The grammar reads a
+# filehandle and the hash %2 or %$y, also with a space after the %.
+# The variable and that hash, else empty.
+sub _modulus($call) {
+  my ($function, $object, $first) = kids($call);
+  return
+    if !$first ||
+      $object->type ne 'indirect_object' ||
+      !$TAKES_FILEHANDLE{$function->text};
+  ($first) = grep { $_->is_named } kids($first)
+    if $first->type eq 'list_expression';
+  my @dividend = kids($object);
+  return
+    if @dividend != 1 ||
+      $dividend[0]->type ne 'scalar' ||
+      $first->type ne 'hash' ||
+      (kids($first))[1]->text !~ /\A(?:\d+|\$\w+)\z/;
+  return ($dividend[0], $first);
+}
+
+$PRINTER{hash} = sub ($self, $n) {
+  my $call = $n->parent;
+  $call = $call->parent if $call->type eq 'list_expression';
+  my ($dividend, $hash) =
+    $call->type eq 'ambiguous_function_call_expression' ? _modulus($call) : ();
+  return $self->generic($n) if !$hash || $hash->start_char != $n->start_char;
+  return [$self->fmt($dividend), ' % ', $self->fmt((kids($n))[1])];
+};
+
+# map {...} LIST, grep, sort, first {...} LIST, print {$fh} LIST: whether
+# the node is such a stage, by its shape alone.
+sub is_stage($n) {
+  my @kids = kids($n);
+  return !!0 if @kids < 2;
+  my $t = $n->type;
+  return $kids[1]->type eq 'block'
+    if $t eq 'map_grep_expression' || $t eq 'sort_expression';
+  return $kids[1]->type eq 'indirect_object' && !_modulus($n)
+    if $t eq 'ambiguous_function_call_expression';
+  return !!0;
+}
+
+# map {...} grep {...} @x: a stage applied to another
+sub feeds_on_stage($n) {
+  my (undef, undef, @rest) = kids($n);
+  return @rest == 1 && is_stage($rest[0]);
+}
+
+# This module's rules, by node type, for Perlier::Formatter's dispatch
+sub printers() {
+  return %PRINTER;
+}
+
+1;
