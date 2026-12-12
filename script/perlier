@@ -5,6 +5,8 @@ use feature qw(signatures);
 no warnings qw(experimental::signatures);
 
 use File::Find ();
+use List::Util qw(min);
+use POSIX ();
 use Getopt::Long qw(:config bundling no_ignore_case);
 use Perlier;
 use Perlier::Ignore;
@@ -19,6 +21,7 @@ GetOptions(
   'I=s' => \@inc,
   'help|h' => \$opt{help},
   'version|v' => \$opt{version},
+  'jobs|j=i' => \$opt{jobs},
   'print-width=i' => \$format{print_width},
   'tab-width=i' => \$format{tab_width},
   'use-tabs!' => \$format{use_tabs},
@@ -46,6 +49,7 @@ sub usage ($code) {
       --no-config          ignore .prettierrc and .perlierrc
       --ignore-path FILE   files to skip, in .gitignore's syntax; repeatable
                            (.gitignore and .perlierignore)
+      --jobs N, -j N       files formatted at once (one per core)
       --version            print perlier's version
     Prettier's options, which win over the configuration files:
       --print-width N      line width (80)
@@ -87,45 +91,24 @@ my @jobs = map {
   map { -d $_ ? perl_files($_) : $_ }
   @ARGV;
 
-# Reports as Prettier's: progress on stdout, problems on stderr
+# Reports as Prettier's: progress on stdout, problems on stderr. Paths and
+# code are printed as the bytes they are.
 $| = 1;
+binmode $_, ':raw' for *STDOUT, *STDERR;
 say 'Checking formatting...' if $opt{check};
 my $exit = 0;
 my $unformatted = 0;
-for my $job (@jobs) {
-  my ($file, $perlier) = @$job;
-  my $bytes = do {
-    open my $fh, '<:raw', $file or die "$file: $!\n";
-    local $/;
-    <$fh>;
-  };
-  my $res = $perlier->format_source($bytes, $file);
-  if ($res->is_refused) {
-    warn "[error] $file: refused: " . $res->reason . "\n";
-    $exit = 2;
-    print $bytes if !$opt{check} && !$opt{write};
-    next;
-  }
-  if ($opt{check}) {
-    if ($res->changed) {
-      warn "[warn] $file\n";
-      $unformatted++;
-      $exit ||= 1;
-    }
-  } elsif ($opt{write}) {
-    if (!$res->changed) {
-      say "$file (unchanged)";
-      next;
-    }
-    say $file;
-    open my $fh, '>:raw', "$file.perlier-tmp" or die "$file: $!\n";
-    print {$fh} $res->output;
-    close $fh or die "$file: $!\n";
-    rename "$file.perlier-tmp", $file or die "$file: $!\n";
-  } else {
-    binmode STDOUT, ':raw';
-    print $res->output;
-  }
+my $report = sub ($r) {
+  print STDERR $r->{err} if length $r->{err};
+  print $r->{out} if length $r->{out};
+  $unformatted++ if $r->{unformatted};
+  $exit = $r->{exit} if $r->{exit} > $exit;
+};
+my $workers = min($opt{jobs} // cores(), scalar @jobs);
+if ($workers > 1) {
+  in_parallel($workers, $report);
+} else {
+  $report->(run_job(@$_)) for @jobs;
 }
 if ($opt{check}) {
   if ($unformatted) {
@@ -136,6 +119,89 @@ if ($opt{check}) {
   }
 }
 exit $exit;
+
+# One file: what to print, and the exit code it asks for
+sub run_job ($file, $perlier) {
+  my %r = (out => '', err => '', exit => 0, unformatted => 0);
+  my $bytes = eval {
+    open my $fh, '<:raw', $file or die "$file: $!\n";
+    local $/;
+    <$fh>;
+  };
+  return { %r, err => "[error] $@", exit => 2 } if !defined $bytes;
+  my $res = $perlier->format_source($bytes, $file);
+  if ($res->is_refused) {
+    $r{err} = "[error] $file: refused: " . $res->reason . "\n";
+    $r{out} = $bytes if !$opt{check} && !$opt{write};
+    return { %r, exit => 2 };
+  }
+  if ($opt{check}) {
+    return \%r if !$res->changed;
+    return { %r, err => "[warn] $file\n", exit => 1, unformatted => 1 };
+  }
+  if ($opt{write}) {
+    return { %r, out => "$file (unchanged)\n" } if !$res->changed;
+    my $ok = eval {
+      open my $fh, '>:raw', "$file.perlier-tmp" or die "$file: $!\n";
+      print {$fh} $res->output;
+      close $fh or die "$file: $!\n";
+      rename "$file.perlier-tmp", $file or die "$file: $!\n";
+      1;
+    };
+    return { %r, err => "[error] $@", exit => 2 } if !$ok;
+    return { %r, out => "$file\n" };
+  }
+  return { %r, out => $res->output };
+}
+
+# Files are independent, and verifying one compiles it twice: spread them
+# over processes, report in the order of the files
+sub in_parallel ($workers, $report) {
+  require IO::Select;
+  require Storable;
+  my (%pipe, %pid);
+  for my $w (0 .. $workers - 1) {
+    pipe my $r, my $wr or die "pipe: $!";
+    my $pid = fork // die "fork: $!";
+    if (!$pid) {
+      close $r;
+      for (my $i = $w; $i < @jobs; $i += $workers) {
+        my $res =
+          eval { run_job(@{$jobs[$i]}) } //
+          { out => '', err => "[error] $jobs[$i][0]: $@", exit => 2 };
+        Storable::nstore_fd([$i, $res], $wr) or die "worker: $!";
+      }
+      close $wr;
+      POSIX::_exit(0);
+    }
+    close $wr;
+    $pid{$pid} = 1;
+    $pipe{fileno $r} = $r;
+  }
+  my $select = IO::Select->new(values %pipe);
+  my (%done, $next);
+  $next = 0;
+  while ($select->count) {
+    for my $fh ($select->can_read) {
+      my $item = eval { Storable::fd_retrieve($fh) };
+      if (!$item) {
+        $select->remove($fh);
+        close $fh;
+        next;
+      }
+      $done{$item->[0]} = $item->[1];
+      $report->(delete $done{$next++}) while exists $done{$next};
+    }
+  }
+  waitpid $_, 0 for keys %pid;
+  die "perlier: a worker stopped early\n" if $next < @jobs;
+}
+
+sub cores () {
+  my $n =
+    $^O eq 'darwin' ? `sysctl -n hw.ncpu 2>/dev/null` : `nproc 2>/dev/null`;
+  return $n && $n =~ /\A(\d+)/ ? $1 : 1;
+}
 
 # Like Prettier: hidden directories and build output are not the project's
 # code
@@ -200,6 +266,11 @@ Skip the files that FILE lists, in F<.gitignore>'s syntax; may be given
 more than once. Without it, F<.gitignore> and F<.perlierignore> in the
 working directory are read, as Prettier reads F<.gitignore> and
 F<.prettierignore>. Files named on the command line are skipped too.
+
+=item --jobs N, -j N
+
+How many files are formatted at once; by default one per CPU core.
+Reports keep the order of the files.
 
 =item --version, -v
 

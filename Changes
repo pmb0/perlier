@@ -2,6 +2,10 @@ Revision history for Perlier
 
 {{$NEXT}}
 
+    - Files are formatted in parallel, one process per CPU core (--jobs to
+      choose): --check over 490 files of perl-sentry-sdk went from 88 s to
+      8 s, and to 3.6 s once they are formatted.
+
 1.1.0 2026-12-12T09:46:02Z
 
     - A comment after { stays on that line, so `## no critic` keeps
