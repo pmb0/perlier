@@ -306,7 +306,6 @@ $PRINTER{return_expression} = sub ($self, $n) {
         '(',
         ')',
         \@value,
-        break => !!1,
         trailing_comma => !!grep { $_->type eq 'list_expression' } @value,
       ),
     ];

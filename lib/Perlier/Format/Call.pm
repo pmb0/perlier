@@ -21,7 +21,7 @@ my %PRINTER;
 
 sub _args($self, $n) {
   my @inner = inside($n, '(', ')');
-  return $self->list_doc('(', ')', \@inner, trailing_comma => 1, hug => 1);
+  return $self->list_doc('(', ')', \@inner, trailing_comma => 1, may_hug => 1);
 }
 
 $PRINTER{coderef_call_expression} = sub ($self, $n) {
@@ -55,7 +55,7 @@ $PRINTER{func1op_call_expression} = sub ($self, $n) {
   return [
     $op->text,
     $op->type eq '-x' ? ' ' : '',
-    $self->list_doc('(', ')', [inside($n, '(', ')')], hug => 1),
+    $self->list_doc('(', ')', [inside($n, '(', ')')], may_hug => 1),
   ];
 };
 
@@ -110,11 +110,6 @@ sub is_call($n) {
   return _in_parens($n) && !_plain_filetest_operand($n);
 }
 
-my %IN_LIST = map { $_ => 1 } qw(
-  function_call_expression method_call_expression list_expression
-  parenthesized_expression anonymous_array_expression
-);
-
 # `name LIST` without parentheses (print, die, push, has, ...).
 $PRINTER{ambiguous_function_call_expression} = sub ($self, $n) {
   my @kids = kids($n);
@@ -122,15 +117,7 @@ $PRINTER{ambiguous_function_call_expression} = sub ($self, $n) {
   # No filehandle: the hash prints it as what perl reads
   splice @kids, 1, 1 if _modulus($n);
   my $name = shift @kids;
-  # like(dies {...}, qr//): what follows the block are items of the
-  # enclosing list, so they line up with it
-  my $parent = $n->parent;
-  my $in_list = $parent && $IN_LIST{$parent->type};
-  return $self->bare_list_doc(
-    $self->generic_or_text($name),
-    \@kids,
-    in_list => $in_list,
-  );
+  return $self->bare_list_doc($self->generic_or_text($name), \@kids);
 };
 
 # Method chains. Up to two calls (three after a short receiver such as

@@ -336,7 +336,7 @@ sub block($self, $n, $mode, %opt) {
     my $end = $mode eq 'flat_keep' ? ($semi ? ';' : '') : if_break(';', '');
     return group(
       [$open, indent([line(), $stmt, $end]), line(), '}'],
-      break => !!$opt{break},
+      break => !!$opt{expanded},
     );
   }
   die { unformattable => 'block starting with ;' } if $open eq '{;';

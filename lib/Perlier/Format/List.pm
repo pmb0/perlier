@@ -10,17 +10,41 @@ no warnings qw(experimental::signatures);
 # formatter's.
 
 use Exporter 'import';
-our @EXPORT_OK = qw(huggable_item hugs_last block_like_braces);
+our @EXPORT_OK = qw(
+  huggable_item block_like_braces ONE_PER_LINE ALL_BROKEN HUG_LAST HUG_FIRST
+  LEAD_BLOCK AFTER_CLOSING_LINE PLAIN
+);
 
 use Perlier::Doc qw(:all);
 use Perlier::Format::Node qw(kids is_tok last_row inside);
 use Perlier::Format::Literal qw(
   multiline_literal holds_multiline_literal qw_parts
 );
-use Perlier::Format::Call qw(is_call);
+use Perlier::Format::Call qw(%SHORT is_call);
 use Perlier::Format::Binary qw(%CHAIN);
 
 my %PRINTER;
+
+# How a list lays out when it does not fit on one line; list_tactic
+# decides it for every list.
+use constant {
+  # comments among the items: one item per line
+  ONE_PER_LINE => 'one_per_line',
+  # the list must break (written broken, expanded by its parent): one item
+  # per line
+  ALL_BROKEN => 'all_broken',
+  # the last item expands: f($x, sub {\n...\n})
+  HUG_LAST => 'hug_last',
+  # the first item expands, the short rest follows: bless {\n...\n}, $class
+  HUG_FIRST => 'hug_first',
+  # the block stays with its head, the rest goes below: dies {...}, qr//
+  LEAD_BLOCK => 'lead_block',
+  # the head ends in a broken block, the list follows its closing line:
+  # map {\n...\n} LIST
+  AFTER_CLOSING_LINE => 'after_closing_line',
+  # on one line, else one item per line
+  PLAIN => 'plain',
+};
 
 my %HUGGABLE = map { $_ => 1 } qw(
   anonymous_subroutine_expression anonymous_hash_expression
@@ -147,10 +171,10 @@ sub item_doc($self, $item, $expand_last = !!0) {
 sub expanded($self, $n) {
   return $self->fmt($n) if multiline_literal($n);
   my $t = $n->type;
-  return $self->anon_sub($n, break => 1)
+  return $self->anon_sub($n, expanded => 1)
     if $t eq 'anonymous_subroutine_expression';
-  return $self->word_list($n, break => 1) if $t eq 'quoted_word_list';
-  return $self->delimited($n, break => 1);
+  return $self->word_list($n, expanded => 1) if $t eq 'quoted_word_list';
+  return $self->delimited($n, expanded => 1);
 }
 
 sub huggable_item($item) {
@@ -169,10 +193,58 @@ sub huggable_item($item) {
 
 # As Prettier: the last item expands, unless the one before it is of the
 # same kind, ([1, 2], [3, 4]), which would then look unlike it
-sub hugs_last(@items) {
+sub _hugs_last(@items) {
   return !!0 if !huggable_item($items[-1]);
   return !!1 if @items < 2 || @{$items[-2]{parts}} != 1;
   return $items[-2]{parts}[0]->type ne $items[-1]{parts}[-1]->type;
+}
+
+# The grammar reads `like dies {...}, qr//` as dies({...}, qr//), but qr//
+# is like's: dies {...} is one argument there, which Prettier would not hug
+sub _leads_with_block(@items) {
+  my $first = $items[0]{parts}[0];
+  return (
+    @items > 1 &&
+    @{$items[0]{parts}} == 1 &&
+    $first->type eq 'anonymous_hash_expression' &&
+    block_like_braces([inside($first, '{', '}')])
+  );
+}
+
+# bless {...}, $class: the first item expands, the short rest follows its
+# closing brace, like Prettier's setTimeout(function () {...}, 500)
+sub _hugs_first(@items) {
+  return (
+    @items > 1 &&
+    @{$items[0]{parts}} == 1 &&
+    huggable_item($items[0]) &&
+    !grep { @{$_->{parts}} > 1 || !$SHORT{$_->{parts}[0]->type} } @items[1 ..
+      $#items]
+  );
+}
+
+# The tactic for a list split by list_items, with its items' docs. Where
+# it stands: head, the doc before a list without delimiters (`die`, `map
+# {...}`); may_hug, a list in delimiters whose last item may expand (a
+# call's arguments); forced, one that must break.
+sub list_tactic($self, $list, $docs, %where) {
+  my @items = @{$list->{items}};
+  return ONE_PER_LINE
+    if @{$list->{dangling}} ||
+      grep { @{$_->{leading}} || @{$_->{trailing}} } @items;
+  return ALL_BROKEN if $where{forced};
+  if (defined $where{head}) {
+    # The flat layouts would measure only up to the block's first line
+    # break
+    return AFTER_CLOSING_LINE if will_break($where{head});
+    return LEAD_BLOCK if _leads_with_block(@items);
+    return HUG_FIRST if _hugs_first(@items);
+  } elsif (!$where{may_hug}) {
+    return PLAIN;
+  }
+  return HUG_LAST
+    if _hugs_last(@items) && !$self->breaks_before_hug(\@items, $docs);
+  return PLAIN;
 }
 
 # As Prettier's printArguments: hugging the last item is no option when
@@ -186,20 +258,20 @@ sub breaks_before_hug($self, $items, $docs) {
 }
 
 # open + items + close, Prettier style: flat if it fits, else one item
-# per line with a trailing comma.
+# per line with a trailing comma. may_hug: the last item may expand, as a
+# call's; expanded: the list is its parent's hugged item, printed broken.
 sub list_doc($self, $open, $close, $nodes, %opt) {
   my $l = $self->list_items(@$nodes);
   my @items = @{$l->{items}};
   my @dangling = @{$l->{dangling}};
   return "$open$close" if !@items && !@dangling;
 
-  my $comments =
-    @dangling || grep { @{$_->{leading}} || @{$_->{trailing}} } @items;
   # After `map {...} @x` too: reparsed, the comma ends map's list, which
   # means the same and prints the same (a bare list drops its own).
   my $trailing =
     $opt{trailing_comma} && $self->{trailing_comma} ? if_break(',') : '';
-  my $pad = $opt{spaced} ? line() : softline();
+  my $spaced = $open eq '{' && $self->{bracket_spacing};
+  my $pad = $spaced ? line() : softline();
 
   my @docs = map { $self->item_doc($_) } @items;
   my @body;
@@ -217,20 +289,19 @@ sub list_doc($self, $open, $close, $nodes, %opt) {
   # items after it hanging on its last line, as Prettier's literal lines
   # break the list around them
   my $multiline = grep { holds_multiline_literal($_) } @items[0 .. $#items - 1];
+  my $tactic = $self->list_tactic(
+    $l,
+    \@docs,
+    may_hug => $opt{may_hug},
+    forced => $opt{expanded} || $opt{written_broken} || $multiline,
+  );
   my $broken = group(
     [$open, indent([$pad, @body]), $pad, $close],
-    break => !!$opt{break} || $multiline,
+    break => $tactic eq ALL_BROKEN,
   );
+  return $broken if $tactic ne HUG_LAST;
 
-  return $broken
-    if $comments ||
-      !$opt{hug} ||
-      $opt{break} ||
-      $multiline ||
-      !hugs_last(@items);
-  return $broken if $self->breaks_before_hug(\@items, \@docs);
-
-  my $sp = $opt{spaced} ? ' ' : '';
+  my $sp = $spaced ? ' ' : '';
   my @init = map { ($_, ', ') } @docs[0 .. $#docs - 1];
   my $hugged = $self->item_doc($items[-1], !!1);
   return best_fitting(
@@ -259,10 +330,8 @@ sub block_like_braces($inner) {
 }
 
 sub delimited($self, $n, %opt) {
-  my ($open, $close, %style) =
-    $n->type eq 'anonymous_hash_expression'
-      ? ('{', '}', spaced => $self->{bracket_spacing})
-      : ('[', ']');
+  my ($open, $close) =
+    $n->type eq 'anonymous_hash_expression' ? ('{', '}') : ('[', ']');
   my @kids = kids($n);
   my $prefix = '';
   # `+{` and friends: keep whatever precedes the delimiter
@@ -274,19 +343,18 @@ sub delimited($self, $n, %opt) {
   # [qw(...)] is one literal to the reader: an array ref of words
   my $words =
     $open eq '[' && @inner == 1 && $inner[0]->type eq 'quoted_word_list';
-  return [$prefix, '[', $self->word_list($inner[0], break => 1), ']']
-    if $words && $opt{break} && qw_parts($inner[0]);
+  return [$prefix, '[', $self->word_list($inner[0], expanded => 1), ']']
+    if $words && $opt{expanded} && qw_parts($inner[0]);
   return [
     $prefix,
     $self->list_doc(
       $open,
       $close,
       \@inner,
-      %style,
       trailing_comma => !$block_like,
-      break => $open eq '{' && _written_broken($kids[0], \@inner),
-      hug => $words,
-      %opt,
+      written_broken => $open eq '{' && _written_broken($kids[0], \@inner),
+      may_hug => $words,
+      expanded => $opt{expanded},
     ),
   ];
 }
@@ -323,8 +391,8 @@ $PRINTER{parenthesized_expression} = sub ($self, $n) {
     ')',
     \@inner,
     trailing_comma => $is_list,
-    hug => 1,
-    break => $pairs && _written_broken((kids($n))[0], \@inner),
+    may_hug => 1,
+    written_broken => $pairs && _written_broken((kids($n))[0], \@inner),
   );
 };
 

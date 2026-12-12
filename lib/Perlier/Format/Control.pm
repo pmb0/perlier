@@ -23,7 +23,8 @@ sub _sub_parts($self, $n, $mode, %opt) {
     elsif ($t eq 'signature') {
       # A hugged sub keeps its signature on the line, like Prettier's
       # parameters of a hugged function: if it does not fit, nothing is hugged.
-      push @out, $gap, $opt{break} ? flat_doc($self->fmt($k)) : $self->fmt($k);
+      push @out, $gap,
+        $opt{expanded} ? flat_doc($self->fmt($k)) : $self->fmt($k);
     }
     elsif (!@out && !$k->is_named) { push @out, $k->text }    # sub, method
     elsif (is_tok($k, ':'))   { push @out, ' :' }
@@ -114,7 +115,7 @@ $PRINTER{for_statement} = sub ($self, $n) {
       ')',
       [@kids[$open + 1 .. $close - 1]],
       trailing_comma => 1,
-      hug => 1,
+      may_hug => 1,
     ),
     ' ',
     $self->block($kids[-1], 'always'),

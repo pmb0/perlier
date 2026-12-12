@@ -98,7 +98,7 @@ sub word_list($self, $n, %opt) {
       softline(),
       $close,
     ],
-    break => !!$opt{break},
+    break => !!$opt{expanded},
   );
 }
 
