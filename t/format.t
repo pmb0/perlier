@@ -589,6 +589,16 @@ my @cases = (
     1;
     OUT
 
+  ['an operator chain as a value moves below its key first', <<~'IN', <<~'OUT'],
+    my %o = (redirect_count => ($self->option('count') || 0) + 1, x => 1);
+    IN
+    my %o = (
+      redirect_count =>
+        ($self->option('count') || 0) + 1,
+      x => 1,
+    );
+    OUT
+
   ['v-strings and filehandles before a sign stay as perl reads them', <<~'IN', <<~'OUT'],
     our $VERSION = 1.0.0;
     my %h = (2.16.840 => "a".1);

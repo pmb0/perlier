@@ -34,6 +34,8 @@ Revision history for Perlier
       531 unchanged files takes 0.12 s instead of 0.54 s. Entries are
       content digests per perlier and options, so renames, branch
       switches and fresh clones keep them. --no-cache, --cache-location.
+    - As Prettier: a key whose value is an operator chain that does not
+      fit breaks after =>, before the chain itself breaks.
     - Bare v-strings such as 1.0.0 stay as written: they became 1.0 . 0,
       a different value. `print $fh -1` keeps its filehandle instead of
       being refused.

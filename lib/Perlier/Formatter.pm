@@ -730,8 +730,21 @@ sub list_items ($self, @nodes) {
   };
 }
 
+# As Prettier's object properties: an operator chain as a value moves below
+# its key before it breaks itself
+my %CHAIN = map { $_ => 1 } qw(
+  binary_expression equality_expression relational_expression
+);
+
 sub item_doc ($self, $item, $expand_last = !!0) {
   my @parts = @{$item->{parts}};
+  if (!$expand_last && @parts == 2 && $CHAIN{$parts[1]->type}) {
+    return [
+      $self->fmt($parts[0]),
+      ' =>',
+      group(indent([line(), $self->fmt($parts[1])])),
+    ];
+  }
   # Hugged, only the last part may break: `KEY => sub {` stays on one line.
   my @docs = map {
     $expand_last ? flat_doc($self->fmt($_)) : $self->fmt($_)
