@@ -370,24 +370,15 @@ my %short = (color => 'blue', size => 'M');
 
 ## Why not perltidy?
 
-perltidy has formatted Perl for more than 25 years. perlier is not a
-better perltidy, it aims elsewhere:
+perltidy fits any house style, with more than 400 options such as `-kgb`,
+`-wtc` or `-xci`, and keeps much of how code was written. perlier has one
+layout, Prettier's, and one option, the line width: the same code comes
+out the same, however it was written. And it proves every change, while
+perltidy's documentation shows options that turn valid code into a
+syntax error.
 
-- **One layout, one option.** perltidy has more than 400 options, with
-  names such as `-kgb`, `-wtc` or `-xci`, and follows the input in many
-  places, so the same code written two ways stays two ways. perlier makes
-  it one, with one option: the line width.
-- **Switch once.** Format the whole project in one commit and list it in
-  `.git-blame-ignore-revs` (`git config blame.ignoreRevsFile
-  .git-blame-ignore-revs`; GitHub reads it too): blame skips it, and no
-  option has to keep the old style alive.
-- **Prettier's layout.** Calls hug their last argument, blocks are
-  always broken, nothing is aligned. About 20 perltidy options get
-  close, but callbacks, ternaries and one-line blocks stay perltidy's.
-- **Checked, not trusted.** perltidy does not check its result; its
-  documentation shows options that turn valid code into a syntax error.
-  perlier [proves every change](#how-perlier-keeps-your-code-working)
-  before it writes it.
+To switch, format the project in one commit and list it in
+`.git-blame-ignore-revs`, so that `git blame` skips it.
 
 <details>
 <summary>The same code, written two ways</summary>
