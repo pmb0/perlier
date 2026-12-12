@@ -91,8 +91,7 @@ sub format_source ($self, $bytes, $file = undef) {
       status => 'refused',
       reason => 'not idempotent',
       second => $again,
-    )
-      if $again ne $out;
+    ) if $again ne $out;
   }
 
   my $v = Perlier::Verify->new(

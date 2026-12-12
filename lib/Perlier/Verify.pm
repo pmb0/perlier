@@ -283,7 +283,8 @@ sub deparse ($self, $bytes) {
   # %^H keeps addresses: of a regex engine (`use re 'debug'`), of the subs
   # and hashes of charnames and autodie. They differ from run to run.
   $dep =~ s/(\$\^H\{'regcomp'\} = )'\d+'/$1'ADDRESS'/g;
-  $dep =~ s/(\$\^H\{'[^']*'\} = ')(?:[\w:]+=)?[A-Z]+\(0x[0-9a-f]+\)'/$1ADDRESS'/g;
+  $dep =~
+    s/(\$\^H\{'[^']*'\} = ')(?:[\w:]+=)?[A-Z]+\(0x[0-9a-f]+\)'/$1ADDRESS'/g;
   return (!!1, $dep);
 }
 

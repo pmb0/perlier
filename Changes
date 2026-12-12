@@ -42,6 +42,13 @@ Revision history for Perlier
     - A comment among the arguments of a method call flattened the call
       and left `)` alone on a line; the arguments now break around it,
       as in other calls.
+    - As in Prettier, a hash broken after its opening brace or
+      parenthesis keeps one key per line, even when it would fit on one:
+      a hash kept so for small diffs is no longer joined. Breaking it
+      also breaks what holds it, as a ternary.
+    - `EXPR if COND` whose list at the end breaks for its length puts the
+      modifier after the closing line, `} if COND`, as it did already when
+      the list broke for other reasons.
     - The first -name key in braces, {-abc => 1}, no longer becomes
       { - abc => 1 }.
     - The operands of a chain below its key align, as after =.

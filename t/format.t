@@ -674,6 +674,61 @@ my @cases = (
     say ${fh} +1, 2;
     my $d = $x - 1;
     OUT
+
+  ['a hash written broken after its opening delimiter stays broken', <<~'IN', <<~'OUT'],
+    my %color = (
+        red => 1, green => 2);
+    my $h = {
+      a => 1 };
+    my $g = { a => 1,
+      b => 2 };
+    my @list = (
+      1, 2);
+    f(
+      a => 1);
+    IN
+    my %color = (
+      red => 1,
+      green => 2,
+    );
+    my $h = {
+      a => 1,
+    };
+    my $g = { a => 1, b => 2 };
+    my @list = (1, 2);
+    f(a => 1);
+    OUT
+
+  ['such a hash breaks what holds it', <<~'IN', <<~'OUT'],
+    my $e = defined $x ? $c->from($x, {
+      type => 1 }) : {};
+    IN
+    my $e =
+      defined $x
+        ? $c->from($x, {
+          type => 1,
+        })
+        : {};
+    OUT
+
+  ['a modifier follows the closing line of what breaks', <<~'IN', <<~'OUT'],
+    $e->{c} = { trace => { $t->%* }, $c->%* } if !$c->{trace};
+    IN
+    $e->{c} = {
+      trace => { $t->%* },
+      $c->%*,
+    } if !$c->{trace};
+    OUT
+
+  ['other modifiers too long for the line move below', <<~'IN', <<~'OUT'],
+    $self->first->second_name_xyz if $flag_on;
+    $x = 'a longer string here' . $o->n if $c;
+    IN
+    $self->first->second_name_xyz
+      if $flag_on;
+    $x = 'a longer string here' . $o->n
+      if $c;
+    OUT
 );
 
 for my $case (@cases) {

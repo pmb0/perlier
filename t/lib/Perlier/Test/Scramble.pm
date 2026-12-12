@@ -9,7 +9,8 @@ no warnings qw(experimental::signatures);
 # original ("same code, same output").
 #
 # Only whitespace that is insignificant is touched: whether a gap holds a
-# newline stays as is next to comments (trailing or own-line comment), a
+# newline stays as is next to comments (trailing or own-line comment) and
+# after the opening delimiter of a hash or list, a
 # blank line stays a blank line, and statements with heredocs, parse
 # errors or a perlier-ignore comment are left alone, as they are printed
 # as written anyway.
@@ -70,7 +71,10 @@ sub _mutable ($gap, $prev, $leaf, $frozen) {
 sub _new_gap ($gap, $prev, $leaf, $style) {
   my $newlines = () = $gap =~ /\n/g;
   return "\n\n" if $newlines > 1;
-  my $comment_edge = $prev->type eq 'comment' || $leaf->type eq 'comment';
+  # As in Prettier, a hash broken after its opening delimiter stays broken:
+  # that line break is part of the code
+  my $comment_edge =
+    $prev->type eq 'comment' || $leaf->type eq 'comment' || _opens_hash($prev);
   # A line starting with `=word` would begin POD
   my $may_break = !$comment_edge && $leaf->text !~ /^=/;
   if ($comment_edge) {
@@ -81,6 +85,13 @@ sub _new_gap ($gap, $prev, $leaf, $style) {
   return ' ' if $style eq 'oneline' || !$may_break;
   my @choices = (' ', '   ', "\n", "\n      ", " \n ");
   return $choices[int rand @choices];
+}
+
+sub _opens_hash ($leaf) {
+  return !!0 if $leaf->text !~ /\A[{(]\z/;
+  my $parent = $leaf->parent // return !!0;
+  return $parent->type =~
+    /\A(?:anonymous_hash_expression|parenthesized_expression)\z/;
 }
 
 # Ranges [from, to) of statements printed as written: they and the

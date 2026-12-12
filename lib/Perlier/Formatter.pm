@@ -296,7 +296,9 @@ sub _separator ($self, $n, $prev, $k, $tight, $prev_doc, $doc) {
 sub _edge_text ($doc, $end) {
   while (ref $doc) {
     if (ref $doc eq 'ARRAY') {
-      my @parts = grep { !ref $_ ? length $_ : 1 } @$doc;
+      my @parts = grep {
+        !ref $_ ? length $_ : ref $_ ne 'HASH' || $_->{t} ne 'break_parent'
+      } @$doc;
       return if !@parts;
       $doc = $parts[$end];
       next;
@@ -857,11 +859,16 @@ sub list_doc ($self, $open, $close, $nodes, %opt) {
   my $sp = $opt{spaced} ? ' ' : '';
   my @init = map { ($_, ', ') } @docs[0 .. $#docs - 1];
   my $hugged = $self->item_doc($items[-1], !!1);
-  return conditional_group(
-    [$open, $sp, @init, $docs[-1], $sp, $close],
-    [$open, $sp, @init, group($hugged, break => !!1), $sp, $close],
-    group([$open, indent([$pad, @body]), $pad, $close], break => !!1),
-  );
+  # As Prettier's printArguments: a last item that must break, breaks the
+  # groups around too, which the alternatives would hide from them
+  return [
+    will_break($docs[-1]) ? break_parent() : (),
+    conditional_group(
+      [$open, $sp, @init, $docs[-1], $sp, $close],
+      [$open, $sp, @init, group($hugged, break => !!1), $sp, $close],
+      group([$open, indent([$pad, @body]), $pad, $close], break => !!1),
+    ),
+  ];
 }
 
 # A list without delimiters after its head (`die`, `use Module`, `map
@@ -978,11 +985,19 @@ sub bare_list_doc ($self, $head, $nodes, %opt) {
   return $broken->() if !_hugs_last(@items);
   return $broken->() if grep { will_break($_) } @docs[0 .. $#docs - 1];
   my @init = map { ($_, ', ') } @docs[0 .. $#docs - 1];
-  return conditional_group(
-    [$head, ' ', @init, $docs[-1]],
-    [$head, ' ', @init, group($self->item_doc($items[-1], !!1), break => !!1)],
-    $broken->(break => !!1),
-  );
+  return [
+    will_break($docs[-1]) ? break_parent() : (),
+    conditional_group(
+      [$head, ' ', @init, $docs[-1]],
+      [
+        $head,
+        ' ',
+        @init,
+        group($self->item_doc($items[-1], !!1), break => !!1),
+      ],
+      $broken->(break => !!1),
+    ),
+  ];
 }
 
 # bless {...}, $class: the first item expands, the short rest follows its
@@ -1056,9 +1071,7 @@ sub stages ($self, $n) {
     # per line, like the list of a chain of stages
     my $l = $self->list_items(@$rest);
     return $self->bare_list_doc($head, $rest)
-      if @{$l->{items}} < 2 ||
-        @{$l->{dangling}} ||
-        grep { @{$_->{leading}} || @{$_->{trailing}} } @{$l->{items}};
+      if @{$l->{items}} < 2 || @{$l->{dangling}} || grep { @{$_->{leading}} || @{$_->{trailing}} } @{$l->{items}};
     my @docs = map { $self->item_doc($_) } @{$l->{items}};
     return conditional_group(
       [$head, ' ', join_docs(', ', @docs)],
@@ -1109,9 +1122,17 @@ sub delimited ($self, $n, %opt) {
       \@inner,
       %style,
       trailing_comma => !$block_like,
+      break => $open eq '{' && _written_broken($kids[0], \@inner),
       %opt,
     ),
   ];
+}
+
+# As Prettier's objects: a hash written with a line break after its opening
+# delimiter stays broken, so that one key per line, kept for small diffs,
+# is not undone when the keys would fit on one line
+sub _written_broken ($open, $inner) {
+  return @$inner && $inner->[0]->start_row > $open->start_row;
 }
 
 $PRINTER{anonymous_array_expression} = sub ($self, $n) { $self->delimited($n) };
@@ -1130,12 +1151,17 @@ $PRINTER{parenthesized_expression} = sub ($self, $n) {
   # Grouping parentheses hug an operator chain or what delimits itself
   return ['(', $self->fmt($inner[0]), ')']
     if @inner == 1 && $HUGS_PARENS{$inner[0]->type};
+  # A list of pairs is a hash's
+  my $pairs = grep {
+    $_->type eq 'list_expression' && grep { is_tok($_, '=>') } kids($_)
+  } @inner;
   return $self->list_doc(
     '(',
     ')',
     \@inner,
     trailing_comma => $is_list,
     hug => 1,
+    break => $pairs && _written_broken((kids($n))[0], \@inner),
   );
 };
 
@@ -1217,13 +1243,10 @@ $PRINTER{method_call_expression} = sub ($self, $n) {
     $head = $inv;
   }
   my $head_doc = $self->fmt($head);
-  my $short =
-    ($head->type eq 'scalar' && length($head->text) <= 5) ||
-    $head->type =~ /^(?:bareword|package|function)$/;
-  my $cutoff = $short ? 3 : 2;
+  my $short = _short_receiver($head);
   my @seg_docs = map { $_->{doc} } @segs;
   my $one_line = [$head_doc, @seg_docs];
-  return group($one_line) if @segs <= $cutoff;
+  return group($one_line) if @segs <= ($short ? 3 : 2);
 
   my @rest = @seg_docs;
   my @merged = $short ? (shift @rest) : ();
@@ -1465,10 +1488,41 @@ sub postfix ($self, $n) {
       indent([hardline(), $kw->text, ' ', $self->fmt($c)]),
     ];
   }
+  my $modifier = [$kw->text, ' ', $self->fmt($c)];
   # foo(sub {\n ...\n}) if COND: the modifier follows the closing line
-  return [$expr, ' ', $kw->text, ' ', $self->fmt($c)] if will_break($expr);
-  return group([$expr, indent([line(), $kw->text, ' ', $self->fmt($c)])]);
+  return [$expr, ' ', $modifier] if will_break($expr);
+  return group([$expr, indent([line(), $modifier])]) if !_ends_in_list($e);
+  # When the closing list breaks for its length, the modifier follows it as
+  # when it was written broken
+  return conditional_group(
+    [$expr, ' ', $modifier],
+    [$expr, indent([hardline(), $modifier])],
+    [$expr, ' ', $modifier],
+  );
 }
+
+sub _short_receiver ($head) {
+  return ($head->type eq 'scalar' && length($head->text) <= 5) ||
+    $head->type =~ /^(?:bareword|package|function)$/;
+}
+
+# The statement ends in a list, itself, assigned or returned. Not when an operator
+# chain or a method chain too long for one line breaks before: there the
+# modifier would hide at the end of the last line.
+sub _ends_in_list ($n) {
+  $n = (kids($n))[-1] while $n->type =~ /^(?:assignment|return)_expression$/;
+  my $t = $n->type;
+  return !!1
+    if $t =~
+      /^(?:anonymous_(?:hash|array)|function_call|parenthesized)_expression$/;
+  return !!0 if $t ne 'method_call_expression' || !is_tok((kids($n))[-1], ')');
+  my $calls = 0;
+  for (; $n->type eq 'method_call_expression'; $n = (kids($n))[0]) {
+    $calls++;
+  }
+  return $calls <= (_short_receiver($n) ? 3 : 2);
+}
+
 $PRINTER{postfix_conditional_expression} = \&postfix;
 $PRINTER{postfix_loop_expression} = \&postfix;
 $PRINTER{postfix_for_expression} = \&postfix;
