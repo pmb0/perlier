@@ -32,7 +32,7 @@ sub usage ($code) {
   print {$code ? *STDERR : *STDOUT} <<~'USAGE';
     usage: perlier [--check | --write] [options] FILE|DIR...
       (default)            print the formatted file to stdout
-      --check              list files that are not formatted; exit 1 if any
+      --check              report files that are not formatted; exit 1 if any
       --write              rewrite files in place
       -I dir               library path for compiling the code to verify it
                            (lib and t/lib are always searched)
@@ -68,7 +68,11 @@ my @jobs = map {
   map { -d $_ ? perl_files($_) : $_ }
   @ARGV;
 
+# Reports as Prettier's: progress on stdout, problems on stderr
+$| = 1;
+say 'Checking formatting...' if $opt{check};
 my $exit = 0;
+my $unformatted = 0;
 for my $job (@jobs) {
   my ($file, $perlier) = @$job;
   my $bytes = do {
@@ -78,18 +82,23 @@ for my $job (@jobs) {
   };
   my $res = $perlier->format_source($bytes, $file);
   if ($res->is_refused) {
-    warn "$file: refused: " . $res->reason . "\n";
+    warn "[error] $file: refused: " . $res->reason . "\n";
     $exit = 2;
     print $bytes if !$opt{check} && !$opt{write};
     next;
   }
   if ($opt{check}) {
     if ($res->changed) {
-      say $file;
+      warn "[warn] $file\n";
+      $unformatted++;
       $exit ||= 1;
     }
   } elsif ($opt{write}) {
-    next if !$res->changed;
+    if (!$res->changed) {
+      say "$file (unchanged)";
+      next;
+    }
+    say $file;
     open my $fh, '>:raw', "$file.perlier-tmp" or die "$file: $!\n";
     print {$fh} $res->output;
     close $fh or die "$file: $!\n";
@@ -97,6 +106,14 @@ for my $job (@jobs) {
   } else {
     binmode STDOUT, ':raw';
     print $res->output;
+  }
+}
+if ($opt{check}) {
+  if ($unformatted) {
+    my $files = $unformatted == 1 ? 'the above file' : "$unformatted files";
+    warn "[warn] Code style issues found in $files. Run perlier --write to fix.\n";
+  } elsif (!$exit) {
+    say 'All matched files use perlier code style!';
   }
 }
 exit $exit;
@@ -138,11 +155,11 @@ Print the formatted file to stdout.
 
 =item --check
 
-List the files that are not formatted; exit 1 if there are any.
+Report the files that are not formatted; exit 1 if there are any.
 
 =item --write, -w
 
-Rewrite the files in place.
+Rewrite the files in place, and list them.
 
 =item -I dir
 

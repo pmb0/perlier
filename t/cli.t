@@ -17,10 +17,29 @@ for my $f (qw(lib/A.pm lib/B/C.pm t/a.t bin/run.pl app.psgi README.md .git/hook.
 
 run3 [$^X, 'script/perlier', '--check', $dir], undef, \my $out, \my $err;
 is(
-  [split /\n/, $out],
-  [map { "$dir/$_" } qw(app.psgi bin/run.pl lib/A.pm lib/B/C.pm t/a.t)],
+  [$out, [split /\n/, $err], $? >> 8],
+  [
+    "Checking formatting...\n",
+    [
+      (
+        map {
+          "[warn] $dir/$_"
+        } qw(app.psgi bin/run.pl lib/A.pm lib/B/C.pm t/a.t)
+      ),
+      '[warn] Code style issues found in 5 files. Run perlier --write to fix.',
+    ],
+    1,
+  ],
   'a directory stands for its Perl files, without hidden directories and build output',
 );
-is($? >> 8, 1, 'unformatted files exit 1');
+
+run3 [$^X, 'script/perlier', '--write', "$dir/lib"], undef, \$out, \$err;
+run3 [$^X, 'script/perlier', '--write', "$dir/lib/A.pm"], undef, \my $again;
+run3 [$^X, 'script/perlier', '--check', "$dir/lib"], undef, \my $checked;
+is([$out, $again, $checked], [
+  "$dir/lib/A.pm\n$dir/lib/B/C.pm\n",
+  "$dir/lib/A.pm (unchanged)\n",
+  "Checking formatting...\nAll matched files use perlier code style!\n",
+]);
 
 done_testing;
