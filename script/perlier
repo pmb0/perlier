@@ -44,7 +44,7 @@ usage(2) if 1 < grep { $opt{$_} } qw(check write list);
 usage(2) if defined $opt{stdin_filepath} ? @ARGV || $opt{write} : !@ARGV;
 delete @format{grep { !defined $format{$_} } keys %format};
 
-sub usage ($code) {
+sub usage($code) {
   my $cache_dir = Perlier::Cache->default_dir // 'none';
   $cache_dir =~ s/\A\Q$ENV{HOME}\E(?=\/)/~/ if $ENV{HOME};
   my $usage = <<~'USAGE' =~ s/\{cache_dir\}/$cache_dir/r;
@@ -116,7 +116,7 @@ my %setup; # per configuration, not per file
 
 # How to format $file: a Perlier for its options and library paths, and the
 # cache's name for its layout
-sub setup_for ($file) {
+sub setup_for($file) {
   my $config = $opt{config} ? Perlier::Config::for_file($file) : {};
   my %o = (%$config, %format);
   my @dirs = (@inc, @{delete $o{inc} // []});
@@ -136,7 +136,7 @@ sub setup_for ($file) {
   };
 }
 
-sub cache () {
+sub cache() {
   return undef if !$opt{cache} || defined $opt{stdin_filepath};
   my $dir = $opt{cache_location} // Perlier::Cache->default_dir // return undef;
   return Perlier::Cache->new(
@@ -235,7 +235,7 @@ if ($opt{check}) {
 exit $exit;
 
 # The result of a file the cache knows, as if formatted; else undef
-sub known ($job) {
+sub known($job) {
   my $profile = $job->{setup}{profile} // return undef;
   my $file = $job->{file};
   open my $fh, '<:raw', $file or return undef;
@@ -258,7 +258,7 @@ sub known ($job) {
 }
 
 # One file: what to print, and the exit code it asks for
-sub run_job ($job) {
+sub run_job($job) {
   my $file = $job->{file};
   my %r = (out => '', err => '', exit => 0, unformatted => 0);
   my $bytes = eval {
@@ -270,7 +270,7 @@ sub run_job ($job) {
   return check_bytes($file, $job->{setup}, $bytes);
 }
 
-sub check_bytes ($file, $setup, $bytes) {
+sub check_bytes($file, $setup, $bytes) {
   my %r = (out => '', err => '', exit => 0, unformatted => 0);
   my $res = $setup->{perlier}->format_source($bytes, $file);
   # Formatted already: worth remembering, as it holds for these bytes.
@@ -304,7 +304,7 @@ sub check_bytes ($file, $setup, $bytes) {
 # at the end while one works through a long file. Messages are frames of a
 # length and Storable bytes, read with sysread: select never misses one
 # that a buffer already holds.
-sub in_parallel ($workers, $todo, $known, $report) {
+sub in_parallel($workers, $todo, $known, $report) {
   require IO::Select;
   require Storable;
   my @queue = map { $_->[1] }
@@ -372,7 +372,7 @@ sub in_parallel ($workers, $todo, $known, $report) {
   die "perlier: a worker stopped early\n" if $next < @jobs;
 }
 
-sub write_frame ($fh, $data) {
+sub write_frame($fh, $data) {
   my $bytes = Storable::nfreeze(\$data);
   my $frame = pack('N', length $bytes) . $bytes;
   while (length $frame) {
@@ -384,13 +384,13 @@ sub write_frame ($fh, $data) {
 }
 
 # The next message, or undef at the end
-sub read_frame ($fh) {
+sub read_frame($fh) {
   my $head = _read_exactly($fh, 4) // return undef;
   my $bytes = _read_exactly($fh, unpack 'N', $head) // die "perlier: cut off\n";
   return ${Storable::thaw($bytes)};
 }
 
-sub _read_exactly ($fh, $length) {
+sub _read_exactly($fh, $length) {
   my $buf = '';
   while (length $buf < $length) {
     my $n = sysread $fh, $buf, $length - length $buf, length $buf;
@@ -401,7 +401,7 @@ sub _read_exactly ($fh, $length) {
   return $buf;
 }
 
-sub cores () {
+sub cores() {
   my $n =
     $^O eq 'darwin' ? `sysctl -n hw.ncpu 2>/dev/null` : `nproc 2>/dev/null`;
   return $n && $n =~ /\A(\d+)/ ? $1 : 1;
@@ -410,8 +410,8 @@ sub cores () {
 # In place, as Prettier: the inode stays, so hardlinks, ownership, ACLs and
 # file watchers keep working, and a symbolic link writes its target.
 # Truncating last, not on open, leaves no moment with an empty file.
-sub replace ($file, $bytes) {
-  open my $fh, "+<:raw", $file or die "$file: $!\n";
+sub replace($file, $bytes) {
+  open my $fh, '+<:raw', $file or die "$file: $!\n";
   print {$fh} $bytes or die "$file: $!\n";
   $fh->flush or die "$file: $!\n";
   truncate $fh, length $bytes or die "$file: $!\n";
@@ -419,7 +419,7 @@ sub replace ($file, $bytes) {
   close $fh or die "$file: $!\n";
 }
 
-sub perl_files ($dir) {
+sub perl_files($dir) {
   my @files;
   File::Find::find(
     {

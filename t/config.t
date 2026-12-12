@@ -14,12 +14,12 @@ use Cwd ();
 
 # A new directory tree per subtest; resolved, as perlier reports it
 my $root;
-sub fresh () {
+sub fresh() {
   $root = Cwd::abs_path(tempdir(CLEANUP => 1));
 }
 fresh();
 
-sub put ($path, $text) {
+sub put($path, $text) {
   my $file = "$root/$path";
   make_path($file =~ s{/[^/]+\z}{}r);
   open my $fh, '>', $file or die "$file: $!";

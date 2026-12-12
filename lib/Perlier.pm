@@ -15,7 +15,7 @@ use Perlier::Printer qw(print_doc);
 use Perlier::Tree;
 use Perlier::Verify;
 
-sub new ($class, %arg) {
+sub new($class, %arg) {
   my ($inc, $verify, $stable) = delete @arg{qw(inc verify check_stable)};
   return bless {
     options => { Perlier::Config::layout(%arg) },
@@ -26,20 +26,20 @@ sub new ($class, %arg) {
 }
 
 # With the options of the configuration files above $file; %arg wins
-sub for_file ($class, $file, %arg) {
+sub for_file($class, $file, %arg) {
   return $class->new(%{Perlier::Config::for_file($file)}, %arg);
 }
 
-sub options ($self) {
+sub options($self) {
   return { %{$self->{options}} };
 }
 
-sub parse ($self, $text) {
+sub parse($self, $text) {
   return Perlier::Tree->parse($text);
 }
 
 # Text in, text out (decoded characters), no checks.
-sub format_text ($self, $text) {
+sub format_text($self, $text) {
   my $o = $self->{options};
   my $f = Perlier::Formatter->new(
     src => $text,
@@ -64,7 +64,7 @@ sub format_text ($self, $text) {
 # The printer ends lines with \n; code kept as written may bring \r\n.
 # Heredocs and strings over several lines change with them: verification
 # then refuses the file.
-sub _line_endings ($out, $text, $eol) {
+sub _line_endings($out, $text, $eol) {
   $eol = $text =~ /\A[^\n]*\r\n/ ? 'crlf' : 'lf' if $eol eq 'auto';
   $out =~ s/\r\n/\n/g;
   $out =~ s/\n/\r\n/g if $eol eq 'crlf';
@@ -74,7 +74,7 @@ sub _line_endings ($out, $text, $eol) {
 # Bytes in, a Perlier::Result out. The formatted text is only offered when
 # it compiles to the same program, keeps every comment, and is stable.
 # $file, if given, is where the code lives: it is compiled as if from there.
-sub format_source ($self, $bytes, $file = undef) {
+sub format_source($self, $bytes, $file = undef) {
   my ($text, $encoding) = _decode($bytes);
   my ($out, $verbatim) = $self->format_text($text);
   my $out_bytes = Encode::encode($encoding, $out);
@@ -105,7 +105,7 @@ sub format_source ($self, $bytes, $file = undef) {
   return Perlier::Result->new(%res, status => 'formatted');
 }
 
-sub _decode ($bytes) {
+sub _decode($bytes) {
   my $copy = $bytes;
   my $text = eval { Encode::decode('UTF-8', $copy, Encode::FB_CROAK()) };
   return ($text, 'UTF-8') if defined $text;
@@ -120,33 +120,33 @@ no warnings qw(experimental::signatures);
 
 use constant STATUS => { map { $_ => $_ } qw(formatted unchanged refused) };
 
-sub new ($class, %f) {
+sub new($class, %f) {
   die "unknown status $f{status}" if !STATUS->{$f{status}};
   return bless { %f }, $class;
 }
 
-sub status ($self) {
+sub status($self) {
   return $self->{status};
 }
-sub reason ($self) {
+sub reason($self) {
   return $self->{reason};
 }
-sub output ($self) {
+sub output($self) {
   return $self->{output};
 }
-sub input ($self) {
+sub input($self) {
   return $self->{input};
 }
-sub verbatim ($self) {
+sub verbatim($self) {
   return @{$self->{verbatim}};
 }
-sub second ($self) {
+sub second($self) {
   return $self->{second};
 }
-sub is_refused ($self) {
+sub is_refused($self) {
   return $self->{status} eq 'refused';
 }
-sub changed ($self) {
+sub changed($self) {
   return $self->{status} eq 'formatted';
 }
 

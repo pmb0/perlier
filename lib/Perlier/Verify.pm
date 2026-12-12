@@ -26,12 +26,12 @@ use List::Util ();
 # Lines of warnings, plain or from a logger, before a compile error
 my $WARNING = qr/\b(?:is deprecated|is experimental)\b|\A\[[^\]]*\] /;
 
-sub new ($class, %opt) {
+sub new($class, %opt) {
   return bless { %opt }, $class;
 }
 
 # Undef when equivalent, else a short reason.
-sub differences ($self, $text, $out, $bytes, $out_bytes) {
+sub differences($self, $text, $out, $bytes, $out_bytes) {
   my $p = $self->{perlier};
   my ($tree_a, $tree_b) = map { $p->parse($_) } $text, $out;
   my $before = _opaque_parts($tree_a->root_node);
@@ -86,7 +86,7 @@ my %LIST_OPERATOR = map { $_ => 1 } qw(print printf say exec system);
 # - one word, as in Encode::KR::2022_KR, which the grammar may split
 # - a bare v-string: 1.0.0 is "\1\0\0", 1.0 . 0 is "10"
 # - a sigil before its block: $#{x}
-sub _spacing_matters ($leaves, $i) {
+sub _spacing_matters($leaves, $i) {
   my ($left, $right) = @$leaves[$i, $i + 1];
   return !!1 if $left->{text} =~ /[\w:']\z/ && $right->{text} =~ /\A[\w:']/;
   return !!1
@@ -104,13 +104,13 @@ sub _spacing_matters ($leaves, $i) {
 }
 
 # A name, of a sub or a variable; text inside quotes is none
-sub _word ($leaf) {
+sub _word($leaf) {
   return !$leaf->{literal} && $leaf->{text} =~ /(?<![\w\$])[A-Za-z_]\w*\z/;
 }
 
 # Whether leaf $i may end the filehandle of print and its kind, as in
 # `print ${fh}` or `say $1`
-sub _after_list_operator ($leaves, $i) {
+sub _after_list_operator($leaves, $i) {
   for my $k (reverse(($i > 6 ? $i - 6 : 0) .. $i - 1)) {
     my $leaf = $leaves->[$k];
     return !!0 if $leaf->{type} eq ';';
@@ -119,7 +119,7 @@ sub _after_list_operator ($leaves, $i) {
   return !!0;
 }
 
-sub _same_tokens ($root_a, $text_a, $root_b, $text_b) {
+sub _same_tokens($root_a, $text_a, $root_b, $text_b) {
   my $was = _tokens($root_a, $text_a) // return !!0;
   my $is = _tokens($root_b, $text_b) // return !!0;
   return !!0 if $was->{shape} ne $is->{shape};
@@ -136,7 +136,7 @@ sub _same_tokens ($root_a, $text_a, $root_b, $text_b) {
   return !!1;
 }
 
-sub _inside_literal ($leaves, $i) {
+sub _inside_literal($leaves, $i) {
   my $id = $leaves->[$i]{literal};
   return $id && $id == ($leaves->[$i + 1]{literal} // 0);
 }
@@ -147,7 +147,7 @@ sub _inside_literal ($leaves, $i) {
 # what lies between each two leaves. Each leaf knows the outermost literal
 # it is in. Undef for a tree with parse errors: what the grammar did not
 # understand, or made up, proves nothing.
-sub _tokens ($root, $text) {
+sub _tokens($root, $text) {
   my (@shape, @leaves, $literal, $literals);
   my @todo = ($root);
   while (defined(my $n = shift @todo)) {
@@ -254,7 +254,7 @@ sub _tokens ($root, $text) {
 
 # Words and where they start; any character but perl's whitespace is part
 # of one
-sub _words ($text) {
+sub _words($text) {
   my @words;
   push @words, [$1, $-[0]] while $text =~ /([^ \t\n\x0B\f\r]+)/g;
   return @words;
@@ -263,7 +263,7 @@ sub _words ($text) {
 # The value of a quoted string where '...' and "..." may stand for each
 # other: one in single quotes, or one in double quotes that interpolates and
 # escapes nothing. Undef for any other.
-sub _string_value ($n) {
+sub _string_value($n) {
   my $type = $n->type;
   return undef if $type !~ /\A(?:interpolated_)?string_literal\z/;
   my $text = $n->text;
@@ -274,7 +274,7 @@ sub _string_value ($n) {
   return undef;
 }
 
-sub _opaque_parts ($root) {
+sub _opaque_parts($root) {
   my %parts = (errors => 0, comment => [], pod => [], heredoc_content => []);
   my @todo = ($root);
   while (my $n = shift @todo) {
@@ -303,7 +303,7 @@ my %STOP = do {
   map { $_ => 1 } @number{qw(INT QUIT TERM HUP)};
 };
 
-sub _run (@args) {
+sub _run(@args) {
   run3 @args;
   kill $? & 127, $$ if $STOP{$? & 127};
   return;
@@ -312,7 +312,7 @@ sub _run (@args) {
 # The library paths, and the directory a module's package name says it lies
 # under: Foo/Bar.pm with `package Foo::Bar` under `.`. Without it, perl
 # would load the module's neighbours from wherever PERL5LIB has copies.
-sub _inc ($self, $bytes) {
+sub _inc($self, $bytes) {
   my @inc = @{$self->{inc} // []};
   return @inc if !defined $self->{file};
   my ($package) = $bytes =~ /^\s*package\s+([A-Za-z_]\w*(?:::\w+)*)/m;
@@ -325,7 +325,7 @@ sub _inc ($self, $bytes) {
   return (@inc, $root);
 }
 
-sub compiles ($self, $bytes) {
+sub compiles($self, $bytes) {
   my @cmd = ($^X, (map { "-I$_" } $self->_inc($bytes)), '-c', '-');
   _run(\@cmd, \$bytes, \my $out, \my $err);
   return $? == 0;
@@ -335,7 +335,7 @@ sub compiles ($self, $bytes) {
 # subs B::Deparse picks by file agree. That name is the file's own path, and
 # $0 too, so code that finds its way from there (FindBin, use lib
 # dirname(__FILE__)) compiles as when run.
-sub deparse ($self, $bytes) {
+sub deparse($self, $bytes) {
   # B::Deparse lists stubs in hash order: make it the same for both runs
   local $ENV{PERL_HASH_SEED} = 0;
   local $ENV{PERL_PERTURB_KEYS} = 0;

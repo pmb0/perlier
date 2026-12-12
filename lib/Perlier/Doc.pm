@@ -27,47 +27,47 @@ our %EXPORT_TAGS = (all => \@EXPORT_OK);
 # shouldBreak forces the group (and so every enclosing group) to break,
 # e.g. for blocks that are never printed on one line.
 # id: lets if_break and indent_if_break follow this group's layout.
-sub group ($doc, %opt) {
+sub group($doc, %opt) {
   return { t => 'group', c => $doc, brk => !!$opt{break}, id => $opt{id} };
 }
 
 my $next_id = 0;
-sub group_id () {
+sub group_id() {
   return 'g' . ++$next_id;
 }
 
 # Tries each alternative in order and takes the first that fits; the last
 # one is used, broken, when none does. Prettier uses this for "hug the
 # last argument" layouts.
-sub conditional_group (@states) {
+sub conditional_group(@states) {
   return { t => 'cgroup', states => \@states, brk => !!0 };
 }
 
 # Content and separators, alternating, as Prettier's fill: a separator
 # breaks only when the content after it does not fit on the line, so that
 # as much content as fits goes on each line.
-sub fill (@parts) {
+sub fill(@parts) {
   return { t => 'fill', parts => \@parts };
 }
 
-sub indent ($doc) {
+sub indent($doc) {
   return { t => 'indent', c => $doc };
 }
 
 # A space when flat, a newline plus indentation when broken.
-sub line () {
+sub line() {
   return { t => 'line' };
 }
 
 # Nothing when flat, a newline plus indentation when broken.
-sub softline () {
+sub softline() {
   return { t => 'line', soft => !!1 };
 }
 
 # Always a newline; breaks every enclosing group. measured: checking whether
 # what holds it fits measures the line it starts, too, not only the one it
 # ends (for alternatives of a conditional group).
-sub hardline (%opt) {
+sub hardline(%opt) {
   return [
     { t => 'line', hard => !!1, measured => !!$opt{measured} },
     break_parent(),
@@ -75,11 +75,11 @@ sub hardline (%opt) {
 }
 
 # A newline without indentation, for text that must start at column 0 (POD).
-sub literalline () {
+sub literalline() {
   return [{ t => 'line', hard => !!1, literal => !!1 }, break_parent()];
 }
 
-sub if_break ($broken, $flat = '', %opt) {
+sub if_break($broken, $flat = '', %opt) {
   return {
     t => 'if_break',
     brk => $broken,
@@ -89,21 +89,21 @@ sub if_break ($broken, $flat = '', %opt) {
 }
 
 # Indented only if the group with the given id broke.
-sub indent_if_break ($doc, $id) {
+sub indent_if_break($doc, $id) {
   return if_break(indent($doc), $doc, group => $id);
 }
 
 # Deferred until the next newline: trailing comments stay at the end of
 # their line however the rest of the line is laid out.
-sub line_suffix ($doc) {
+sub line_suffix($doc) {
   return { t => 'line_suffix', c => $doc };
 }
 
-sub break_parent () {
+sub break_parent() {
   return { t => 'break_parent' };
 }
 
-sub join_docs ($sep, @docs) {
+sub join_docs($sep, @docs) {
   my @out;
   for my $i (0 .. $#docs) {
     push @out, $sep if $i;
@@ -114,7 +114,7 @@ sub join_docs ($sep, @docs) {
 
 # The doc as printed flat, with its lines no longer able to break (Prettier's
 # removeLines). Hard lines stay.
-sub flat_doc ($doc) {
+sub flat_doc($doc) {
   return $doc if !ref $doc;
   return [map { flat_doc($_) } @$doc] if ref $doc eq 'ARRAY';
   my $t = $doc->{t};
@@ -130,7 +130,7 @@ sub flat_doc ($doc) {
 
 # Whether the doc contains a forced break, which makes any group around it
 # break as well.
-sub will_break ($doc) {
+sub will_break($doc) {
   my @todo = ($doc);
   while (@todo) {
     my $d = pop @todo;

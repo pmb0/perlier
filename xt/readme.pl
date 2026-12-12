@@ -50,7 +50,7 @@ print {$fh} $new;
 # Per example: its title, then the code as written and after perlier, one
 # above the other: side by side, two 60-column code blocks overflow
 # GitHub's 838 pixels
-sub examples () {
+sub examples() {
   my $out = '';
   for my $file (sort glob "$root/examples/*.pl") {
     my $src = slurp($file);
@@ -65,7 +65,7 @@ sub examples () {
 
 # One piece of code written two ways: perltidy keeps them apart, perlier
 # makes them one
-sub perltidy () {
+sub perltidy() {
   my ($out, %perlier) = ('');
   for my $file (sort glob "$root/examples/perltidy/*.pl") {
     my $src = slurp($file);
@@ -79,18 +79,18 @@ sub perltidy () {
   return $out . block('perlier, for both', $one);
 }
 
-sub block ($label, $code) {
+sub block($label, $code) {
   $code =~ s/\n*\z/\n/;
   return "$label:\n\n```perl\n$code```\n\n";
 }
 
-sub run ($cmd, $in) {
+sub run($cmd, $in) {
   run3 $cmd, \$in, \my $out, \my $err;
   die "@$cmd: $err" if $?;
   return $out;
 }
 
-sub slurp ($file) {
+sub slurp($file) {
   open my $fh, '<:raw', $file or die "$file: $!";
   local $/;
   return <$fh>;

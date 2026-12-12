@@ -163,7 +163,7 @@ SKIP: {
   );
 }
 
-sub slurp ($file) {
+sub slurp($file) {
   open my $fh, '<', $file or die "$file: $!";
   local $/;
   return scalar <$fh>;

@@ -16,7 +16,7 @@ my $src = @ARGV
   };
 dump_node(Perlier->new->parse($src)->root_node, 0);
 
-sub dump_node ($n, $depth) {
+sub dump_node($n, $depth) {
   my $leaf = !$n->child_count ? ' ' . ($n->text =~ s/\n/\\n/gr) : '';
   say '  ' x $depth, $n->is_named ? $n->type : "'" . $n->type . "'", $leaf;
   dump_node($_, $depth + 1) for $n->child_nodes;

@@ -64,7 +64,7 @@ for my $e (@excerpts) {
 }
 
 # perlier as of $rev, built (a revision with Build.PL)
-sub checkout ($rev) {
+sub checkout($rev) {
   my $dir = "$tmp/rev";
   make_path($dir);
   run(['git', '-C', $root, 'archive', '-o', "$tmp/rev.tar", $rev]);
@@ -74,7 +74,7 @@ sub checkout ($rev) {
 }
 
 # Formats the corpus with the perlier in @$inc (unverified) into $out
-sub format_all ($inc, $out) {
+sub format_all($inc, $out) {
   my $script = <<~'PERL';
     use v5.26;
     use warnings;
@@ -97,7 +97,7 @@ sub format_all ($inc, $out) {
 }
 
 # Changed regions of two files: [{old, new}], each with one line of context
-sub hunks ($a, $b) {
+sub hunks($a, $b) {
   run3 ['diff', '-U1', $a, $b], undef, \my $diff, \my $err;
   my @out;
   for my $hunk (split /^@@[^\n]*\n/m, $diff) {
@@ -113,7 +113,7 @@ sub hunks ($a, $b) {
   return @out;
 }
 
-sub run ($cmd) {
+sub run($cmd) {
   run3 $cmd, undef, \my $out, \my $err;
   die "@$cmd[0..1]: $err" if $?;
   return $out;

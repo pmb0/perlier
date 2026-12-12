@@ -7,7 +7,7 @@ no warnings qw(experimental::signatures); # Test2::V0 turns all warnings on
 use Perlier::Doc qw(:all);
 use Perlier::Printer qw(print_doc);
 
-sub args (@items) {
+sub args(@items) {
   return group([
     'f(',
     indent([softline(), join_docs([',', line()], @items), if_break(',')]),
@@ -101,9 +101,9 @@ subtest 'an alternative fits past a measured hardline only if what follows does'
     ['x =', indent([hardline(measured => 1), 'value_x;'])],
     'x = fallback;',
   );
-  is print_doc($doc, width => 12), "x = value_x;";
+  is print_doc($doc, width => 12), 'x = value_x;';
   is print_doc($doc, width => 10), "x =\n  value_x;";
-  is print_doc($doc, width => 9), "x = fallback;";
+  is print_doc($doc, width => 9), 'x = fallback;';
 };
 
 subtest 'indent_if_break follows another group' => sub {

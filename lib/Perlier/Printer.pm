@@ -17,7 +17,7 @@ use constant { FLAT => 0, BREAK => 1 };
 
 # Options: width, tab_width (one indentation level, and a tab's width),
 # use_tabs (indent with tabs)
-sub print_doc ($doc, %opt) {
+sub print_doc($doc, %opt) {
   my $width = $opt{width} // 80;
   my $step = $opt{tab_width} // 2;
   my $margin = $opt{use_tabs}
@@ -128,7 +128,7 @@ sub print_doc ($doc, %opt) {
 # of the rest, as Prettier's: the separator stays flat if the content after
 # it fits too. What follows the fill is not measured. The rest is the same
 # fill from a later part on: copying it each time would be quadratic.
-sub _fill ($ind, $mode, $d, $rem, $layout) {
+sub _fill($ind, $mode, $d, $rem, $layout) {
   my $from = $d->{from} // 0;
   my $parts = $d->{parts};
   my $left = @$parts - $from;
@@ -152,12 +152,12 @@ sub _fill ($ind, $mode, $d, $rem, $layout) {
 }
 
 # Width is counted in characters; the caller hands in decoded text.
-sub _advance ($pos, $text) {
+sub _advance($pos, $text) {
   my $nl = rindex $text, "\n";
   return $nl < 0 ? $pos + length $text : length($text) - $nl - 1;
 }
 
-sub _trim_trailing ($out) {
+sub _trim_trailing($out) {
   while (@$out) {
     $out->[-1] =~ s/[ \t]+\z//;
     last if length $out->[-1];
@@ -169,7 +169,7 @@ sub _trim_trailing ($out) {
 # fits in $width columns; with $must_be_flat, never if a group in it must
 # break. Stops at the first line that is broken anyway,
 # unless that line asks for the line after it to be measured, too.
-sub _fits ($next, $rest, $width, $layout, $must_be_flat = !!0) {
+sub _fits($next, $rest, $width, $layout, $must_be_flat = !!0) {
   my @todo = ($next);
   my $rest_idx = @$rest;
   while ($width >= 0) {
@@ -220,7 +220,7 @@ sub _fits ($next, $rest, $width, $layout, $must_be_flat = !!0) {
 
 # A group containing a forced break (hardline, broken group) can never be
 # flat; marking it up front keeps _fits from considering it.
-sub _propagate_breaks ($doc) {
+sub _propagate_breaks($doc) {
   # Documents nest as deep as the code does: long chains go deep
   no warnings 'recursion';
   my %seen;

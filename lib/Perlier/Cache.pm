@@ -24,7 +24,7 @@ my $MAGIC = "perlier-cache 1\n";
 my $RECORD = 36;
 my $KEEP_DAYS = 30;
 
-sub new ($class, %arg) {
+sub new($class, %arg) {
   return bless {
     dir => $arg{dir},
     warn_on_failure => $arg{warn_on_failure},
@@ -34,7 +34,7 @@ sub new ($class, %arg) {
 }
 
 # Where a user's caches go
-sub default_dir ($class) {
+sub default_dir($class) {
   my $home = $ENV{HOME} || ($^O eq 'MSWin32' ? $ENV{USERPROFILE} : undef);
   my $base =
     $ENV{XDG_CACHE_HOME} ||
@@ -48,13 +48,13 @@ sub default_dir ($class) {
   return File::Spec->catdir($base, 'perlier');
 }
 
-sub digest ($self, $bytes) {
+sub digest($self, $bytes) {
   return Digest::SHA::sha256($bytes);
 }
 
 # A name for perlier's code and these layout options, or undef when the
 # code cannot be told apart: then there is no cache.
-sub profile_id ($self, $options) {
+sub profile_id($self, $options) {
   my $code = $self->{code} //= eval { _code_identity() } // '';
   return undef if !length $code;
   my $layout = join "\0", map { "$_=$options->{$_}" } sort keys %$options;
@@ -63,7 +63,7 @@ sub profile_id ($self, $options) {
 
 # The modules perl loaded, and the compiled grammar, byte for byte: a change
 # without a new version counts too
-sub _code_identity () {
+sub _code_identity() {
   my @files = (
     (map { $INC{$_} } sort grep { m{\APerlier(?:/|\.pm\z)} } keys %INC),
     grep { m{/Perlier/} } @DynaLoader::dl_shared_objects,
@@ -75,18 +75,18 @@ sub _code_identity () {
   return $sha->hexdigest;
 }
 
-sub knows ($self, $profile, $digest) {
+sub knows($self, $profile, $digest) {
   return !!0 if !defined $self->_entries($profile)->{$digest};
   $self->_use($profile, $digest);
   return !!1;
 }
 
-sub add ($self, $profile, $digest) {
+sub add($self, $profile, $digest) {
   $self->_use($profile, $digest);
   return;
 }
 
-sub _use ($self, $profile, $digest) {
+sub _use($self, $profile, $digest) {
   my $entries = $self->_entries($profile);
   return if ($entries->{$digest} // -1) >= $self->{today};
   $entries->{$digest} = $self->{today};
@@ -95,7 +95,7 @@ sub _use ($self, $profile, $digest) {
 }
 
 # Writes the profiles that changed, merged with what other runs wrote
-sub save ($self) {
+sub save($self) {
   my @changed = sort keys %{$self->{changed} // {}};
   return if !@changed;
   my $ok = eval {
@@ -125,16 +125,16 @@ sub save ($self) {
   return;
 }
 
-sub _entries ($self, $profile) {
+sub _entries($self, $profile) {
   return $self->{entries}{$profile} //= _read($self->_file($profile));
 }
 
-sub _file ($self, $profile) {
+sub _file($self, $profile) {
   return File::Spec->catfile($self->{dir}, "$profile.cache");
 }
 
 # Anything but a cache file of this format reads as empty
-sub _read ($file) {
+sub _read($file) {
   return {} if !-f $file;
   open my $fh, '<:raw', $file or return {};
   my $bytes =
@@ -147,7 +147,7 @@ sub _read ($file) {
   return { unpack '(a32 N)*', $bytes };
 }
 
-sub _write ($dir, $file, $records) {
+sub _write($dir, $file, $records) {
   my $tmp =
     eval { File::Temp->new(DIR => $dir, SUFFIX => '.tmp') } //
     die "$dir: cannot write\n";
@@ -161,7 +161,7 @@ sub _write ($dir, $file, $records) {
   return;
 }
 
-sub _make_dir ($dir) {
+sub _make_dir($dir) {
   return if -d $dir;
   require File::Path;
   File::Path::make_path($dir, { error => \my $errors });
@@ -176,7 +176,7 @@ sub _make_dir ($dir) {
 
 # Profiles of older perliers and other options, unused for a month, and
 # what an interrupted write left
-sub _forget_old_files ($self) {
+sub _forget_old_files($self) {
   opendir my $dh, $self->{dir} or return;
   for my $name (readdir $dh) {
     my $days =

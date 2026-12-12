@@ -10,7 +10,7 @@ use File::Temp qw(tempdir);
 use Perlier::Ignore;
 
 my $dir = Cwd::abs_path(tempdir(CLEANUP => 1));
-sub put ($file, $text = "1;\n") {
+sub put($file, $text = "1;\n") {
   make_path("$dir/" . ($file =~ s{/?[^/]+\z}{}r));
   open my $fh, '>', "$dir/$file" or die $!;
   print {$fh} $text;

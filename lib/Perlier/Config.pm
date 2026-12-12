@@ -41,7 +41,7 @@ our %DEFAULTS = (
 my @EXTENSIONS = ('', '.json', '.yaml', '.yml');
 
 # perlier's options for $file, from the configuration files above it
-sub for_file ($file) {
+sub for_file($file) {
   # The directory the file is really in, `..` and symbolic links resolved
   my $dir =
     Cwd::abs_path(dirname(File::Spec->rel2abs($file))) //
@@ -56,13 +56,13 @@ sub for_file ($file) {
 }
 
 # All layout options, the defaults where %opt has none
-sub layout (%opt) {
+sub layout(%opt) {
   return (%DEFAULTS, checked(%opt));
 }
 
 # Options by perlier's names, as Perlier->new takes them: checked, with
 # true and false as perl's
-sub checked (%opt) {
+sub checked(%opt) {
   for my $key (sort keys %opt) {
     my $prettier = $PRETTIER_NAME{$key} // die "unknown option '$key'\n";
     my ($ok, $v) = $OPTIONS{$prettier}[1]->($opt{$key});
@@ -77,17 +77,17 @@ sub checked (%opt) {
 # file is read again; clear_cache forgets where they are.
 my (%nearest, %read);
 
-sub clear_cache () {
+sub clear_cache() {
   %nearest = %read = ();
   return;
 }
 
-sub _nearest ($name, $dir) {
+sub _nearest($name, $dir) {
   my $found = $nearest{$name}{$dir} //= [_find_nearest($name, $dir)];
   return $found->[0];
 }
 
-sub _find_nearest ($name, $dir) {
+sub _find_nearest($name, $dir) {
   while (1) {
     for my $ext (@EXTENSIONS) {
       my $file = File::Spec->catfile($dir, "$name$ext");
@@ -100,7 +100,7 @@ sub _find_nearest ($name, $dir) {
 }
 
 # The file's options, then those of each matching override
-sub _options_for ($config, $path) {
+sub _options_for($config, $path) {
   my $data = _read($config);
   die "$config: not a mapping\n" if ref $data ne 'HASH';
   my %opt = _translate($config, $data);
@@ -128,7 +128,7 @@ sub _options_for ($config, $path) {
   return %opt;
 }
 
-sub _translate ($config, $data) {
+sub _translate($config, $data) {
   my %opt;
   for my $key (sort keys %$data) {
     my ($name, $check) = @{$OPTIONS{$key} // next};
@@ -140,7 +140,7 @@ sub _translate ($config, $data) {
 }
 
 # JSON or YAML: an extensionless rc file may be either
-sub _read ($file) {
+sub _read($file) {
   my $stamp = join ',', (Time::HiRes::stat($file))[1, 7, 9];
   my $cached = $read{$file};
   return $cached->[1] if $cached && $cached->[0] eq $stamp;
@@ -149,7 +149,7 @@ sub _read ($file) {
   return $data;
 }
 
-sub _parse ($file) {
+sub _parse($file) {
   my $text = do {
     open my $fh, '<:raw', $file or die "$file: $!\n";
     local $/;
@@ -169,7 +169,7 @@ sub _parse ($file) {
 }
 
 # Prettier's globs: a pattern without / matches the file name anywhere
-sub _matches ($config, $patterns, $rel) {
+sub _matches($config, $patterns, $rel) {
   return !!0 if !defined $patterns;
   for my $p (ref $patterns eq 'ARRAY' ? @$patterns : $patterns) {
     die "$config: overrides: files: not a glob or a list of globs\n" if ref $p;
@@ -179,7 +179,7 @@ sub _matches ($config, $patterns, $rel) {
   return !!0;
 }
 
-sub _glob ($config, $glob) {
+sub _glob($config, $glob) {
   my $re = eval { glob_regex($glob) };
   die "$config: overrides: files: $@" if !$re;
   return $re;
@@ -187,13 +187,13 @@ sub _glob ($config, $glob) {
 
 # Each check returns (1, the value as perlier keeps it) or (0, why not)
 
-sub _positive ($v) {
+sub _positive($v) {
   return defined $v && !ref $v && $v =~ /\A[1-9][0-9]*\z/
     ? (1, 0 + $v)
     : (0, 'not a positive integer');
 }
 
-sub _boolean ($v) {
+sub _boolean($v) {
   return (1, !!$v) if JSON::PP::is_bool($v);
   return (0, 'not true or false') if !defined $v || ref $v;
   return (1, !!1) if $v =~ /\A(?:true|1)\z/;
@@ -201,7 +201,7 @@ sub _boolean ($v) {
   return (0, 'not true or false');
 }
 
-sub _one_of (@values) {
+sub _one_of(@values) {
   my %ok = map { $_ => 1 } @values;
   return sub ($v) {
     return defined $v && !ref $v && $ok{$v}
