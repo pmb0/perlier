@@ -86,7 +86,8 @@ sub data_section ($self) {
 
 # Regions left as written, for the report: [reason, first row, last row].
 sub verbatim_regions ($self) {
-  return @{$self->{verbatim}};
+  my %seen;
+  return grep { !$seen{join ',', @$_}++ } @{$self->{verbatim}};
 }
 
 sub format_tree ($self, $root) {
@@ -104,9 +105,17 @@ sub format_tree ($self, $root) {
 
 my %PRINTER;
 
+# Alternative layouts format the same node again (a hugged last item, a
+# list below its head): each node's doc is made once. Docs are values, so
+# sharing them is safe; a refusal (die) is not cached and recurs.
 sub fmt ($self, $n) {
-  my $type = $n->type;
   return $n->text if !$n->is_named;
+  my $key = $n->start_char . ':' . $n->end_char . ':' . $n->type;
+  return $self->{memo}{$key} //= $self->_fmt($n);
+}
+
+sub _fmt ($self, $n) {
+  my $type = $n->type;
   if ($type eq 'pod' || $type eq 'heredoc_content' || $type eq 'data_section') {
     die { unformattable => "$type inside an expression" };
   }
