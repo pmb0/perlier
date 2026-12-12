@@ -46,7 +46,9 @@ usage(2) if defined $opt{stdin_filepath} ? @ARGV || $opt{write} : !@ARGV;
 delete @format{grep { !defined $format{$_} } keys %format};
 
 sub usage ($code) {
-  print {$code ? *STDERR : *STDOUT} <<~'USAGE';
+  my $cache_dir = Perlier::Cache->default_dir // 'none';
+  $cache_dir =~ s/\A\Q$ENV{HOME}\E(?=\/)/~/ if $ENV{HOME};
+  my $usage = <<~'USAGE' =~ s/\{cache_dir\}/$cache_dir/r;
     Usage: perlier [options] [file/dir ...]
 
     By default, the formatted file is written to stdout. A directory stands
@@ -93,8 +95,7 @@ sub usage ($code) {
                                formatted before with the same perlier and
                                options.
       --cache-location <dir>   Where to remember which files are formatted.
-                               Defaults to perlier in the user's cache
-                               directory.
+                               Defaults to {cache_dir}.
       --stdin-filepath <path>  Format stdin as the file at <path>: with its
                                configuration, ignore files and name.
       -j, --jobs <int>         How many files are formatted at once.
@@ -105,6 +106,7 @@ sub usage ($code) {
     A change that perlier cannot prove equivalent is refused, and the file
     stays as it is (exit 2).
     USAGE
+  print {$code ? *STDERR : *STDOUT} $usage;
   exit $code;
 }
 
