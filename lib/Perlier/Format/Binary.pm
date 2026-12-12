@@ -183,6 +183,11 @@ sub binary($self, $n) {
   if (@flat == 2 && _ends_in_block($kids[0]) && will_break($first)) {
     return [$first, " $flat[0] ", $flat[1]];
   }
+  my $returned = returned_by($n);
+  $returned = undef if $returned && return_commented($returned);
+  my $lone = _lone_operator($n);
+  return _returned_lone($first, @flat, _bracketed(@kids[0, 2]))
+    if $returned && $lone;
   my @rest;
   while (@flat) {
     my ($o, $operand) = splice @flat, 0, 2;
@@ -190,9 +195,8 @@ sub binary($self, $n) {
   }
   # As Prettier's printBinaryishExpression: a lone operator keeps its right
   # operand on the line where a broken left operand closes, `}) || [];`
-  @rest = group([@rest]) if _lone_operator($n);
+  @rest = group([@rest]) if $lone;
   my $parent = $n->parent;
-  my $returned = returned_by($n);
   # Where the chain gets its own indentation, its operands align
   my $no_indent =
     $parent &&
@@ -200,17 +204,68 @@ sub binary($self, $n) {
       /^(?:assignment_expression|conditional_statement|elsif|loop_statement)$/ ||
       _after_fat_comma($n) ||
       $returned);
-  my $chain = group([$first, $no_indent ? @rest : indent(\@rest)]);
-  # As Prettier's return of a binary expression. After a comment, the
+  my $chain = [$first, $no_indent ? @rest : indent(\@rest)];
+  return group($chain) if !$returned;
+  # As Prettier's return of a binary expression, in parentheses when it
+  # breaks, but only together with its operators. After a comment, the
   # return puts it between parentheses itself.
-  return $returned && !return_commented($returned)
-    ? group([
-      if_break('('),
-      indent([softline(), $chain]),
-      softline(),
-      if_break(')'),
-    ])
-    : $chain;
+  return group([
+    if_break('('),
+    indent([softline(), @$chain]),
+    softline(),
+    if_break(')'),
+  ]);
+}
+
+# return A || B: in parentheses only when the operator breaks, each
+# operand on its own line. When they do not fit there and an operand
+# breaks inside brackets, `}) || B` or `A && f(sub {`, that operand breaks
+# instead, without parentheses (Prettier would add them).
+sub _returned_lone($left, $op, $right, $breaks_left, $breaks_right) {
+  my $parens = sub ($l, $r) {
+    return ['(', indent([$l, $left, " $op", $r, $right]), $l, ')'];
+  };
+  my $broken = sub ($doc, $breaks) {
+    return $breaks ? group($doc, break => !!1) : flat_doc($doc);
+  };
+  return best_fitting(
+    flat => [$left, " $op ", $right],
+    variants => [
+      (will_break([$left, $right])
+        ? ()
+        : flat_doc(
+          $parens->(hardline(measured => 1), hardline(measured => 1)),
+        )),
+      ($breaks_left || $breaks_right
+        ? [
+          $broken->($left, $breaks_left),
+          " $op ",
+          $broken->($right, $breaks_right && !$breaks_left),
+        ]
+        : ()),
+    ],
+    expanded => group($parens->(hardline(), hardline())),
+  );
+}
+
+my %BRACKETED = map { $_ => 1 } qw(
+  anonymous_hash_expression anonymous_array_expression
+  anonymous_subroutine_expression coderef_call_expression do_expression
+  eval_expression
+);
+
+# Whether breaking the left operand ends it, and breaking the right one
+# starts it, in brackets: either leaves the operator beside a bracket
+sub _bracketed($left, $right) {
+  $left = (kids($left))[0]
+    while $left->type =~ /\A(?:hash|array)_element_expression\z/;
+  $right = (kids($right))[-1]
+    while $right->type =~ /\A(?:unary|logical_not|refgen)_expression\z/;
+  return map {
+    $BRACKETED{$_->type} ||
+      is_call($_) ||
+      $_->type eq 'method_call_expression' && is_tok((kids($_))[-1], ')')
+  } $left, $right;
 }
 
 $PRINTER{$_} = \&binary for keys %BINARY;

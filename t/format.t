@@ -507,7 +507,8 @@ my @cases = (
       if $cond;
     IN
     return (
-      $self->is_valid && $other->is_ready
+      $self->is_valid &&
+      $other->is_ready
     );
     return (
       $self->is_valid +
@@ -523,6 +524,32 @@ my @cases = (
       $self->is_valid_and_more_and_more &&
       $x
     ) if $cond;
+    OUT
+
+  ['return: parentheses only when the operator breaks, not an operand', <<~'IN', <<~'OUT'],
+    return {
+      de => 'de_de', en => 'en_us' }->{$x} || 'de_de';
+    return f({ de => 'de_de', en => 'en_us', fr => 'fr_fr' }) || 'de';
+    return f({ de => 'de_de', en => 'en_us' }) || 'de';
+    return $self->is_valid && f(sub { g(); h() });
+    IN
+    return {
+      de => 'de_de',
+      en => 'en_us',
+    }->{$x} || 'de_de';
+    return f({
+      de => 'de_de',
+      en => 'en_us',
+      fr => 'fr_fr',
+    }) || 'de';
+    return (
+      f({ de => 'de_de', en => 'en_us' }) ||
+      'de'
+    );
+    return $self->is_valid && f(sub {
+      g();
+      h();
+    });
     OUT
 
   ['return of a list, a ternary or `or`: no parentheses', <<~'IN', <<~'OUT'],

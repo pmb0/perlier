@@ -2,6 +2,11 @@ Revision history for Perlier
 
 {{$NEXT}}
 
+    - `return` puts an operator chain in parentheses only when the
+      chain's operators break, each operand on its own line. When only an
+      operand breaks, as the hash in `return {\n...\n}->{$x} || 'de';` or
+      the call in `return $ok && f(sub {\n...\n});`, the operator stays
+      on its line and no parentheses are added. Prettier adds them there.
     - A statement modifier after a list or block that breaks, as in
       `} if COND` or `}) for LIST`, is measured from the closing line on:
       it breaks there itself, or keeps its condition's block on that line,

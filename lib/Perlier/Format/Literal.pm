@@ -47,7 +47,8 @@ sub _single_quoted($n) {
 sub multiline_literal($n) {
   return !!0 if index($n->text, "\n") < 0;
   return (
-    $VERBATIM{$n->type} || ($n->type eq 'quoted_word_list' && !qw_parts($n))
+    $VERBATIM{$n->type} ||
+    ($n->type eq 'quoted_word_list' && !qw_parts($n))
   );
 }
 
@@ -66,7 +67,9 @@ sub starts_multiline_literal($n) {
   return !!1 if multiline_literal($n);
   my @kids = grep { $_->type ne 'comment' } kids($n);
   return (
-    $n->type eq 'binary_expression' && @kids == 3 && multiline_literal($kids[2])
+    $n->type eq 'binary_expression' &&
+    @kids == 3 &&
+    multiline_literal($kids[2])
   );
 }
 
