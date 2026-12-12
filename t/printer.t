@@ -107,11 +107,12 @@ subtest 'best fitting: no flat layout when it holds a forced break' => sub {
   is print_doc($doc, width => 12), "f(sub {\n  x;\n})\n  if a_long_condition;";
 };
 
-subtest 'an alternative fits past a measured hardline only if what follows does' => sub {
+subtest 'a whole alternative fits past a hardline only if what follows does' => sub {
   my $doc = best_fitting(
     flat => 'x = value_x;',
-    variants => [['x =', indent([hardline(measured => 1), 'value_x;'])]],
+    variants => [['x =', indent([hardline(), 'value_x;'])]],
     expanded => 'x = fallback;',
+    whole => 1,
   );
   is print_doc($doc, width => 12), 'x = value_x;';
   is print_doc($doc, width => 10), "x =\n  value_x;";

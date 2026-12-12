@@ -237,10 +237,8 @@ sub _fits($next, $rest, $width, $layout, %opt) {
         : $mode;
       push @todo, [$ind, $mode, $m == BREAK ? $d->{brk} : $d->{flat}];
     } elsif ($t eq 'line' && ($mode == BREAK || $d->{hard})) {
-      if (!$d->{measured}) {
-        return !!1 if !$opt{whole} || $in_rest;
-        ($broke, $own) = (!!1, !!0);
-      }
+      return !!1 if !$opt{whole} || $in_rest;
+      ($broke, $own) = (!!1, !!0);
       $width = $layout->{width} - ($d->{literal} ? 0 : $ind);
     } elsif ($t eq 'line' && !$d->{soft}) {
       $width--;

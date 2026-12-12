@@ -321,10 +321,9 @@ $PRINTER{assignment_expression} = sub ($self, $n) {
     if !is_stage($r) || feeds_on_stage($r) || will_break([$lhs, $rhs]);
   return best_fitting(
     flat => [$lhs, ' ', $op->text, ' ', $rhs],
-    variants => [
-      [$lhs, ' ', $op->text, indent([hardline(measured => 1), flat_doc($rhs)])],
-    ],
+    variants => [[$lhs, ' ', $op->text, indent([hardline(), flat_doc($rhs)])]],
     expanded => $fluid,
+    whole => !!1,
   );
 };
 

@@ -88,14 +88,9 @@ sub softline() {
   return { t => 'line', soft => !!1 };
 }
 
-# Always a newline; breaks every enclosing group. measured: checking whether
-# what holds it fits measures the line it starts, too, not only the one it
-# ends (for variants of best_fitting).
-sub hardline(%opt) {
-  return [
-    { t => 'line', hard => !!1, measured => !!$opt{measured} },
-    break_parent(),
-  ];
+# Always a newline; breaks every enclosing group.
+sub hardline() {
+  return [{ t => 'line', hard => !!1 }, break_parent()];
 }
 
 # A newline without indentation, for text that must start at column 0 (POD).

@@ -52,7 +52,7 @@ sub postfix($self, $n) {
   my @variants = (
     # The modifier on one line below the expression
     ($one_line && !will_break($modifier)
-      ? [$expr, indent([hardline(measured => 1), flat_doc($modifier)])]
+      ? [$expr, indent([hardline(), flat_doc($modifier)])]
       : ()),
     # EXPR if any {\n...\n} @x, EXPR for f(sub {\n...\n}): the modifier
     # starts on the expression's line and breaks in its brackets, as a
@@ -65,6 +65,7 @@ sub postfix($self, $n) {
     flat => [$expr, ' ', $modifier],
     variants => \@variants,
     expanded => group([$expr, indent([line(), $modifier])]),
+    whole => !!1,
   ) if !_ends_in_list($e);
   # foo(sub {\n ...\n}) if COND: the modifier follows the closing line,
   # also when the list breaks for its length, and breaks there itself if
@@ -78,6 +79,7 @@ sub postfix($self, $n) {
       ($one_line ? [$expr, group(indent([hardline(), $modifier]))] : ()),
     ],
     expanded => [$expr, ' ', $modifier],
+    whole => !!1,
   );
 }
 
