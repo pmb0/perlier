@@ -2,6 +2,10 @@ Revision history for Perlier
 
 {{$NEXT}}
 
+    - A statement with a heredoc that shares its line with `__END__`, as
+      in `print <<EOT; __END__`, whose body perl reads from the next line,
+      stays as written: an empty line got added after the body, and the
+      file failed verification.
     - A range over a statement with a heredoc whose line holds `__END__`
       after it, as in `  1);  __END__ x` below a body, no longer takes
       `__END__` in: the data after it went missing, so verification left

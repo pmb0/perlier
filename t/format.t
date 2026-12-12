@@ -2754,6 +2754,32 @@ subtest 'a range: only the statements it touches' => sub {
   );
 };
 
+subtest 'a heredoc whose body the grammar reads as data' => sub {
+  # perl reads the body from the line after __END__; the grammar takes it
+  # for data. Kept as written, without a line break added anywhere.
+  my $verified = Perlier->new;
+  my @code = (
+    "print <<EOT;__END__\nbody\nEOT\n",
+    "my \$x=1;\r\nprint(<<EOT,1);  __END__ x\r\nbody\r\nEOT\r\ndata",
+  );
+  is(
+    [
+      map {
+        my $r = $verified->format_source($_);
+        [$r->status, $r->output, [$r->kept]];
+      } @code,
+    ],
+    [
+      ['unchanged', $code[0], []],
+      [
+        'formatted',
+        "my \$x = 1;\r\nprint(<<EOT,1);  __END__ x\r\nbody\r\nEOT\r\ndata",
+        [],
+      ],
+    ],
+  );
+};
+
 subtest 'modules from CPAN' => sub {
   my $verified = Perlier->new;
   SKIP: {

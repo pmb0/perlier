@@ -146,6 +146,20 @@ sub _heredoc_cluster($self, $kids, $i) {
   return $end;
 }
 
+# __END__ / __DATA__ $eof: the lines after it are data, byte for byte, the
+# tail; returns the rest of its own line, which ends as the code's lines do
+sub _data_after($self, $eof) {
+  my ($line, $data) =
+    substr($self->{src}, $eof->end_char) =~ /\A([^\n]*?)\r?(?:\n(.*))?\z/s;
+  $self->{tail} = $data // '';
+  push @{$self->{verbatim}}, [
+    '__END__',
+    $eof->start_row + 1,
+    $eof->tree->root_node->end_row + 1,
+  ];
+  return $line;
+}
+
 # Whether the statements of a cluster, $kids->[$from .. $to], can all be
 # formatted, with their heredoc bodies after the lines of their tokens:
 # then none of them may be kept as written, which would print bodies the
@@ -334,18 +348,8 @@ sub statements($self, $n, %opt) {
       next;
     }
     if ($type eq 'eof_marker') {
-      # __END__ / __DATA__: the lines after it are data, byte for byte;
-      # its own line ends as the code's do
-      my ($line, $data) =
-        substr($self->{src}, $k->end_char) =~ /\A([^\n]*?)\r?(?:\n(.*))?\z/s;
-      $self->{tail} = $data // '';
-      push @{$self->{verbatim}}, [
-        '__END__',
-        $k->start_row + 1,
-        $k->tree->root_node->end_row + 1,
-      ];
       push @items, {
-        doc => [$k->text . $line, hardline()],
+        doc => [$k->text, $self->_data_after($k), hardline()],
         first => $k,
         last => $k,
         kind => 'pod',
@@ -385,7 +389,25 @@ sub statements($self, $n, %opt) {
       ) {
         $cluster_end = $end;
       } else {
+        my $at = $i - 1;
         $i = ($end // $#kids) + 1;
+        # The grammar put a body after __END__ on its line, which perl
+        # reads from the next line: all as written, the line unbroken
+        if (
+          my ($eof) = grep { $_->type eq 'eof_marker' } @kids[$at .. $i - 1]
+        ) {
+          push @items, {
+            doc => [
+              $self->verbatim($k, $eof, 'heredoc'),
+              $self->_data_after($eof),
+              hardline(),
+            ],
+            first => $k,
+            last => $eof,
+            kind => 'pod',
+          };
+          last;
+        }
         my $last = $kids[$i - 1];
         # Its `;` below the terminator, which the grammar puts after the body
         $last = $kids[$i++] if $i < @kids && is_tok($kids[$i], ';');
