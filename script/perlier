@@ -397,8 +397,6 @@ sub cores () {
   return $n && $n =~ /\A(\d+)/ ? $1 : 1;
 }
 
-# Like Prettier: hidden directories and build output are not the project's
-# code
 # Written next to the file and renamed over it, so a failure leaves it whole.
 # A symbolic link stays one: what changes is the file it points to, keeping
 # its permissions.
@@ -418,6 +416,8 @@ sub perl_files ($dir) {
   File::Find::find(
     {
       no_chdir => 1,
+      # Like Prettier: hidden directories and build output are not the
+      # project's code
       preprocess => sub {
         sort grep { !/^\./ && !/^(?:blib|local|_build|node_modules)\z/ } @_;
       },
