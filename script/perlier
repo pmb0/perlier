@@ -147,6 +147,20 @@ sub setup_for($file) {
   };
 }
 
+sub job_for($file) {
+  my $job = eval {
+    +{
+      file => $file,
+      setup => setup_for($file),
+      # Only the whitespace a range keeps has tabs to measure
+      tab_width => $range && $opt{config}
+        ? Perlier::Config::tab_width($file)
+        : undef,
+    };
+  };
+  return $job || die "$file: $@";
+}
+
 # A range formats part of a file: what it leaves says nothing of the rest
 sub cache() {
   return undef if !$opt{cache} || defined $opt{stdin_filepath} || $range;
@@ -177,18 +191,14 @@ if (defined(my $path = $opt{stdin_filepath})) {
     print $bytes;
     exit 0;
   }
-  my $setup = eval { setup_for($path) } || die "$path: $@";
-  my $r = check_bytes($path, $setup, $bytes);
+  my $r = check_bytes(job_for($path), $bytes);
   print STDERR $r->{err};
   print $r->{out};
   exit $r->{exit};
 }
 
 # Every file's configuration first: a broken one stops before any write
-my @jobs = map {
-  my $file = $_;
-  { file => $file, setup => eval { setup_for($file) } || die "$file: $@" };
-}
+my @jobs = map { job_for($_) }
   grep { !$ignore->ignores($_) }
   map { -d $_ ? perl_files($_) : $_ }
   @ARGV;
@@ -289,11 +299,17 @@ sub run_job($job) {
     <$fh>;
   };
   return { %r, err => "[error] $@", exit => 2 } if !defined $bytes;
-  return check_bytes($file, $job->{setup}, $bytes);
+  return check_bytes($job, $bytes);
 }
 
-sub check_bytes($file, $setup, $bytes) {
-  my $res = $setup->{perlier}->format_source($bytes, $file, range => $range);
+sub check_bytes($job, $bytes) {
+  my ($file, $setup) = @$job{qw(file setup)};
+  my $res = $setup->{perlier}->format_source(
+    $bytes,
+    $file,
+    range => $range,
+    tab_width => $job->{tab_width},
+  );
   my %r = (
     out => '',
     err => kept_warnings($file, $res->kept),
@@ -527,7 +543,9 @@ file stays byte for byte. Offsets count characters (Unicode
 code points) of the decoded file. A range is widened to whole statements
 of the innermost block that holds it, and each is printed at the
 indentation of the line it starts on, whose whitespace stays as written,
-tabs or spaces. The result is verified as a whole;
+tabs or spaces. Measuring lines, a tab there counts as C<tab_width> of
+F<.editorconfig> columns, else a numeric C<indent_size>, else 2. The
+result is verified as a whole;
 a statement that cannot be proven stays as written, with a warning.
 
 Both may be given more than once, as pairs: the n-th C<--range-start>

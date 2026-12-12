@@ -1977,6 +1977,28 @@ subtest 'a range: only the statements it touches' => sub {
     'tabs before a run stay tabs, spaces stay spaces',
   );
 
+  # 24 columns with tabs of 2, 26 of 4, 30 of 8
+  my $narrow = Perlier->new(print_width => 26, verify => 0);
+  my $call = "sub f {\n\tg(aaaaaaaa, bbbbbbbb);\n}\n";
+  my $in_tabs = sub (@tab) {
+    return ($narrow->format_text($call, range => [10, 10], @tab))[0];
+  };
+  is(
+    [
+      $in_tabs->(),
+      $in_tabs->(tab_width => 4),
+      $in_tabs->(tab_width => 8),
+      dies { $in_tabs->(tab_width => 0) },
+    ],
+    [
+      $call,
+      $call,
+      "sub f {\n\tg(\n\t  aaaaaaaa,\n\t  bbbbbbbb,\n\t);\n}\n",
+      "tab_width: not a positive integer\n",
+    ],
+    'a kept tab counts tab_width columns, 2 by default',
+  );
+
   my $ignored_why =
     "# perlier-ignore\n# why\nsub f {\n  my \$y   =  [1,2];\n}\n";
   my $format = "format STDOUT =\n\@<<<\n\$x\n.\nprint  1;\n";

@@ -43,11 +43,11 @@ sub parse($self, $text) {
   return Perlier::Tree->parse($text);
 }
 
-# Text in, text out (decoded characters), no checks. range: see
+# Text in, text out (decoded characters), no checks. range, tab_width: see
 # format_source.
 sub format_text($self, $text, %opt) {
   my $root = $self->parse($text)->root_node;
-  my $range = _range($root, $text, $opt{range});
+  my $range = _range($root, $text, $opt{range}, $opt{tab_width});
   return $self->_render($text, $root, $range, [_unreadable($root, $range)]);
 }
 
@@ -62,6 +62,7 @@ sub _render($self, $text, $root, $range, $kept) {
     $root,
     [grep { !$kept{$_->{id}} } @{$range->{units}}],
     $keep,
+    $range->{tab_width},
   );
 }
 
@@ -86,9 +87,9 @@ sub _format($self, $text, $root, $keep) {
 # Formats only the statements of @$units (see _range) in place: each run
 # of them in one list, from where the first starts to where the last ends,
 # at the indentation of the line it starts on, made of that line's
-# whitespace as written. The rest of the text stays
-# as it is, and so do its line endings.
-sub _format_range($self, $text, $root, $units, $keep) {
+# whitespace as written, its tabs $tab columns wide. The rest of the text
+# stays as it is, and so do its line endings.
+sub _format_range($self, $text, $root, $units, $keep, $tab) {
   my @runs;
   for my $u (@$units) {
     my $last = @runs && $runs[-1][-1];
@@ -128,9 +129,9 @@ sub _format_range($self, $text, $root, $units, $keep) {
     my ($lead) = $before =~ /\A([ \t]*)/;
     my $printed = $self->_print(
       $doc,
-      indent => columns($lead),
+      indent => columns($lead, $tab),
       lead => $lead,
-      column => columns($before),
+      column => columns($before, $tab),
     );
     push @edits, [$start, $span->{end}, _line_endings($printed, $text)];
   }
@@ -219,14 +220,15 @@ sub _line_endings($out, $text) {
 # Where the file fails as a whole, the statements that fail are left as
 # written and the rest is formatted, if that passes.
 # range => [$start, $end]: format only the statements this range of the
-# text touches (see _range).
+# text touches (see _range); tab_width: how wide a tab is in the
+# indentation the range keeps, 2 by default.
 sub format_source($self, $bytes, $file = undef, %opt) {
   my ($text, $encoding) = _decode($bytes);
   my $root = $self->parse($text)->root_node;
   my $source = {
     text => $text,
     root => $root,
-    range => _range($root, $text, $opt{range}),
+    range => _range($root, $text, $opt{range}, $opt{tab_width}),
     bytes => $bytes,
     encoding => $encoding,
     verify => Perlier::Verify->new(
@@ -496,8 +498,11 @@ sub _unit_at($list, $path) {
 # end of the text. Each range touches statements by itself. Undef for no range
 # or one over all of the text: the whole file.
 #   { lists => [{ path => child indexes from the root, count => units }],
-#     units => [units of the lists that a range touches] }
-sub _range($root, $text, $ranges) {
+#     units => [units of the lists that a range touches],
+#     tab_width => $tab_width }
+sub _range($root, $text, $ranges, $tab_width) {
+  $tab_width //= 2;
+  die "tab_width: not a positive integer\n" if $tab_width !~ /\A[1-9][0-9]*\z/;
   return undef if !$ranges;
   my $length = length $text;
   my @ranges = map {
@@ -542,7 +547,7 @@ sub _range($root, $text, $ranges) {
     push @units,
       map { _in_list($all[$_], $k) } sort { $a <=> $b } keys %{$l->{touched}};
   }
-  return { lists => \@out, units => \@units };
+  return { lists => \@out, units => \@units, tab_width => $tab_width };
 }
 
 my %STATEMENT_BLOCK = map { $_ => 1 } qw(else elsif);
@@ -757,12 +762,18 @@ printed at the indentation of the line it starts on, with that line's
 whitespace as written, tabs or spaces; the rest of the text
 stays byte for byte. The result is verified as a whole.
 
+C<tab_width>: how many columns a tab in that whitespace counts for when
+measuring lines against the width, 2 by default; perlier never writes
+tabs. The command line takes it from F<.editorconfig>, as editors do:
+C<tab_width>, else a numeric C<indent_size>, else 2; C<--print-width> does
+not change it.
+
 =head2 format_text
 
   my ($text, $verbatim) = $perlier->format_text($text, range => [$start, $end]);
 
-Characters in, characters out, without verification; C<range> as for
-C<format_source>.
+Characters in, characters out, without verification; C<range> and
+C<tab_width> as for C<format_source>.
 
 =head1 LICENSE
 

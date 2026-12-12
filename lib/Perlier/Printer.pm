@@ -15,7 +15,7 @@ our @EXPORT_OK = qw(print_doc columns);
 
 use constant { FLAT => 0, BREAK => 1 };
 
-# One indentation level, and the tab stops of whitespace a range keeps
+# One indentation level
 use constant STEP => 2;
 
 # Options: width, indent (of the doc's lines, in columns), lead (the
@@ -156,10 +156,10 @@ sub _fill($ind, $mode, $d, $rem, $layout) {
   );
 }
 
-# How wide text on one line is, with tabs to the next tab stop
-sub columns($text) {
+# How wide text on one line is, with tabs to the next multiple of $tab
+sub columns($text, $tab) {
   my $col = 0;
-  $col = $_ eq "\t" ? $col + STEP - $col % STEP : $col + 1 for split //, $text;
+  $col = $_ eq "\t" ? $col + $tab - $col % $tab : $col + 1 for split //, $text;
   return $col;
 }
 

@@ -150,6 +150,34 @@ is(
       'skips .editorconfig',
   );
 
+  # A tab a range keeps is as wide as .editorconfig has it: 24 columns with
+  # tabs of 2, 30 of 8
+  $put->('tabs/.editorconfig', "[*]\ntab_width = 8\n");
+  my $call = "sub f {\n\tg(aaaaaaaa, bbbbbbbb);\n}\n";
+  my $in_range = sub ($file) {
+    run3
+      [
+        $^X,
+        'script/perlier',
+        '--stdin-filepath',
+        "$d/$file",
+        '--print-width',
+        26,
+        '--range-start',
+        10,
+        '--range-end',
+        10,
+      ],
+      \$call,
+      \my $out;
+    return $out;
+  };
+  is(
+    [$in_range->('x.pl'), $in_range->('tabs/x.pl')],
+    [$call, "sub f {\n\tg(\n\t  aaaaaaaa,\n\t  bbbbbbbb,\n\t);\n}\n"],
+    'a kept tab measured with tab_width of .editorconfig',
+  );
+
   # A broken PERLIER_PRINT_WIDTH that --print-width overrides does not stop
   # a run
   $put->('d.pl', "f(1);\n");

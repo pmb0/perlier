@@ -197,6 +197,53 @@ subtest 'a changed .editorconfig is read again' => sub {
   );
 };
 
+subtest 'tab_width: else a numeric indent_size, else 2' => sub {
+  fresh(<<~'INI');
+    root = true
+
+    [*]
+    indent_size = 4
+
+    [*.t]
+    tab_width = 8
+
+    [tabs/*]
+    indent_size = tab
+
+    [unset/*]
+    tab_width = 3
+    tab_width = unset
+
+    [bad/*]
+    tab_width = wide
+    INI
+  put('own/.editorconfig', "[*.pm]\ntab_width = 6\n");
+  put('near/.editorconfig', "[*.t]\ntab_width = 5\n");
+  put('other/.editorconfig', "root = true\n[*.pl]\nmax_line_length = 90\n");
+  my @files = qw(
+    x.pl x.t tabs/x.pl unset/x.pl bad/x.pl own/x.pm own/x.t near/x.t other/x.pl
+  );
+  is(
+    {
+      map {
+        put($_, '');
+        ($_ => Perlier::Config::tab_width("$root/$_"));
+      } @files,
+    },
+    {
+      'x.pl' => 4,
+      'x.t' => 8,
+      'tabs/x.pl' => 2,
+      'unset/x.pl' => 4,
+      'bad/x.pl' => 4,
+      'own/x.pm' => 6,
+      'own/x.t' => 8,
+      'near/x.t' => 5,
+      'other/x.pl' => 2,
+    },
+  );
+};
+
 subtest '.prettierrc and .perlierrc are not read' => sub {
   fresh();
   put('.prettierrc', "printWidth: 100\n");

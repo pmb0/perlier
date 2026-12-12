@@ -50,7 +50,10 @@ Revision history for Perlier
       as written; the rest of the file stays byte for byte. Both may be given
       more than once, as pairs, for several ranges in one run. The result is
       verified as a whole, and a statement that fails stays as written, with a
-      warning.
+      warning. A tab in that indentation counts as many columns as
+      tab_width in .editorconfig, else a numeric indent_size, else 2. From
+      Perl, it is the tab_width option of format_source and format_text,
+      per call; Perlier->new still rejects tab_width.
     - A file that fails verification is no longer refused as a whole: the
       statements that fail, found by bisection, are left as written, the rest
       is formatted, and perlier warns about each, as

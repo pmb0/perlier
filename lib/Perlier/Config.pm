@@ -7,7 +7,8 @@ no warnings qw(experimental::signatures);
 # The one setting perlier has, the line width: PERLIER_PRINT_WIDTH, else
 # max_line_length from .editorconfig, as EditorConfig reads it, else 80.
 # .editorconfig is what editors already read for the width, so a project
-# keeps it in one place for all its languages.
+# keeps it in one place for all its languages. The width of a tab comes
+# from there too, but only measures: perlier writes no tabs.
 
 use Cwd ();
 use File::Basename qw(basename dirname);
@@ -53,17 +54,33 @@ sub from_env() {
   };
 }
 
-# max_line_length of the .editorconfig sections that match $file: the
-# nearest file's last matching section wins, up to a file with
-# `root = true`. Undef where none sets it, or it is `off` or `unset`.
+# max_line_length for $file in .editorconfig (see _editorconfig)
 sub editorconfig_width($file) {
+  return _editorconfig($file, 'max_line_length');
+}
+
+# How wide a tab is in $file, as EditorConfig has it: tab_width, else a
+# numeric indent_size, else 2. perlier writes no tabs; this only measures
+# those a range keeps where it starts.
+sub tab_width($file) {
+  return (
+    _editorconfig($file, 'tab_width') //
+    _editorconfig($file, 'indent_size') //
+    2
+  );
+}
+
+# The value of $key in the .editorconfig sections that match $file: the
+# nearest file's last matching section wins, up to a file with
+# `root = true`. Undef where none sets it, or it is `unset` or not a number.
+sub _editorconfig($file, $key) {
   my $path = _real_path($file);
   for my $config (_found('.editorconfig', dirname($path))) {
     my $ec = _read($config);
     my $rel = File::Spec->abs2rel($path, dirname($config));
-    for my $section (reverse @{$ec->{sections}}) {
-      my ($re, $width) = @$section;
-      return $width || undef if $rel =~ $re;
+    for my $setting (reverse @{$ec->{settings}}) {
+      my ($re, $k, $value) = @$setting;
+      return $value || undef if $k eq $key && $rel =~ $re;
     }
     last if $ec->{root};
   }
@@ -111,12 +128,20 @@ sub _read_text($file) {
   return scalar(<$fh>) // '';
 }
 
-# { root => whether the search stops here, sections => [[regex of the
-# paths it matches, relative to the file; max_line_length, 0 for off]] },
-# only the sections that set max_line_length. What EditorConfig would not
-# read, an invalid value or glob, is skipped, as editors skip it.
+# The words each key takes besides a positive number; they mean the
+# default, as `unset` does
+my %WORDS = (
+  max_line_length => ['off'],
+  tab_width => [],
+  indent_size => ['tab'],
+);
+
+# { root => whether the search stops here, settings => [[regex of the
+# paths its section matches, relative to the file; key; value, 0 for a
+# word]] }, of the keys of %WORDS. What EditorConfig would not read, an
+# invalid value or glob, is skipped, as editors skip it.
 sub _parse_editorconfig($text) {
-  my %ec = (root => !!0, sections => []);
+  my %ec = (root => !!0, settings => []);
   my $section;
   for (split /\r?\n/, $text =~ s/\A\x{EF}\x{BB}\x{BF}//r) {
     next if /\A\s*(?:[#;]|\z)/;
@@ -130,10 +155,10 @@ sub _parse_editorconfig($text) {
       $ec{root} = $value eq 'true' if $key eq 'root';
       next;
     }
-    next if $key ne 'max_line_length';
-    my $width = $value =~ /\A(?:off|unset)\z/ ? 0 : _positive($value);
+    my $words = $WORDS{$key} or next;
+    my $n = (grep { $_ eq $value } 'unset', @$words) ? 0 : _positive($value);
     my $re = _section_regex($section);
-    push @{$ec{sections}}, [$re, $width] if defined $width && $re;
+    push @{$ec{settings}}, [$re, $key, $n] if defined $n && $re;
   }
   return \%ec;
 }

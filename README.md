@@ -127,8 +127,9 @@ meant to end ([Prettier's rationale](https://prettier.io/docs/option-philosophy)
 As in Prettier, `--range-start` and `--range-end` format only the
 statements a range touches, for editors: offsets count characters, and
 the rest of the file stays byte for byte. Where a range starts, its
-indentation stays as written, tabs included; levels inside it are two
-spaces. Given more than once, as pairs,
+indentation stays as written, tabs included (as wide as `tab_width` in
+`.editorconfig`, else a numeric `indent_size`, else 2); levels inside it
+are two spaces. Given more than once, as pairs,
 they format several ranges in one run. From Perl, it is the `range`
 option of `format_source`: `range => [[$start, $end], ...]`.
 
