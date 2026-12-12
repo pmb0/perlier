@@ -846,6 +846,11 @@ subtest verification => sub {
     );
   }
   is(
+    $verified->format_source("use autodie;\nmy %h = ('a' => 1);\n")->status,
+    'formatted',
+    'what autodie keeps in %^H differs from run to run, not in meaning',
+  );
+  is(
     $verified->format_source("f(1);   # c  \n")->status,
     'formatted',
     'spaces that end a comment may go',
