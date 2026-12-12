@@ -7,6 +7,7 @@ use JSON::PP qw(decode_json);
 use FindBin;
 
 use Perlier::Formatter;
+use Perlier::Format::Generic;
 
 # Every node type with children must have a rule: a printer of its own,
 # verbatim, or a spacing rule for generic printing. A grammar update that
@@ -27,7 +28,7 @@ my %INSIDE_VERBATIM = map { $_ => 1 } qw(
 
 my @missing = grep {
   !Perlier::Formatter::has_printer($_) &&
-    !defined Perlier::Formatter::generic_rule($_) &&
+    !defined Perlier::Format::Generic::generic_rule($_) &&
     !$INSIDE_VERBATIM{$_} &&
     $_ ne 'source_file'
 }
