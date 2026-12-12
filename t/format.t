@@ -2,6 +2,7 @@ use v5.26;
 use warnings;
 use feature qw(signatures);
 use Test2::V0;
+use File::Temp ();
 no warnings qw(experimental::signatures); # Test2::V0 turns all warnings on
 
 use Perlier;
@@ -827,6 +828,23 @@ subtest verification => sub {
     qr/\Aoriginal does not compile, cannot verify: Can't locate No/,
     'the reason is the error, not a warning before it',
   );
+  {
+    # A project without lib/: its modules under their package's path
+    my $root = File::Temp::tempdir(CLEANUP => 1);
+    mkdir "$root/Proj";
+    for (['Proj/Helper.pm', "package Proj::Helper;\nsub one { 1 }\n1;\n"]) {
+      open my $fh, '>', "$root/$_->[0]" or die;
+      print {$fh} $_->[1];
+    }
+    is(
+      $verified->format_source(
+        "package Proj::Main;\nuse Proj::Helper;\nmy \$y = \$x-1;\n1;\n",
+        "$root/Proj/Main.pm",
+      )->status,
+      'formatted',
+      'a module finds its neighbours under the path its package names',
+    );
+  }
   is(
     $verified->format_source("f(1);   # c  \n")->status,
     'formatted',

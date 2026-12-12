@@ -34,6 +34,11 @@ Revision history for Perlier
       531 unchanged files takes 0.12 s instead of 0.54 s. Entries are
       content digests per perlier and options, so renames, branch
       switches and fresh clones keep them. --no-cache, --cache-location.
+    - A module is compiled with the directory its package name says it
+      lies under on the path, so a project without lib/ loads its own
+      modules, not copies elsewhere in PERL5LIB.
+    - Files with `use charnames` or autodie were refused: their %^H holds
+      addresses that differ from run to run.
     - A comment among the arguments of a method call flattened the call
       and left `)` alone on a line; the arguments now break around it,
       as in other calls.

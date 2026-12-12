@@ -239,8 +239,24 @@ sub _run (@args) {
   return;
 }
 
+# The library paths, and the directory a module's package name says it lies
+# under: Foo/Bar.pm with `package Foo::Bar` under `.`. Without it, perl
+# would load the module's neighbours from wherever PERL5LIB has copies.
+sub _inc ($self, $bytes) {
+  my @inc = @{$self->{inc} // []};
+  return @inc if !defined $self->{file};
+  my ($package) = $bytes =~ /^\s*package\s+([A-Za-z_]\w*(?:::\w+)*)/m;
+  return @inc if !$package;
+  my $path = File::Spec->rel2abs($self->{file});
+  my $tail = '/' . ($package =~ s{::}{/}gr) . '.pm';
+  return @inc if substr($path, - length $tail) ne $tail;
+  my $root = substr($path, 0, - length $tail) || '/';
+  return @inc if grep { File::Spec->rel2abs($_) eq $root } @inc;
+  return (@inc, $root);
+}
+
 sub compiles ($self, $bytes) {
-  my @cmd = ($^X, (map { "-I$_" } @{$self->{inc}}), '-c', '-');
+  my @cmd = ($^X, (map { "-I$_" } $self->_inc($bytes)), '-c', '-');
   _run(\@cmd, \$bytes, \my $out, \my $err);
   return $? == 0;
 }
@@ -260,12 +276,14 @@ sub deparse ($self, $bytes) {
       ? ''
       : 'BEGIN { $0 = $ENV{PERLIER_FILE} }' .
         ($file =~ /["\n]/ ? "\n" : qq{\n#line 1 "$file"\n});
-  my @cmd = ($^X, (map { "-I$_" } @{$self->{inc}}), '-MO=Deparse,-p', '-');
+  my @cmd = ($^X, (map { "-I$_" } $self->_inc($bytes)), '-MO=Deparse,-p', '-');
   _run(\@cmd, \"$prelude$bytes", \my $dep, \my $err);
   return (!!0, $err =~ /\S/ ? $err : "perl exited with status @{[$? >> 8]}")
     if $?;
-  # `use re 'debug'` keeps the address of its regex engine in %^H
+  # %^H keeps addresses: of a regex engine (`use re 'debug'`), of the subs
+  # and hashes of charnames and autodie. They differ from run to run.
   $dep =~ s/(\$\^H\{'regcomp'\} = )'\d+'/$1'ADDRESS'/g;
+  $dep =~ s/(\$\^H\{'[^']*'\} = ')[A-Z]+\(0x[0-9a-f]+\)'/$1ADDRESS'/g;
   return (!!1, $dep);
 }
 

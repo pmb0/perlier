@@ -483,7 +483,9 @@ verify it. For editors. An ignored PATH prints the code as it is.
 =item -I dir
 
 Library path for compiling the code to verify it. F<lib> and F<t/lib> of
-the current directory are always searched.
+the current directory are always searched, and so is the directory a
+module lies under by its package name: F<Foo/Bar.pm> with
+C<package Foo::Bar> under F<.>.
 
 =item --no-config
 

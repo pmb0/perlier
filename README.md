@@ -38,7 +38,8 @@ perlier --stdin-filepath lib/My/App.pm < code   # editors: code as that file
 perlier checks every result. When only layout changed, its tokens show
 that; otherwise perlier compiles your code like `perl -c` does, with `lib`
 and `t/lib` on the path, and compares the op trees; `-I dir` adds to the
-path. That needs the modules your code uses: when you set `PERL5LIB` for
+path. A module's own root is found from its package name too:
+`Foo/Bar.pm` with `package Foo::Bar` puts `.` on the path. That needs the modules your code uses: when you set `PERL5LIB` for
 perlier, add to it rather than replace it. Strings, regexes, heredocs and
 POD are never touched.
 
