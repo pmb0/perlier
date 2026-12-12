@@ -41,7 +41,8 @@ sub differences ($self, $text, $out, $bytes, $out_bytes) {
   }
 
   # Code that uses __LINE__ compares it with lines perl reports (caller,
-  # die): then no statement may move, so their lines are compared too
+  # die): then no statement may move, so their lines are compared too.
+  # Elsewhere reported lines move, as with any reformatting.
   my $lines = !!@{$before->{line_tokens}};
   my ($ok_a, $dep_a) = $self->deparse($bytes, lines => $lines);
   if (!$ok_a) {
@@ -58,6 +59,15 @@ sub differences ($self, $text, $out, $bytes, $out_bytes) {
   return 'op tree differs'
     if !$lines ||
       ($self->deparse($bytes))[1] ne ($self->deparse($out_bytes))[1];
+  my @a = split /\n/, $dep_a;
+  my @b = split /\n/, $dep_b;
+  for my $i (0 .. $#a) {
+    my ($from) = $a[$i] =~ /\A#line (\d+)/ or next;
+    my ($to) = ($b[$i] // '') =~ /\A#line (\d+)/ or next;
+    return "the statement on line $from would move to $to, and the file " .
+      'compares lines with __LINE__'
+      if $from != $to;
+  }
   return 'statements would move, and the file compares lines with __LINE__';
 }
 

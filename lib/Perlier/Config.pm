@@ -100,6 +100,8 @@ sub _options_for ($config, $path) {
     my $options = $o->{options} // {};
     die "$config: overrides: options: not a mapping\n"
       if ref $options ne 'HASH';
+    die "$config: overrides: includePaths applies to the whole project\n"
+      if exists $options->{includePaths};
     %opt = (%opt, _translate($config, $options));
   }
   return %opt;
