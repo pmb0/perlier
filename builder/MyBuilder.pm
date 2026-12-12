@@ -26,6 +26,9 @@ sub ACTION_code ($self) {
   File::Find::find(sub { push @vendor, $File::Find::name if -f }, 'vendor');
   my @objects = glob 'csrc/*.o';
   unlink @objects if @objects && !$self->up_to_date(\@vendor, \@objects);
+  # The XS checks its version against lib/Perlier/Tree.pm's when loaded
+  unlink glob 'lib/Perlier/Tree.{c,o}'
+    if !$self->up_to_date(['lib/Perlier/Tree.pm'], ['lib/Perlier/Tree.o']);
   return $self->SUPER::ACTION_code;
 }
 
