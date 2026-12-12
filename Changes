@@ -19,6 +19,11 @@ Revision history for Perlier
       the next run would, changes it. Once formatted, such a file is cached
       with its statements, and --check repeats the warnings without bisecting
       again; caches of earlier versions are ignored.
+    - A statement the grammar cannot read, with an error or a missing token
+      inside, is left as written from the start, with a warning: formatted,
+      it could lose what the grammar skipped, as `match (...) {...}` of
+      Syntax::Keyword::Match came out as `match();`. Inside a package,
+      class or sub, only the statement of its body is left as written.
     - Object::Pad classes were refused when compiled for verification: the
       address of a class's META differs from run to run.
     - `for my ($k, $v) (%h) {...}` (perl 5.36) is formatted like a loop

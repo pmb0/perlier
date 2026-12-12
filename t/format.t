@@ -1557,19 +1557,17 @@ subtest verification => sub {
 };
 
 subtest 'statements that fail verification are left as written' => sub {
-  # Perlier::Test::Match makes `match` a keyword, as CPAN's
-  # Syntax::Keyword::Match does: the grammar misreads it, formatted it
-  # compiles to something else
+  # Under Perlier::Test::Tight, 2+3 is 6 and 2 + 3 is 5: formatted, the
+  # statement compiles to something else
   my $perlier = Perlier->new(inc => [File::Spec->rel2abs('t/lib')]);
   my $result = sub ($in) {
     my $r = $perlier->format_source($in);
     return [$r->status, $r->output, [$r->kept]];
   };
-  my $match = 'match ($v : eq) { case (1) { say 1 } default { say 2 } }';
-  # Without the `;`, the grammar takes the next line for part of it
+  my $match = 'say 2+3';
   my $formatted = <<~"OUT";
     use v5.26;
-    use Perlier::Test::Match;
+    use Perlier::Test::Tight;
     my \$v = 1;
     $match;
     my \@x = (1, 2);
@@ -1581,7 +1579,7 @@ subtest 'statements that fail verification are left as written' => sub {
   is(
     $result->(<<~"IN"),
       use v5.26;
-      use Perlier::Test::Match;
+      use Perlier::Test::Tight;
       my \$v   =  1;
       $match;
       my \@x = (1,2);
@@ -1607,7 +1605,7 @@ subtest 'statements that fail verification are left as written' => sub {
 
   my $nested = <<~"OUT";
     use v5.26;
-    use Perlier::Test::Match;
+    use Perlier::Test::Tight;
     package Foo {
       sub f {
         my \$v = 1;
@@ -1621,7 +1619,7 @@ subtest 'statements that fail verification are left as written' => sub {
   is(
     $result->(<<~"IN"),
       use v5.26;
-      use Perlier::Test::Match;
+      use Perlier::Test::Tight;
       package Foo {
         sub f {
           my \$v   =  1;
@@ -1644,12 +1642,12 @@ subtest 'statements that fail verification are left as written' => sub {
   );
 
   # The next run finds them anew: a result it would change is refused
-  my $input = "use v5.26;\nuse Perlier::Test::Match;\nmy \$v = 1;\n$match;\n";
+  my $input = "use v5.26;\nuse Perlier::Test::Tight;\nmy \$v = 1;\n$match;\n";
   my $again = do {
     no warnings 'redefine';
     my ($keep, $first) = (\&Perlier::_keep, 1);
-    local *Perlier::_keep = sub ($self, $source, $failed) {
-      my $found = $keep->($self, $source, $failed);
+    local *Perlier::_keep = sub ($self, $source, $failed, $broken) {
+      my $found = $keep->($self, $source, $failed, $broken);
       return $found if !$first--;
       return { %$found, output => $found->{output} =~ s/\$v = 1/\$v=1/r };
     };
@@ -1659,6 +1657,36 @@ subtest 'statements that fail verification are left as written' => sub {
     [$again->status, $again->reason, $again->second],
     ['refused', 'not idempotent', $input],
     'the result with statements left as written is formatted again',
+  );
+};
+
+subtest 'statements the grammar cannot read are left as written' => sub {
+  # Perlier::Test::Match makes `match` a keyword: perl reads it, the grammar
+  # recovers from errors in it and takes the next line along
+  my $perlier = Perlier->new(inc => [File::Spec->rel2abs('t/lib')]);
+  my $match = 'match ($v : eq) { case (1) { say 1 } default { say 2 } }';
+  my $in =
+    "use v5.26;\nuse Perlier::Test::Match;\nmy \$v   =  1;\n" .
+    "$match\nmy \$x   =  2;\nsub f {\n  my \$y   =  3;\n  $match;\n}\n";
+  my $tries = 0;
+  my $r = do {
+    no warnings 'redefine';
+    my $try = \&Perlier::_try;
+    local *Perlier::_try = sub (@args) {
+      $tries++;
+      $try->(@args);
+    };
+    $perlier->format_source($in);
+  };
+  is(
+    [$r->status, $r->output, [$r->kept], $tries],
+    [
+      'formatted',
+      $in =~ s/   =  3/ = 3/r =~ s/   =  1/ = 1/r,
+      [['parse error', 4, 5], ['parse error', 8, 8]],
+      2,
+    ],
+    'up front, each as deep down as it lies: one try, one for the next run',
   );
 };
 
@@ -1762,9 +1790,9 @@ subtest 'a range: only the statements it touches' => sub {
   );
 
   my $verified = Perlier->new(inc => [File::Spec->rel2abs('t/lib')]);
-  my $match = 'match ($v : eq) { case (1) { say 1 } default { say 2 } };';
+  my $match = 'say 2+3;';
   my $code =
-    "use v5.26;\nuse Perlier::Test::Match;\nmy  \$v=1;\n" .
+    "use v5.26;\nuse Perlier::Test::Tight;\nmy  \$v=1;\n" .
     "sub f {\n  my  \$w=1;\n  $match\n}\nmy  \$z=3;\n";
   my $r = $verified->format_source($code, undef, range => [
     index($code, 'sub f'),
@@ -1795,7 +1823,7 @@ subtest 'modules from CPAN' => sub {
       [
         'formatted',
         "use v5.26;\nuse Syntax::Keyword::Match;\nmy \$v = 1;\n$match\n",
-        [['formatted code does not compile', 4, 4]],
+        [['parse error', 4, 4]],
       ],
       'a keyword the grammar misreads stays as written',
     );

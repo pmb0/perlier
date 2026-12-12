@@ -168,9 +168,9 @@ SKIP: {
   # A statement that fails verification stays as written, with a warning;
   # the rest is written, and --check then finds nothing to change
   my $d = tempdir(CLEANUP => 1);
-  my $match = 'match ($v : eq) { case (1) { say 1 } default { say 2 } };';
+  my $match = 'say 2+3;';
   open my $fh, '>', "$d/m.pl" or die;
-  print {$fh} "use v5.26;\nuse Perlier::Test::Match;\nmy \$v=1;\n$match\n";
+  print {$fh} "use v5.26;\nuse Perlier::Test::Tight;\nmy \$v=1;\n$match\n";
   close $fh;
   my $warn = "[warn] $d/m.pl:4: left as written: op tree differs\n";
   my @runs = map {
@@ -196,7 +196,7 @@ SKIP: {
         $warn,
         0,
       ],
-      "use v5.26;\nuse Perlier::Test::Match;\nmy \$v = 1;\n$match\n",
+      "use v5.26;\nuse Perlier::Test::Tight;\nmy \$v = 1;\n$match\n",
     ],
     'statements left as written: a warning each, the rest formatted',
   );
@@ -392,10 +392,10 @@ subtest 'the cache: formatted contents are not formatted again' => sub {
 
   # Statements left as written: the warnings come from the cache. Away from
   # t/lib, the file would not even compile for a verification.
-  my $match = 'match ($v : eq) { case (1) { say 1 } default { say 2 } };';
+  my $match = 'say 2+3;';
   $put->(
     'm.pl',
-    "use v5.26;\nuse Perlier::Test::Match;\nmy \$v = 1;\n$match\n",
+    "use v5.26;\nuse Perlier::Test::Tight;\nmy \$v = 1;\n$match\n",
   );
   my $warn = "[warn] $d/m.pl:4: left as written: op tree differs\n";
   my $first = $run->('--check', "$d/m.pl");

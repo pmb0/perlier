@@ -165,6 +165,14 @@ is_missing(self)
   OUTPUT:
     RETVAL
 
+bool
+has_error(self)
+    SV *self
+  CODE:
+    RETVAL = ts_node_has_error(node_raw(aTHX_ array_of(aTHX_ self)));
+  OUTPUT:
+    RETVAL
+
 UV
 child_count(self)
     SV *self

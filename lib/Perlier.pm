@@ -246,11 +246,14 @@ sub format_source($self, $bytes, $file = undef, %opt) {
       file => $file,
     ),
   };
-  my $try = $self->_try($source, []);
+  my @broken = _broken(
+    $source->{range} ? @{$source->{range}{units}} : _units($root),
+  );
+  my $try = $self->_try($source, \@broken);
   if (defined $try->{why} && !Perlier::Verify->about_original($try->{why})) {
-    $try = $self->_keep($source, $try);
-    $try = $self->_again($try, $file) if !$opt{_again} && !$source->{range};
+    $try = $self->_keep($source, $try, \@broken);
   }
+  $try = $self->_again($try, $file) if !$opt{_again} && !$source->{range};
   my %res = (
     input => $bytes,
     output => $try->{output},
@@ -353,19 +356,22 @@ sub _keys(@nodes) {
 # more verifications than finding about MOST_KEPT statements would.
 use constant MOST_KEPT => 4;
 
-sub _keep($self, $source, $failed) {
-  my @units = $source->{range}
+# @$broken: statements the grammar cannot read, as written in $failed too
+sub _keep($self, $source, $failed, $broken) {
+  my %broken = map { $_->{id} => 1 } @$broken;
+  my @units = grep { !$broken{$_->{id}} } $source->{range}
     ? @{$source->{range}{units}}
     : _units($source->{root});
   return $failed if !@units;
   my $n = scalar map { ($_, _inner($_)) } @units;
   my $limit = 3 + MOST_KEPT * (2 * length(sprintf '%b', $n) + 2);
-  my ($runs, %tried) = (0, '' => $failed);
+  my ($runs, %tried) = (0, join(',', sort keys %broken) => $failed);
   my $test = sub ($kept) {
-    my $id = join ',', sort map { $_->{id} } @$kept;
+    my @all = (@$broken, @$kept);
+    my $id = join ',', sort map { $_->{id} } @all;
     return $tried{$id} //= do {
       die { over_budget => 1 } if ++$runs > $limit;
-      $self->_try($source, $kept);
+      $self->_try($source, \@all);
     };
   };
   my $result = eval {
@@ -385,9 +391,17 @@ sub _keep($self, $source, $failed) {
       @kept = (@rest, @found);
       push @todo, grep { _inner($_) } @found;
     }
-    @kept = sort { $a->{node}->start_char <=> $b->{node}->start_char } @kept;
     my $final = $test->(\@kept);
-    defined $final->{why} ? undef : { %$final, kept => \@kept };
+    defined $final->{why}
+      ? undef
+      : {
+        %$final,
+        kept => [
+          sort { $a->{node}->start_char <=> $b->{node}->start_char }
+            @$broken,
+            @kept,
+        ],
+      };
   };
   return $result // $failed if !$@;
   die $@ if ref $@ ne 'HASH' || !$@->{over_budget};
@@ -441,6 +455,22 @@ sub _units($node, @path) {
     push @units, { node => $k, path => \@at, id => join('.', @at) };
   }
   return @units;
+}
+
+# The statements of @units that the grammar cannot read, each as deep down
+# as the error lies: formatted, they would lose what it skipped
+sub _broken(@units) {
+  return map {
+    my $node = $_->{node};
+    my @inner = _inner($_);
+    my $outside =
+      grep { $_->type ne 'block' && $_->has_error } $node->child_nodes;
+    !$node->has_error
+      ? ()
+      : @inner && !$outside
+        ? _broken(@inner)
+        : { %$_, why => 'parse error' };
+  } @units;
 }
 
 # The statements of a package's, class's or sub's body
