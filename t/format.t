@@ -914,6 +914,21 @@ my @cases = (
     my $d = $x - 1;
     OUT
 
+  ['for with two variables breaks like for with one', <<~'IN', <<~'OUT'],
+    foreach my ( $k , $v ) ( %h ) { say $k }
+    for my ($key, $value) (first($aaaa), second($bbbb)) { say $k }
+    IN
+    foreach my ($k, $v) (%h) {
+      say $k;
+    }
+    for my ($key, $value) (
+      first($aaaa),
+      second($bbbb),
+    ) {
+      say $k;
+    }
+    OUT
+
   ['a modulus after print is no filehandle and a hash', <<~'IN', <<~'OUT'],
     print $x%2;
     say $x %$y, 3;

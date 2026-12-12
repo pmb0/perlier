@@ -2030,21 +2030,30 @@ $PRINTER{else} = \&_conditional;
 
 $PRINTER{loop_statement} = \&_conditional;
 
-# for my $x (LIST) {...}: the list breaks like a call's arguments
+# for my $x (LIST) {...}: the list breaks like a call's arguments. The
+# variables of `for my ($k, $v) (%h)` stay on the line.
 $PRINTER{for_statement} = sub ($self, $n) {
   my @kids = kids($n);
-  my ($open) = grep { is_tok($kids[$_], '(') } 0 .. $#kids;
+  my ($open) = grep { is_tok($kids[$_], '(') } reverse 0 .. $#kids;
+  my ($close) = grep { is_tok($kids[$_], ')') } reverse 0 .. $#kids;
   return $self->generic($n)
     if !defined $open ||
+      $close < $open ||
       $kids[-1]->type ne 'block' ||
       grep { $_->type eq 'comment' } @kids[0 .. $open];
+  my $head = '';
+  for my $k (@kids[0 .. $open - 1]) {
+    my $tight =
+      $head eq '' || $head =~ /\($/ || is_tok($k, ',') || is_tok($k, ')');
+    $head .= ($tight ? '' : ' ') . $k->text;
+  }
   return [
-    join(' ', map { $_->text } @kids[0 .. $open - 1]),
+    $head,
     ' ',
     $self->list_doc(
       '(',
       ')',
-      [inside($n, '(', ')')],
+      [@kids[$open + 1 .. $close - 1]],
       trailing_comma => 1,
       hug => 1,
     ),
