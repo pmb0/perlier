@@ -27,9 +27,9 @@ perlier lib/My/App.pm        # print the formatted file
 ```
 
 To check the result, perlier compiles your code like `perl -c` does, with
-`lib` and `t/lib` on the path; `-I dir` adds more. `# perlier-ignore` keeps the next
-statement as written. Strings, regexes, heredocs and POD are never touched.
-`--width N` changes the line width.
+`lib` and `t/lib` on the path; `-I dir` adds more. `# perlier-ignore` keeps
+the next statement as written. Strings, regexes, heredocs and POD are never
+touched. `--width N` changes the line width.
 
 ### pre-commit hook
 
