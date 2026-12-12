@@ -1679,8 +1679,8 @@ subtest 'statements that fail verification are left as written' => sub {
   my $again = do {
     no warnings 'redefine';
     my ($keep, $first) = (\&Perlier::_keep, 1);
-    local *Perlier::_keep = sub ($self, $source, $failed, $broken) {
-      my $found = $keep->($self, $source, $failed, $broken);
+    local *Perlier::_keep = sub ($self, $source, $failed) {
+      my $found = $keep->($self, $source, $failed);
       return $found if !$first--;
       return { %$found, output => $found->{output} =~ s/\$v = 1/\$v=1/r };
     };
@@ -1716,10 +1716,10 @@ subtest 'statements the grammar cannot read are left as written' => sub {
     [
       'formatted',
       $in =~ s/   =  3/ = 3/r =~ s/   =  1/ = 1/r,
-      [['parse error', 4, 5], ['parse error', 8, 8]],
-      2,
+      [['op tree differs', 4, 5], ['op tree differs', 8, 8]],
+      8,
     ],
-    'up front, each as deep down as it lies: one try, one for the next run',
+    'each as deep down as it lies, found among those the grammar cannot read',
   );
 
   is(
@@ -1892,7 +1892,7 @@ subtest 'modules from CPAN' => sub {
       [
         'formatted',
         "use v5.26;\nuse Syntax::Keyword::Match;\nmy \$v = 1;\n$match\n",
-        [['parse error', 4, 4]],
+        [['formatted code does not compile', 4, 4]],
       ],
       'a keyword the grammar misreads stays as written',
     );

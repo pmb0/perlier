@@ -254,10 +254,9 @@ sub format_source($self, $bytes, $file = undef, %opt) {
       file => $file,
     ),
   };
-  my @broken = _unreadable($root, $source->{range});
-  my $try = $self->_try($source, \@broken);
+  my $try = $self->_try($source, []);
   if (defined $try->{why} && !Perlier::Verify->about_original($try->{why})) {
-    $try = $self->_keep($source, $try, \@broken);
+    $try = $self->_keep($source, $try);
   }
   $try = $self->_again($try, $file) if !$opt{_again} && !$source->{range};
   my %res = (
@@ -362,26 +361,28 @@ sub _keys(@nodes) {
 # more verifications than finding about MOST_KEPT statements would.
 use constant MOST_KEPT => 4;
 
-# @$broken: statements the grammar cannot read, as written in $failed too
-sub _keep($self, $source, $failed, $broken) {
-  my %broken = map { $_->{id} => 1 } @$broken;
-  my @units = grep { !$broken{$_->{id}} } $source->{range}
+# Statements the grammar cannot read are the likely culprits: if leaving
+# them as written passes, only they are searched.
+sub _keep($self, $source, $failed) {
+  my @units = $source->{range}
     ? @{$source->{range}{units}}
     : _units($source->{root});
   return $failed if !@units;
+  my @broken = _broken(@units);
   my $n = scalar map { ($_, _inner($_)) } @units;
   my $limit = 3 + MOST_KEPT * (2 * length(sprintf '%b', $n) + 2);
-  my ($runs, %tried) = (0, join(',', sort keys %broken) => $failed);
+  my ($runs, %tried) = (0, '' => $failed);
   my $test = sub ($kept) {
-    my @all = (@$broken, @$kept);
-    my $id = join ',', sort map { $_->{id} } @all;
+    my $id = join ',', sort map { $_->{id} } @$kept;
     return $tried{$id} //= do {
       die { over_budget => 1 } if ++$runs > $limit;
-      $self->_try($source, \@all);
+      $self->_try($source, $kept);
     };
   };
   my $result = eval {
-    return undef if defined $test->(\@units)->{why};
+    my $suspects = @broken && !defined $test->(\@broken)->{why};
+    @units = @broken if $suspects;
+    return undef if !$suspects && defined $test->(\@units)->{why};
     my @kept = $self->_search(\@units, [], $failed->{why}, $test);
     my @todo = grep { _inner($_) } @kept;
     while (my $unit = shift @todo) {
@@ -403,9 +404,7 @@ sub _keep($self, $source, $failed, $broken) {
       : {
         %$final,
         kept => [
-          sort { $a->{node}->start_char <=> $b->{node}->start_char }
-            @$broken,
-            @kept,
+          sort { $a->{node}->start_char <=> $b->{node}->start_char } @kept,
         ],
       };
   };
