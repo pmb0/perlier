@@ -134,6 +134,12 @@ to the file, where the modules your code uses are, as with `-I`:
 includePaths: [local/lib/perl5, xt/lib]
 ```
 
+As in Prettier, `--range-start` and `--range-end` format only the
+statements a range touches, for editors: offsets count characters, and
+the rest of the file stays byte for byte. Given more than once, as pairs,
+they format several ranges in one run. From Perl, it is the `range`
+option of `format_source`: `range => [[$start, $end], ...]`.
+
 ## Examples
 
 <!-- examples:start -->

@@ -201,6 +201,73 @@ SKIP: {
   );
 }
 
+{
+  # --range-start/--range-end: only the statements the range touches
+  my $d = tempdir(CLEANUP => 1);
+  my $code = "my  \$a=1;\nmy  \$b=2;\nmy  \$c=3;\n";
+  my ($start, $end) = (index($code, '$b'), index($code, '$b') + 1);
+  my @range = ('--no-cache', '--range-start', $start, '--range-end', $end);
+  my $formatted = "my  \$a=1;\nmy \$b = 2;\nmy  \$c=3;\n";
+  open my $fh, '>', "$d/r.pl" or die;
+  print {$fh} $code;
+  close $fh;
+  my $run = sub ($in, @args) {
+    run3 [$^X, 'script/perlier', @range, @args], $in, \my $out, \my $err;
+    return [$out, $err, $? >> 8];
+  };
+  is(
+    [
+      $run->(undef, "$d/r.pl"),
+      $run->(\$code, '--stdin-filepath', "$d/new.pl"),
+      $run->(undef, '--check', "$d/r.pl"),
+      $run->(undef, '--write', "$d/r.pl"),
+      slurp("$d/r.pl"),
+      $run->(undef, '--check', "$d/r.pl"),
+      $run->(undef, '--range-start', 1, '--range-end', 0, "$d/r.pl")->[2],
+      $run->(\$code, '--range-start', 0, '--stdin-filepath', "$d/new.pl")->[2],
+      $run->(
+        \$code,
+        '--range-start',
+        0,
+        '--range-end',
+        3,
+        '--stdin-filepath',
+        "$d/new.pl",
+      )->[0],
+      $run->(undef, "$d/r.pl", "$d/r.pl")->[2],
+    ],
+    [
+      [$formatted, '', 0],
+      [$formatted, '', 0],
+      [
+        "Checking formatting...\n",
+        "[warn] $d/r.pl\n" .
+          "[warn] Code style issues found in the above file. Run perlier --write to fix.\n",
+        1,
+      ],
+      ["$d/r.pl\n", '', 0],
+      $formatted,
+      [
+        "Checking formatting...\nAll matched files use perlier code style!\n",
+        '',
+        0,
+      ],
+      2,
+      2,
+      "my \$a = 1;\nmy \$b = 2;\nmy  \$c=3;\n",
+      2,
+    ],
+    'a range formats its statements, also from stdin, for --check and --write; ' .
+      'several pair up, and with one file only',
+  );
+  run3 [$^X, 'script/perlier', '--help'], undef, \my $help;
+  like(
+    $help,
+    qr/--range-start .*may be given\s+more than once/s,
+    '--help names --range-start, which may be given more than once',
+  );
+}
+
 sub slurp($file) {
   open my $fh, '<', $file or die "$file: $!";
   local $/;

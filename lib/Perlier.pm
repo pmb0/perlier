@@ -8,6 +8,7 @@ use version;
 our $VERSION = version->declare('1.1.0');
 
 use Encode ();
+use List::Util ();
 
 use Perlier::Config;
 use Perlier::Formatter;
@@ -38,33 +39,179 @@ sub parse($self, $text) {
   return Perlier::Tree->parse($text);
 }
 
-# Text in, text out (decoded characters), no checks.
-sub format_text($self, $text) {
-  return $self->_format($text, {});
+# Text in, text out (decoded characters), no checks. range: see
+# format_source.
+sub format_text($self, $text, %opt) {
+  my $root = $self->parse($text)->root_node;
+  return $self->_render($text, $root, _range($root, $text, $opt{range}), []);
+}
+
+# The text with the statements of $range (see _range; all if undef)
+# formatted, except the units of @$kept
+sub _render($self, $text, $root, $range, $kept) {
+  my $keep = _keys(map { $_->{node} } @$kept);
+  return $self->_format($text, $root, $keep) if !$range;
+  my %kept = map { $_->{id} => 1 } @$kept;
+  return $self->_format_range(
+    $text,
+    $root,
+    [grep { !$kept{$_->{id}} } @{$range->{units}}],
+    $keep,
+  );
 }
 
 # $keep: the statements to leave as written, by Perlier::Formatter::key
-sub _format($self, $text, $keep) {
+sub _formatter($self, $text, $keep) {
   my $o = $self->{options};
-  my $f = Perlier::Formatter->new(
+  return Perlier::Formatter->new(
     src => $text,
     trailing_comma => $o->{trailing_comma} ne 'none',
     bracket_spacing => $o->{bracket_spacing},
     keep => $keep,
   );
-  my $doc = $f->format_tree($self->parse($text)->root_node);
-  my $out = print_doc(
+}
+
+# indent, column: see Perlier::Printer
+sub _print($self, $doc, %at) {
+  my $o = $self->{options};
+  return print_doc(
     $doc,
     width => $o->{print_width},
     tab_width => $o->{tab_width},
     use_tabs => $o->{use_tabs},
+    %at,
   );
+}
+
+sub _format($self, $text, $root, $keep) {
+  my $f = $self->_formatter($text, $keep);
+  my $out = $self->_print($f->format_tree($root));
   # The data section is the program's input, not code: its bytes stay
   my $data = length($f->data_section // '');
   my $code = substr $out, 0, length($out) - ($data ? $data + 1 : 0);
   my $tail = substr $out, length $code;
-  $out = _line_endings($code, $text, $o->{end_of_line}) . $tail;
+  $out = _line_endings($code, $text, $self->{options}{end_of_line}) . $tail;
   return ($out, [$f->verbatim_regions]);
+}
+
+# Formats only the statements of @$units (see _range) in place: each run
+# of them in one list, from where the first starts to where the last ends,
+# at the indentation of the line it starts on. The rest of the text stays
+# as it is, and so do its line endings.
+sub _format_range($self, $text, $root, $units, $keep) {
+  my @runs;
+  for my $u (@$units) {
+    my $last = @runs && $runs[-1][-1];
+    my $next =
+      $last &&
+      $last->{list} == $u->{list} &&
+      $last->{path}[0] + 1 == $u->{path}[0];
+    $next ? push(@{$runs[-1]}, $u) : push(@runs, [$u]);
+  }
+  # Where each run reaches, in file order. Widened, runs of one list may
+  # meet: they are one. A run inside another is formatted with it.
+  my @spans;
+  for my $span (
+    sort { $a->{start} <=> $b->{start} } map { _span($text, $_) } @runs,
+  ) {
+    my $last = @spans && $spans[-1];
+    if ($last && $span->{start} < $last->{end}) {
+      next if $span->{end} <= $last->{end} && $span->{list} != $last->{list};
+      die "overlapping ranges of different lists\n"
+        if $span->{list} != $last->{list};
+      $last->{to} = $span->{to} if $span->{to} > $last->{to};
+      $last->{end} = $span->{end} if $span->{end} > $last->{end};
+      next;
+    }
+    push @spans, $span;
+  }
+  my (@edits, @verbatim);
+  for my $span (@spans) {
+    my $f = $self->_formatter($text, $keep);
+    my @kids = @{$span->{kids}}[$span->{from} .. $span->{to}];
+    my $doc = $f->format_statements($root, $span->{list_node}, \@kids);
+    push @verbatim, $f->verbatim_regions;
+    next if !defined $doc;
+    my $start = $span->{start};
+    my $line = rindex($text, "\n", $start - 1) + 1;
+    my $before = substr $text, $line, $start - $line;
+    my ($lead) = $before =~ /\A([ \t]*)/;
+    my $printed = $self->_print(
+      $doc,
+      indent => $self->_columns($lead),
+      column => $self->_columns($before),
+    );
+    push @edits, [$start, $span->{end}, _line_endings($printed, $text, 'auto')];
+  }
+  my $out = $text;
+  # From the end, so that the positions before stay where they were
+  for my $edit (reverse @edits) {
+    substr $out, $edit->[0], $edit->[1] - $edit->[0], $edit->[2];
+  }
+  return ($out, \@verbatim);
+}
+
+# What a run of statements reaches, as children of its list: from what
+# shares a line with it and has a heredoc, or a perlier-ignore comment
+# before it, to its semicolon, the bodies of its heredocs, and what the
+# grammar could not read after it, which statements() keeps with it
+sub _span($text, $run) {
+  my $list = $run->[0]{node}->parent;
+  my @kids = $list->child_nodes;
+  my ($from, $to) = map {
+    my $key = Perlier::Formatter::key($_->{node});
+    List::Util::first { Perlier::Formatter::key($kids[$_]) eq $key } 0 ..
+      $#kids;
+  } $run->[0], $run->[-1];
+  # A statement with a heredoc owns the next line: what follows it on its
+  # line goes with it
+  my $moved = 1;
+  while ($moved) {
+    $moved = 0;
+    my $row = $kids[$from]->start_row;
+    for (my $k = $from - 1; $k >= 0 && $kids[$k]->end_row == $row; $k--) {
+      ($from, $moved) = ($k, 1) if _has_heredoc($kids[$k]);
+    }
+  }
+  $from-- if $from > 0 && _ignores($kids[$from - 1]);
+  $to++
+    while $to < $#kids &&
+      ($kids[$to + 1]->type =~ /\A(?:;|heredoc_content|ERROR)\z/ ||
+        $kids[$to + 1]->is_missing);
+  my $end = $kids[$to]->end_char;
+  # A heredoc's terminator holds the \r of its line ending, which the
+  # printed text does not end with: it stays
+  $end-- if substr($text, $end - 1, 2) eq "\r\n";
+  return {
+    list => $run->[0]{list},
+    list_node => $list,
+    kids => \@kids,
+    from => $from,
+    to => $to,
+    start => $kids[$from]->start_char,
+    end => $end,
+  };
+}
+
+sub _ignores($node) {
+  return $node->type eq 'comment' && $node->text =~ /^#\s*perlier-ignore\b/;
+}
+
+sub _has_heredoc($node) {
+  my @todo = ($node);
+  while (my $n = shift @todo) {
+    return !!1 if $n->type =~ /heredoc_token\z/;
+    push @todo, $n->child_nodes;
+  }
+  return !!0;
+}
+
+# How wide text on one line is, with tabs to the next tab stop
+sub _columns($self, $lead) {
+  my $tab = $self->{options}{tab_width};
+  my $col = 0;
+  $col = $_ eq "\t" ? $col + $tab - $col % $tab : $col + 1 for split //, $lead;
+  return $col;
 }
 
 # The printer ends lines with \n; code kept as written may bring \r\n.
@@ -82,10 +229,15 @@ sub _line_endings($out, $text, $eol) {
 # $file, if given, is where the code lives: it is compiled as if from there.
 # Where the file fails as a whole, the statements that fail are left as
 # written and the rest is formatted, if that passes.
-sub format_source($self, $bytes, $file = undef) {
+# range => [$start, $end]: format only the statements this range of the
+# text touches (see _range).
+sub format_source($self, $bytes, $file = undef, %opt) {
   my ($text, $encoding) = _decode($bytes);
+  my $root = $self->parse($text)->root_node;
   my $source = {
     text => $text,
+    root => $root,
+    range => _range($root, $text, $opt{range}),
     bytes => $bytes,
     encoding => $encoding,
     verify => Perlier::Verify->new(
@@ -120,31 +272,60 @@ sub format_source($self, $bytes, $file = undef) {
   );
 }
 
-# The result with the statements of @$kept (units, see _units) left as
-# written, and why it fails, if it does
+# The result with the units of @$kept (see _units) left as written, and
+# why it fails, if it does
 sub _try($self, $source, $kept) {
-  my ($text, $bytes) = @$source{qw(text bytes)};
-  my ($out, $verbatim) = $self->_format(
-    $text,
-    _keys(map { $_->{node} } @$kept),
-  );
+  my ($text, $bytes, $range) = @$source{qw(text bytes range)};
+  my ($out, $verbatim) = $self->_render($text, $source->{root}, $range, $kept);
   my $out_bytes = Encode::encode($source->{encoding}, $out);
   my %try = (output => $out_bytes, verbatim => $verbatim, kept => $kept);
   return \%try if $out_bytes eq $bytes || !$self->{verify};
 
   # Code left as written is often code the grammar misreads, and may come
-  # out differently the next time: worth checking whatever the options.
-  # The same statements stay as written in the result, as they fail again.
-  if ($self->{check_stable} || @$kept) {
-    my $root = @$kept && $self->parse($out)->root_node;
-    my @same = map { _unit_at($root, $_->{path}) } @$kept;
-    return { %try, why => 'not idempotent' } if grep { !defined } @same;
-    my ($again) = $self->_format($out, _keys(@same));
+  # out differently the next time; so may a range, formatted in place:
+  # worth checking whatever the options. The same statements stay as
+  # written in the result, as they fail again.
+  if ($self->{check_stable} || @$kept || $range) {
+    my $root = $self->parse($out)->root_node;
+    my ($same_range, $same_kept) = _same($root, $range, $kept);
+    return { %try, why => 'not idempotent' } if !$same_kept;
+    my ($again) = $self->_render($out, $root, $same_range, $same_kept);
     return { %try, why => 'not idempotent', second => $again }
       if $again ne $out;
   }
   my $why = $source->{verify}->differences($text, $out, $bytes, $out_bytes);
   return { %try, why => $why };
+}
+
+# $range and @$kept in the result, whose tree is $root; nothing if its
+# statements are not those of the original. The text before each list of a
+# range is the same, so the same child indexes lead there.
+sub _same($root, $range, $kept) {
+  my @lists;
+  my $same_range;
+  if ($range) {
+    for my $list (@{$range->{lists}}) {
+      my $node = _node_at($root, $list->{path}) // return;
+      my @units = _units($node);
+      return if @units != $list->{count};
+      push @lists, { node => $node, units => \@units };
+    }
+    $same_range = {
+      %$range,
+      units => [
+        map {
+          _in_list($lists[$_->{list}]{units}[$_->{path}[0]], $_->{list})
+        } @{$range->{units}},
+      ],
+    };
+  }
+  my @same_kept;
+  for my $unit (@$kept) {
+    my $list = defined $unit->{list} ? $lists[$unit->{list}]{node} : $root;
+    my $node = _unit_at($list, $unit->{path}) // return;
+    push @same_kept, { %$unit, node => $node };
+  }
+  return ($same_range, \@same_kept);
 }
 
 sub _keys(@nodes) {
@@ -162,7 +343,9 @@ sub _keys(@nodes) {
 use constant MOST_KEPT => 4;
 
 sub _keep($self, $source, $failed) {
-  my @units = _units($self->parse($source->{text})->root_node);
+  my @units = $source->{range}
+    ? @{$source->{range}{units}}
+    : _units($source->{root});
   return $failed if !@units;
   my $n = scalar map { ($_, _inner($_)) } @units;
   my $limit = 3 + MOST_KEPT * (2 * length(sprintf '%b', $n) + 2);
@@ -253,14 +436,159 @@ sub _units($node, @path) {
 sub _inner($unit) {
   return if !$HAS_BODY{$unit->{node}->type};
   my ($body) = grep { $_->type eq 'block' } $unit->{node}->child_nodes;
-  return $body ? _units($body, @{$unit->{path}}) : ();
+  return if !$body;
+  my @inner = _units($body, @{$unit->{path}});
+  return @inner if !defined $unit->{list};
+  return map { _in_list($_, $unit->{list}) } @inner;
 }
 
-sub _unit_at($root, $path) {
+# A unit of the $k-th list of a range: its path starts there
+sub _in_list($unit, $k) {
+  return { %$unit, list => $k, id => "$k:" . join('.', @{$unit->{path}}) };
+}
+
+# The statement at $path below the list $list, the file or a block
+sub _unit_at($list, $path) {
   my ($first, @rest) = @$path;
-  my $unit = (_units($root))[$first];
+  my $unit = (_units($list))[$first];
   $unit = $unit && (_inner($unit))[$_] for @rest;
   return $unit && $unit->{node};
+}
+
+# Where ranges of the text, [$start, $end) in characters, apply: the
+# statements each touches, of the innermost list of statements that holds
+# it (the file, or a block whose statements stand on lines of their own).
+# A position ($start == $end) touches the statement it is in or ends.
+# $ranges: one [$start, $end] or a list of them; $end may be undef for the
+# end of the text. Each range touches statements by itself. Undef for no range
+# or one over all of the text: the whole file.
+#   { lists => [{ path => child indexes from the root, count => units }],
+#     units => [units of the lists that a range touches] }
+sub _range($root, $text, $ranges) {
+  return undef if !$ranges;
+  my $length = length $text;
+  my @ranges = map {
+    my ($from, $to) = @$_;
+    $from //= 0;
+    $to //= $length;
+    die "the range ends before it starts\n" if $to < $from;
+    [map { $_ < 0 ? 0 : $_ > $length ? $length : $_ } $from, $to];
+  } ref $ranges->[0] ? @$ranges : ($ranges);
+  return undef if grep { $_->[0] == 0 && $_->[1] == $length } @ranges;
+
+  # Each range touches statements by itself, a position as a position
+  my (%lists, @order);
+  for my $r (sort { $a->[0] <=> $b->[0] || $a->[1] <=> $b->[1] } @ranges) {
+    my ($list, $path, $touched) = _touched($root, @$r);
+    my $id = join '.', @$path;
+    push @order, $id if !$lists{$id};
+    $lists{$id} //= { path => $path, node => $list, touched => {} };
+    $lists{$id}{touched}{$_} = 1 for @$touched;
+  }
+  # A list inside a statement that another range formats goes with it
+  my @spans = map {
+    my $l = $lists{$_};
+    my @units = _units($l->{node});
+    map {
+      [$units[$_]{node}->start_char, $units[$_]{node}->end_char]
+    } keys %{$l->{touched}};
+  } @order;
+  my @lists = grep {
+    my $n = $lists{$_}{node};
+    !grep {
+      $_->[0] <= $n->start_char &&
+        $n->end_char <= $_->[1] &&
+        ($_->[1] - $_->[0]) > ($n->end_char - $n->start_char)
+    } @spans;
+  } @order;
+  my (@out, @units);
+  for my $k (0 .. $#lists) {
+    my $l = $lists{$lists[$k]};
+    my @all = _units($l->{node});
+    push @out, { path => $l->{path}, count => scalar @all };
+    push @units,
+      map { _in_list($all[$_], $k) } sort { $a <=> $b } keys %{$l->{touched}};
+  }
+  return { lists => \@out, units => \@units };
+}
+
+my %STATEMENT_BLOCK = map { $_ => 1 } qw(else elsif);
+
+# Whether $block is a list of statements a range may format alone: one that
+# block() prints broken, with its statements on lines of their own, and the
+# range within its braces
+sub _statement_list($block, $from, $to) {
+  my $type = $block->type;
+  return !!0 if $type ne 'block' && $type ne 'block_statement';
+  my $parent = $block->parent->type;
+  return !!0
+    if $type eq 'block'
+      ? $parent !~ /_statement\z/ && !$STATEMENT_BLOCK{$parent}
+      : $parent ne 'source_file' && $parent ne 'block';
+  my @kids = $block->child_nodes;
+  my ($open) = grep { !$_->is_named && $_->type eq '{' } @kids;
+  my ($close) = grep { !$_->is_named && $_->type eq '}' } reverse @kids;
+  my ($first) = grep { $_->is_named } @kids;
+  return (
+    $open &&
+    $close &&
+    $first &&
+    $first->start_row > $open->start_row &&
+    $from >= $open->end_char &&
+    $to <= $close->start_char
+  );
+}
+
+# The innermost list of statements that holds [$from, $to), its path, and
+# the indexes of its units that the range touches
+sub _touched($root, $from, $to) {
+  my ($list, $node) = ($root, $root);
+  my (@path, @at);
+  DOWN: while (1) {
+    my @kids = $node->child_nodes;
+    for my $i (0 .. $#kids) {
+      my $k = $kids[$i];
+      next
+        if $k->start_char > $from ||
+          $k->end_char < $to ||
+          $k->end_char <= $from;
+      # What perlier-ignore keeps stays whole: no list inside it
+      last DOWN if $i > 0 && _ignores($kids[$i - 1]);
+      push @at, $i;
+      $node = $k;
+      if (_statement_list($k, $from, $to)) {
+        $list = $k;
+        @path = @at;
+      }
+      next DOWN;
+    }
+    last;
+  }
+  # A statement reaches to the end of its semicolon
+  my @kids = $list->child_nodes;
+  my %end = map {
+    my $i = $_;
+    my $end = $kids[$i]->end_char;
+    $end = $kids[$i + 1]->end_char if $i < $#kids && $kids[$i + 1]->type eq ';';
+    (Perlier::Formatter::key($kids[$i]) => $end);
+  } 0 .. $#kids;
+  my @units = _units($list);
+  my @touched = grep {
+    my ($start, $end) = (
+      $units[$_]{node}->start_char,
+      $end{Perlier::Formatter::key($units[$_]{node})},
+    );
+    $from == $to
+      ? $start <= $from && $from <= $end
+      : $start < $to && $from < $end;
+  } 0 .. $#units;
+  return ($list, \@path, \@touched);
+}
+
+sub _node_at($root, $path) {
+  my $node = $root;
+  $node = $node && ($node->child_nodes)[$_] for @$path;
+  return $node;
 }
 
 sub _decode($bytes) {
@@ -379,6 +707,7 @@ C<%arguments> win.
 =head2 format_source
 
   my $result = $perlier->format_source($bytes, $path);
+  my $result = $perlier->format_source($bytes, $path, range => [$start, $end]);
 
 C<$path> (optional) is the file the code was read from: verification
 compiles the code as if it ran from there (C<$0>, C<__FILE__>, L<FindBin>).
@@ -386,6 +715,23 @@ Returns a result with C<status> (C<formatted>, C<unchanged> or C<refused>),
 C<output> (bytes), if refused, C<reason>, and C<kept>: the statements left
 as written because they failed formatted, each as C<[reason, first line,
 last line]>.
+
+C<range>: format only the statements that the characters from C<$start>
+(inclusive) to C<$end> (exclusive) touch, counted in Unicode code points
+of the decoded text; C<$end> may be undef for the end of the text. Several
+ranges are a list of such pairs, C<< range => [[$start, $end], ...] >>, all
+into the text as given; the statements any of them touches are
+formatted, those of overlapping ranges together. A range is
+widened to whole statements of the innermost block that holds it, each
+printed at the indentation of the line it starts on; the rest of the text
+stays byte for byte. The result is verified as a whole.
+
+=head2 format_text
+
+  my ($text, $verbatim) = $perlier->format_text($text, range => [$start, $end]);
+
+Characters in, characters out, without verification; C<range> as for
+C<format_source>.
 
 =head1 LICENSE
 

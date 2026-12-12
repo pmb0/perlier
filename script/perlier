@@ -6,7 +6,7 @@ no warnings qw(experimental::signatures);
 
 use File::Find ();
 use IO::Handle ();
-use List::Util qw(min);
+use List::Util qw(max min);
 use POSIX ();
 use Getopt::Long qw(:config bundling no_ignore_case);
 use Perlier;
@@ -19,6 +19,8 @@ GetOptions(
   'check|c' => \$opt{check},
   'list-different|l' => \$opt{list},
   'stdin-filepath=s' => \$opt{stdin_filepath},
+  'range-start=i' => \my @range_starts,
+  'range-end=i' => \my @range_ends,
   'write|w' => \$opt{write},
   'config!' => \($opt{config} = 1),
   'cache!' => \($opt{cache} = 1),
@@ -41,8 +43,23 @@ if ($opt{version}) {
   exit 0;
 }
 usage(2) if 1 < grep { $opt{$_} } qw(check write list);
+my $range = ranges();
 usage(2) if defined $opt{stdin_filepath} ? @ARGV || $opt{write} : !@ARGV;
 delete @format{grep { !defined $format{$_} } keys %format};
+
+# The n-th --range-start with the n-th --range-end; without any of one
+# kind, those default to the start and the end of the file. Offsets of one
+# file: only one file at a time.
+sub ranges() {
+  my $n = max(scalar @range_starts, scalar @range_ends);
+  return undef if !$n;
+  usage(2) if @range_starts && @range_ends && @range_starts != @range_ends;
+  usage(2) if !defined $opt{stdin_filepath} && (@ARGV != 1 || -d $ARGV[0]);
+  my @ranges = map { [$range_starts[$_] // 0, $range_ends[$_]] } 0 .. $n - 1;
+  usage(2)
+    if grep { $_->[0] < 0 || (defined $_->[1] && $_->[1] < $_->[0]) } @ranges;
+  return \@ranges;
+}
 
 sub usage($code) {
   my $cache_dir = Perlier::Cache->default_dir // 'none';
@@ -97,6 +114,12 @@ sub usage($code) {
                                Defaults to {cache_dir}.
       --stdin-filepath <path>  Format stdin as the file at <path>: with its
                                configuration, ignore files and name.
+      --range-start <int>      Format only the statements from this character
+                               offset on. Defaults to 0.
+      --range-end <int>        Format only the statements up to this character
+                               offset (exclusive). Defaults to the end of the
+                               file. --range-start and --range-end may be given
+                               more than once, as pairs, for several ranges.
       -j, --jobs <int>         How many files are formatted at once.
                                Defaults to the number of CPU cores.
       -v, --version            Print perlier's version.
@@ -137,8 +160,9 @@ sub setup_for($file) {
   };
 }
 
+# A range formats part of a file: what it leaves says nothing of the rest
 sub cache() {
-  return undef if !$opt{cache} || defined $opt{stdin_filepath};
+  return undef if !$opt{cache} || defined $opt{stdin_filepath} || $range;
   my $dir = $opt{cache_location} // Perlier::Cache->default_dir // return undef;
   return Perlier::Cache->new(
     dir => $dir,
@@ -272,7 +296,7 @@ sub run_job($job) {
 }
 
 sub check_bytes($file, $setup, $bytes) {
-  my $res = $setup->{perlier}->format_source($bytes, $file);
+  my $res = $setup->{perlier}->format_source($bytes, $file, range => $range);
   # As Prettier warns: formatted, except for these statements
   my %r = (
     out => '',
@@ -498,6 +522,24 @@ CI keeps between runs. C<--no-cache> neither reads nor writes it.
 Format the code on stdin as if it were the file PATH, which need not
 exist: with PATH's configuration and ignore files, and compiled as PATH to
 verify it. For editors. An ignored PATH prints the code as it is.
+
+=item --range-start N, --range-end N
+
+Format only the statements that the range from C<--range-start>
+(inclusive, default 0) to C<--range-end> (exclusive, default the end of
+the file) touches, as Prettier's options of those names; the rest of the
+file stays byte for byte. Offsets count characters (Unicode
+code points) of the decoded file. A range is widened to whole statements
+of the innermost block that holds it, and each is printed at the
+indentation of the line it starts on. The result is verified as a whole;
+a statement that cannot be proven stays as written, with a warning.
+
+Both may be given more than once, as pairs: the n-th C<--range-start>
+with the n-th C<--range-end>, all offsets into the file as it is. The
+statements any range touches are formatted, those of overlapping ranges
+together. Without any C<--range-end>, each range goes to the end of the file,
+and without any C<--range-start>, each starts at 0. With a range, perlier
+takes one file, or stdin.
 
 =item -I dir
 

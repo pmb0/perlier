@@ -1644,6 +1644,125 @@ subtest 'statements that fail verification are left as written' => sub {
   );
 };
 
+subtest 'a range: only the statements it touches' => sub {
+  my $in = <<~'IN';
+    my  $a=1;   # odd  spacing
+    sub f {
+        my $x=1;
+        my $y  =  [1,2];
+          return $x+$y ;
+    }
+    sub g { return   2 }
+    my  $z=3;
+    IN
+  # From the first character of $from to the last of $to
+  my $range = sub ($from, $to = $from) {
+    my $start = index $in, $from;
+    my $end = index($in, $to) + length $to;
+    my ($out) = $perlier->format_text($in, range => [$start, $end]);
+    return $out;
+  };
+  my $with = sub ($old, $new) { return $in =~ s/\Q$old\E/$new/r };
+  is(
+    [
+      $range->('y  ='),
+      do {
+        my $at = index $in, 'return';
+        ($perlier->format_text($in, range => [$at, $at]))[0];
+      },
+      $range->('x=1', 'sub g'),
+      $range->("my  \$a=1;\n"),
+      $range->('# odd'),
+    ],
+    [
+      $with->('my $y  =  [1,2];', 'my $y = [1, 2];'),
+      $with->('return $x+$y ;', 'return $x + $y;'),
+      $with->(
+        "sub f {\n    my \$x=1;\n    my \$y  =  [1,2];\n      return \$x+\$y ;\n}\nsub g { return   2 }",
+        "sub f {\n  my \$x = 1;\n  my \$y = [1, 2];\n  return \$x + \$y;\n}\nsub g {\n  return 2;\n}",
+      ),
+      $with->('my  $a=1;', 'my $a = 1;'),
+      $in,
+    ],
+    'inside a sub, at a position, over two subs, over a statement, over a comment',
+  );
+  my $ranges = sub (@pairs) {
+    my @ranges = map {
+      my ($from, $to) = @$_;
+      [index($in, $from), index($in, $to) + length $to];
+    } @pairs;
+    return ($perlier->format_text($in, range => \@ranges))[0];
+  };
+  is(
+    [
+      $ranges->(['my  $a', 'my  $a'], ['my  $z', 'my  $z']),
+      $ranges->(['my $y', 'my $y'], ['[1,2]', 'return']),
+      $ranges->(['my $y', 'my $y'], ['sub f', 'sub f']),
+    ],
+    [
+      $with->('my  $a=1;', 'my $a = 1;') =~ s/my  \$z=3;/my \$z = 3;/r,
+      $with->(
+        "my \$y  =  [1,2];\n      return \$x+\$y ;",
+        "my \$y = [1, 2];\n    return \$x + \$y;",
+      ),
+      $with->(
+        "sub f {\n    my \$x=1;\n    my \$y  =  [1,2];\n      return \$x+\$y ;\n}",
+        "sub f {\n  my \$x = 1;\n  my \$y = [1, 2];\n  return \$x + \$y;\n}",
+      ),
+    ],
+    'several ranges: apart, overlapping, one inside a statement of another',
+  );
+  my $at = sub ($code, @ranges) {
+    return ($perlier->format_text($code, range => \@ranges))[0];
+  };
+  my $ignored =
+    "my \$x=1;\n# perlier-ignore\nsub f {\n  my \$y   =  [1,2];\n}\n";
+  my $crlf = "sub f {\r\n  print <<E;\r\nbody\r\nE\r\n  c( 3 );\r\n}\r\n";
+  is(
+    [
+      $at->($ignored, [index($ignored, 'my $y'), index($ignored, 'my $y')]),
+      $at->($ignored, [0, length($ignored) - 1]),
+      $at->($crlf, [12, 12]),
+      $at->("a( 1 );\nb( 2 );\n", [0, 8], [8, 8]),
+    ],
+    [
+      $ignored,
+      "my \$x = 1;\n# perlier-ignore\nsub f {\n  my \$y   =  [1,2];\n}\n",
+      $crlf,
+      "a(1);\nb(2);\n",
+    ],
+    'perlier-ignore holds in a range, a heredoc keeps its \r\n, ' .
+      'a position next to a range touches what it touches alone',
+  );
+  is(
+    ($perlier->format_text("my \$s=\"ä\";\nmy  \$x=1;\n", range => [
+      11,
+      11,
+    ]))[0],
+    "my \$s=\"ä\";\nmy \$x = 1;\n",
+    'offsets count characters',
+  );
+
+  my $verified = Perlier->new(inc => [File::Spec->rel2abs('t/lib')]);
+  my $match = 'match ($v : eq) { case (1) { say 1 } default { say 2 } };';
+  my $code =
+    "use v5.26;\nuse Perlier::Test::Match;\nmy  \$v=1;\n" .
+    "sub f {\n  my  \$w=1;\n  $match\n}\nmy  \$z=3;\n";
+  my $r = $verified->format_source($code, undef, range => [
+    index($code, 'sub f'),
+    index($code, 'my  $z'),
+  ]);
+  is(
+    [$r->status, $r->output, [$r->kept]],
+    [
+      'formatted',
+      $code =~ s/my  \$w=1;/my \$w = 1;/r,
+      [['op tree differs', 6, 6]],
+    ],
+    'a statement in the range that fails stays as written',
+  );
+};
+
 subtest 'modules from CPAN' => sub {
   my $verified = Perlier->new;
   SKIP: {

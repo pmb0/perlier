@@ -92,7 +92,7 @@ sub verbatim_regions($self) {
 }
 
 sub format_tree($self, $root) {
-  $self->{heredocs} = _heredoc_positions($root);
+  $self->{heredocs} //= _heredoc_positions($root);
   my $doc = eval { [$self->statements($root), hardline()] };
   return $doc if $doc;
   my $err = $@;
@@ -100,6 +100,17 @@ sub format_tree($self, $root) {
   # Not even the statements of the file could be told apart.
   $self->{verbatim} = [[$err->{unformattable}, 1, $root->end_row + 1]];
   return $self->{src};
+}
+
+# Some of the statements of $list (the file or a block), from its children
+# @$kids on, as statements() prints them; undef if they cannot be told
+# apart. $root is the tree's.
+sub format_statements($self, $root, $list, $kids) {
+  $self->{heredocs} //= _heredoc_positions($root);
+  my $doc = eval { $self->statements($list, kids => $kids) };
+  return $doc if $doc;
+  die $@ if ref $@ ne 'HASH';
+  return undef;
 }
 
 # --- dispatch -------------------------------------------------------------
@@ -471,9 +482,10 @@ sub _first_at($at, $pos) {
 
 # Statement lists of a file or block: one statement per line, at most one
 # blank line kept between them, comments attached to the line they were on.
+# kids: only these of its children.
 sub statements($self, $n, %opt) {
-  my @kids = kids($n);
-  if ($n->type ne 'source_file') {
+  my @kids = $opt{kids} ? @{$opt{kids}} : kids($n);
+  if (!$opt{kids} && $n->type ne 'source_file') {
     shift @kids if @kids && is_tok($kids[0], '{');
     pop @kids if @kids && $kids[-1]->type eq '}';
   }

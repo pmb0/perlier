@@ -16,7 +16,8 @@ our @EXPORT_OK = qw(print_doc);
 use constant { FLAT => 0, BREAK => 1 };
 
 # Options: width, tab_width (one indentation level, and a tab's width),
-# use_tabs (indent with tabs)
+# use_tabs (indent with tabs), indent (of the doc's lines), column (where
+# its first line starts; the indent by default)
 sub print_doc($doc, %opt) {
   my $width = $opt{width} // 80;
   my $step = $opt{tab_width} // 2;
@@ -26,9 +27,9 @@ sub print_doc($doc, %opt) {
   _propagate_breaks($doc);
 
   my @out;
-  my $pos = 0;
+  my $pos = $opt{column} // $opt{indent} // 0;
   my @suffix;
-  my @cmds = ([0, BREAK, $doc]);
+  my @cmds = ([$opt{indent} // 0, BREAK, $doc]);
   my %modes; # group id => the mode it was printed in
   my %layout = (modes => \%modes, width => $width, step => $step);
 
