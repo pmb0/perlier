@@ -73,7 +73,9 @@ sub perlier_for ($file) {
 # As Prettier: .gitignore and .perlierignore of the working directory,
 # for files named on the command line too
 my $ignore = Perlier::Ignore->new(
-  @ignore_paths ? @ignore_paths : ('.gitignore', '.perlierignore'),
+  @ignore_paths
+    ? (required => \@ignore_paths)
+    : (optional => ['.gitignore', '.perlierignore']),
 );
 
 # Every file's configuration first: a broken one stops before any write

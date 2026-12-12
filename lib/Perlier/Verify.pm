@@ -32,6 +32,8 @@ sub differences ($self, $text, $out, $bytes, $out_bytes) {
   }
   # B::Deparse prints the constant back as __LINE__ wherever it now sits, so
   # only the lines themselves show a value that changed
+  return '__LINE__ tokens differ'
+    if @{$before->{line_tokens}} != @{$after->{line_tokens}};
   for my $i (0 .. $#{$before->{line_tokens}}) {
     my ($from, $to) = ($before->{line_tokens}[$i], $after->{line_tokens}[$i]);
     return sprintf '__LINE__ on line %d would become %d', $from + 1, $to + 1

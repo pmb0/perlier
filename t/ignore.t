@@ -30,11 +30,11 @@ put('.perlierignore', <<~'IGNORE');
   IGNORE
 put('.gitignore', "/local/\n");
 
-my $ignore = Perlier::Ignore->new(
+my $ignore = Perlier::Ignore->new(optional => [
   "$dir/.gitignore",
   "$dir/.perlierignore",
   "$dir/missing",
-);
+]);
 is({ map { $_ => $ignore->ignores("$dir/$_") } qw(
     lib/A.pm lib/B.pm lib/gen/C.pm t/lines.t sub/lines.t t/fixtures/x.pl
     t/fixtures/keep.pl local/lib/X.pm
@@ -42,7 +42,36 @@ is({ map { $_ => $ignore->ignores("$dir/$_") } qw(
 
 put('broken', "ok\n{a\n");
 like(
-  dies { Perlier::Ignore->new("$dir/broken") }, qr{broken:2: unbalanced braces},
+  dies { Perlier::Ignore->new(required => ["$dir/broken"]) },
+    qr{broken:2: unbalanced braces},
 );
+like(
+  dies { Perlier::Ignore->new(required => ["$dir/missing"]) },
+    qr{missing: No such file},
+    'a file asked for must exist',
+);
+
+subtest 'negation and directories only' => sub {
+  put($_) for qw(n/a.pm n/keep.pm n/build d/build/x.pm);
+  put('n/.ignore', "*.pm\n!keep.pm\nbuild/\n");
+  put('d/.ignore', "build/\n");
+  my $i = Perlier::Ignore->new(required => [
+    "$dir/n/.ignore",
+    "$dir/d/.ignore",
+  ]);
+  is(
+    {
+      map {
+        $_ => $i->ignores("$dir/$_")
+      } qw(n/a.pm n/keep.pm n/build d/build/x.pm),
+    },
+    {
+      'n/a.pm' => T(),
+      'n/keep.pm' => F(),
+      'n/build' => F(),
+      'd/build/x.pm' => T(),
+    },
+  );
+};
 
 done_testing;

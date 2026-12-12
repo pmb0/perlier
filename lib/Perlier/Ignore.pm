@@ -10,10 +10,14 @@ use File::Spec;
 use Perlier::Glob qw(glob_regex);
 
 # The patterns of ignore files in .gitignore's syntax, each relative to the
-# directory of its file. Files that do not exist are skipped.
-sub new ($class, @files) {
+# directory of its file. Of the optional files, those missing are skipped.
+sub new ($class, %files) {
+  my @files = (
+    (grep { -f } @{$files{optional} // []}),
+    @{$files{required} // []},
+  );
   my @rules;
-  for my $file (grep { -f } @files) {
+  for my $file (@files) {
     open my $fh, '<:encoding(UTF-8)', $file or die "$file: $!\n";
     my $base = Cwd::abs_path(dirname($file));
     while (my $line = <$fh>) {
@@ -28,10 +32,14 @@ sub new ($class, @files) {
       # directory; without one, it matches a name at any depth
       my $anchored = $line =~ m{/};
       $line =~ s{\A/}{};
+      my $re =
+        eval { glob_regex($anchored ? $line : "**/$line") } //
+        die "$file:$.: $@";
       push @rules, {
         base => $base,
-        re => eval { glob_regex($anchored ? $line : "**/$line") } ||
-          die "$file:$.: $@", negate => $negate, dir_only => $dir_only,
+        re => $re,
+        negate => $negate,
+        dir_only => $dir_only,
       };
     }
   }
@@ -76,7 +84,7 @@ Perlier::Ignore - which files perlier leaves alone
 
 =head1 SYNOPSIS
 
-  my $ignore = Perlier::Ignore->new('.gitignore', '.perlierignore');
+  my $ignore = Perlier::Ignore->new(optional => ['.gitignore', '.perlierignore']);
   say 'skipped' if $ignore->ignores('t/fixtures/lines.pl');
 
 =head1 DESCRIPTION
