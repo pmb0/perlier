@@ -1118,7 +1118,7 @@ sub _is_stage ($n) {
   my $t = $n->type;
   return $kids[1]->type eq 'block'
     if $t eq 'map_grep_expression' || $t eq 'sort_expression';
-  return $kids[1]->type eq 'indirect_object'
+  return $kids[1]->type eq 'indirect_object' && !_modulus($n)
     if $t eq 'ambiguous_function_call_expression';
   return !!0;
 }
@@ -1454,6 +1454,8 @@ my %IN_LIST = map { $_ => 1 } qw(
 $PRINTER{ambiguous_function_call_expression} = sub ($self, $n) {
   my @kids = kids($n);
   return $self->stages($n) if _is_stage($n);
+  # No filehandle: the hash prints it as what perl reads
+  splice @kids, 1, 1 if _modulus($n);
   my $name = shift @kids;
   # like(dies {...}, qr//): what follows the block are items of the
   # enclosing list, so they line up with it
@@ -1624,6 +1626,36 @@ sub _filehandle_and_sign ($n, $left, $op, $right) {
     $arg->start_char == $first->start_char
   );
 }
+
+# `print $x %2` prints $x % 2: perl takes the variable for a filehandle
+# only when a name follows the %, as in `print $fh %h`. The grammar reads a
+# filehandle and the hash %2 or %$y, also with a space after the %.
+# The variable and that hash, else empty.
+sub _modulus($call) {
+  my ($function, $object, $first) = kids($call);
+  return
+    if !$first ||
+      $object->type ne 'indirect_object' ||
+      !$TAKES_FILEHANDLE{$function->text};
+  ($first) = grep { $_->is_named } kids($first)
+    if $first->type eq 'list_expression';
+  my @dividend = kids($object);
+  return
+    if @dividend != 1 ||
+      $dividend[0]->type ne 'scalar' ||
+      $first->type ne 'hash' ||
+      (kids($first))[1]->text !~ /\A(?:\d+|\$\w+)\z/;
+  return ($dividend[0], $first);
+}
+
+$PRINTER{hash} = sub ($self, $n) {
+  my $call = $n->parent;
+  $call = $call->parent if $call->type eq 'list_expression';
+  my ($dividend, $hash) =
+    $call->type eq 'ambiguous_function_call_expression' ? _modulus($call) : ();
+  return $self->generic($n) if !$hash || $hash->start_char != $n->start_char;
+  return [$self->fmt($dividend), ' % ', $self->fmt((kids($n))[1])];
+};
 
 my %BINARY = map { $_ => 1 } qw(
   binary_expression lowprec_logical_expression equality_expression

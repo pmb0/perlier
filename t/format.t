@@ -914,6 +914,18 @@ my @cases = (
     my $d = $x - 1;
     OUT
 
+  ['a modulus after print is no filehandle and a hash', <<~'IN', <<~'OUT'],
+    print $x%2;
+    say $x %$y, 3;
+    print $fh %h;
+    print STDERR %2;
+    IN
+    print $x % 2;
+    say $x % $y, 3;
+    print $fh %h;
+    print STDERR %2;
+    OUT
+
   ['a hash written broken after its opening delimiter stays broken', <<~'IN', <<~'OUT'],
     my %color = (
         red => 1, green => 2);

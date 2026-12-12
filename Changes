@@ -2,6 +2,10 @@ Revision history for Perlier
 
 {{$NEXT}}
 
+    - The modulus right after print, say or printf is spaced like other
+      operators, `print $x % 2` and `print $x % $y`: it was printed as
+      `print $x %2`, as if it printed a hash to a filehandle, which perl
+      reads only before a name, `print $fh %h`.
     - As Prettier: the signature or prototype of a named sub or method
       follows its name, `sub add($x, $y)`, `sub f($$)`; an anonymous sub
       keeps the space, `sub ($x)`. A declaration without a body, `sub
