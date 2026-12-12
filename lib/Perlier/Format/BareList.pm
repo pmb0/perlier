@@ -48,6 +48,7 @@ sub bare_list_doc($self, $head, $nodes) {
         ],
       ],
       expanded => _plain_bare_list($head, \@items, \@docs, break => !!1),
+      whole => !!1,
     );
   }
   return _plain_bare_list($head, \@items, \@docs) if $tactic ne HUG_LAST;

@@ -43,6 +43,13 @@ my @cases = (
     }, $class;
     OUT
 
+  ['bless: no hash expanded when the class overflows its closing line', <<~'IN', <<~'OUT'],
+    my $s = bless { log => \&_log }, 'Some::Integration::Log4perl::Appender';
+    IN
+    my $s = bless { log => \&_log },
+      'Some::Integration::Log4perl::Appender';
+    OUT
+
   ['last sub argument hugged', <<~'IN', <<~'OUT'],
     $app->hook(before_dispatch => sub ($c) { $c->x; $c->y });
     IN
