@@ -65,6 +65,26 @@ my @cases = (
       ->json;
     OUT
 
+  ['a chain with simple arguments stays on its line when it fits', <<~'IN', <<~'OUT'],
+    $object->new([$d])->Sort(1)->Dump;
+    $object->new([$d])->cb(sub { 1 })->Dump;
+    IN
+    $object->new([$d])->Sort(1)->Dump;
+    $object
+      ->new([$d])
+      ->cb(sub { 1 })
+      ->Dump;
+    OUT
+
+  ['the last item is not hugged when the one before is alike', <<~'IN', <<~'OUT'],
+    my @nets = ([AF_INET, '127.0.0.0', 8], [AF_INET6, '::1', 128]);
+    IN
+    my @nets = (
+      [AF_INET, '127.0.0.0', 8],
+      [AF_INET6, '::1', 128],
+    );
+    OUT
+
   ['logical chain in a condition', <<~'IN', <<~'OUT'],
     if ($alpha && $beta && $gamma && $delta) { go() }
     if ($alpha_value && $beta_value && $gamma_value) { go() }

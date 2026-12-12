@@ -712,6 +712,14 @@ sub _huggable_item ($item) {
     $last->child_count > 2;
 }
 
+# As Prettier: the last item expands, unless the one before it is of the
+# same kind, ([1, 2], [3, 4]), which would then look unlike it
+sub _hugs_last (@items) {
+  return !!0 if !_huggable_item($items[-1]);
+  return !!1 if @items < 2 || @{$items[-2]{parts}} != 1;
+  return $items[-2]{parts}[0]->type ne $items[-1]{parts}[-1]->type;
+}
+
 # open + items + close, Prettier style: flat if it fits, else one item
 # per line with a trailing comma.
 sub list_doc ($self, $open, $close, $nodes, %opt) {
@@ -746,7 +754,7 @@ sub list_doc ($self, $open, $close, $nodes, %opt) {
   );
 
   return $broken
-    if $comments || !$opt{hug} || $opt{break} || !_huggable_item($items[-1]);
+    if $comments || !$opt{hug} || $opt{break} || !_hugs_last(@items);
   return $broken if grep { will_break($_) } @docs[0 .. $#docs - 1];
 
   my $sp = $opt{spaced} ? ' ' : '';
@@ -794,7 +802,7 @@ sub bare_list_doc ($self, $head, $nodes) {
       $broken->(break => !!1),
     );
   }
-  return $broken->() if !_huggable_item($items[-1]);
+  return $broken->() if !_hugs_last(@items);
   return $broken->() if grep { will_break($_) } @docs[0 .. $#docs - 1];
   my @init = map { ($_, ', ') } @docs[0 .. $#docs - 1];
   return conditional_group(
@@ -990,14 +998,24 @@ $PRINTER{method_call_expression} = sub ($self, $n) {
     indent([hardline(), join_docs(hardline(), @rest)]),
   ];
   my $complex_args = grep {
-    grep {
-      $HUGGABLE{$_->type} ||
-        $_->type eq 'list_expression' && grep { $HUGGABLE{$_->type} } kids($_)
-    } @{$_->{args}}
+    grep { !_simple_argument($_) } @{$_->{args}}
   } @segs;
   return group($expanded) if $complex_args;
   return conditional_group($one_line, $expanded);
 };
+
+# As Prettier's isSimpleCallArgument: a chain whose calls take only these
+# may stay on one line
+my %SIMPLE_CONTAINER = map { $_ => 1 } qw(
+  anonymous_array_expression anonymous_hash_expression list_expression
+);
+
+sub _simple_argument ($n, $depth = 0) {
+  my $t = $n->type;
+  return !!1 if !$n->is_named || $SHORT{$t} || $t eq 'comment';
+  return !!0 if !$SIMPLE_CONTAINER{$t} || $depth > 2;
+  return !grep { !_simple_argument($_, $depth + 1) } kids($n);
+}
 
 # --- operators -------------------------------------------------------------
 

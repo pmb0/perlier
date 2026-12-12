@@ -177,6 +177,8 @@ sub _fits ($next, $rest, $width, $modes) {
 # A group containing a forced break (hardline, broken group) can never be
 # flat; marking it up front keeps _fits from considering it.
 sub _propagate_breaks ($doc) {
+  # Documents nest as deep as the code does: long chains go deep
+  no warnings 'recursion';
   my %seen;
   my $walk;
   $walk = sub ($d) {

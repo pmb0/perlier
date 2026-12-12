@@ -123,11 +123,14 @@ subtest 'YAML and JSON true and false reach Perlier->new as perl booleans' => su
   put('j/x.pl', '');
   put('c/.perlierrc', "# nothing yet\n");
   put('c/x.pl', '');
-  is([map { Perlier->for_file("$root/$_/x.pl")->options } qw(b j c)], [
-    { %Perlier::Config::DEFAULTS, use_tabs => !!1, bracket_spacing => !!0 },
-    { %Perlier::Config::DEFAULTS, use_tabs => !!0, bracket_spacing => !!1 },
-    { %Perlier::Config::DEFAULTS },
-  ]);
+  is(
+    [map { Perlier->for_file("$root/$_/x.pl")->options } qw(b j c)],
+    [
+      { %Perlier::Config::DEFAULTS, use_tabs => !!1, bracket_spacing => !!0 },
+      { %Perlier::Config::DEFAULTS, use_tabs => !!0, bracket_spacing => !!1 },
+      { %Perlier::Config::DEFAULTS },
+    ],
+  );
   is(Perlier->new(use_tabs => 'false')->options->{use_tabs}, !!0);
 };
 

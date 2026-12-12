@@ -39,11 +39,14 @@ is(
 run3 [$^X, 'script/perlier', '--write', "$dir/lib"], undef, \$out, \$err;
 run3 [$^X, 'script/perlier', '--write', "$dir/lib/A.pm"], undef, \my $again;
 run3 [$^X, 'script/perlier', '--check', "$dir/lib"], undef, \my $checked;
-is([$out, $again, $checked], [
-  "$dir/lib/A.pm\n$dir/lib/B/C.pm\n",
-  "$dir/lib/A.pm (unchanged)\n",
-  "Checking formatting...\nAll matched files use perlier code style!\n",
-]);
+is(
+  [$out, $again, $checked],
+  [
+    "$dir/lib/A.pm\n$dir/lib/B/C.pm\n",
+    "$dir/lib/A.pm (unchanged)\n",
+    "Checking formatting...\nAll matched files use perlier code style!\n",
+  ],
+);
 
 {
   # .gitignore and .perlierignore of the working directory

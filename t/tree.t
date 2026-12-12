@@ -27,24 +27,27 @@ subtest 'positions count characters, not bytes' => sub {
   my $tree = Perlier::Tree->parse("my \$s = 'äö𝄞';\nf(\$s); # ü\n");
   my ($str) = grep { $_->type eq 'string_content' } leaves($tree->root_node);
   my ($comment) = grep { $_->type eq 'comment' } leaves($tree->root_node);
-  is([fields($str), fields($comment)], [
-    {
-      type => 'string_content',
-      text => 'äö𝄞',
-      named => !!1,
-      chars => [9, 12],
-      rows => [0, 0],
-      columns => [9, 12],
-    },
-    {
-      type => 'comment',
-      text => '# ü',
-      named => !!1,
-      chars => [22, 25],
-      rows => [1, 1],
-      columns => [7, 10],
-    },
-  ]);
+  is(
+    [fields($str), fields($comment)],
+    [
+      {
+        type => 'string_content',
+        text => 'äö𝄞',
+        named => !!1,
+        chars => [9, 12],
+        rows => [0, 0],
+        columns => [9, 12],
+      },
+      {
+        type => 'comment',
+        text => '# ü',
+        named => !!1,
+        chars => [22, 25],
+        rows => [1, 1],
+        columns => [7, 10],
+      },
+    ],
+  );
   ok(utf8::is_utf8($str->text), 'text of non-ASCII source is characters');
 };
 

@@ -7,6 +7,11 @@ Revision history for Perlier
     - A bare block with comments inside is laid out like any block; it
       collapsed onto few lines before.
     - map { { ... } }: no semicolon goes into what perl may read as a hash.
+    - A method chain whose calls take only simple arguments stays on one
+      line when it fits, as in Prettier.
+    - The last item is not hugged when the one before it is of the same
+      kind: ([1, 2], [3, 4]) breaks into one item per line.
+    - Deep documents no longer print "Deep recursion" warnings.
     - use re 'debug' no longer gets a file refused.
     - A file B::Deparse cannot read is refused with that reason, not as
       code that does not compile.
