@@ -9,7 +9,8 @@ no warnings qw(experimental::signatures);
 #   1. both versions compile to the same op tree, compared as B::Deparse
 #      output with explicit parentheses (-p), so precedence changes show;
 #   2. comments, POD and heredoc bodies are the same, in the same order
-#      (they are not in the op tree);
+#      (they are not in the op tree); <<~ bodies as the strings perl makes
+#      of them;
 #   3. the formatted version parses without new errors.
 # Compiling runs BEGIN blocks and `use`, exactly like `perl -c`.
 #
@@ -371,10 +372,12 @@ sub _string_value($n) {
 
 sub _opaque_parts($root) {
   my %parts = (errors => 0, comment => [], pod => [], heredoc_content => []);
+  my @tokens;
   my @todo = ($root);
   while (my $n = shift @todo) {
     my $t = $n->type;
     $parts{errors}++ if $t eq 'ERROR' || $n->is_missing;
+    push @tokens, $n->text if $t =~ /heredoc_token\z/;
     if (exists $parts{$t} && ref $parts{$t}) {
       # Line endings follow the file's first line; deparse checks those that
       # matter, in heredocs. Spaces ending a comment go, as in Prettier.
@@ -385,7 +388,26 @@ sub _opaque_parts($root) {
     }
     unshift @todo, $n->child_nodes;
   }
+  # The n-th body is the n-th token's
+  my $bodies = $parts{heredoc_content};
+  if (@tokens == @$bodies) {
+    for my $i (grep { $tokens[$_] =~ /\A<<~/ } 0 .. $#tokens) {
+      $bodies->[$i] = _indented_heredoc($bodies->[$i]) // $bodies->[$i];
+    }
+  }
   return \%parts;
+}
+
+# The string perl makes of a <<~ body (its lines without the terminator's
+# indentation), marked as such; undef where perl would refuse it
+sub _indented_heredoc($text) {
+  my @lines = split /\n/, $text, -1;
+  my ($cut, $end) = pop(@lines) =~ /\A([ \t]*)(.*)\z/s;
+  return undef
+    if grep { length($_) && substr($_, 0, length $cut) ne $cut } @lines;
+  return join "\n",
+    "<<~$end",
+    map { length($_) ? substr $_, length $cut : '' } @lines;
 }
 
 # run3 waits like system: while perl runs, SIGINT and SIGQUIT are ignored

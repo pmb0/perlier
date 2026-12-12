@@ -1768,6 +1768,20 @@ subtest 'fast verification: tokens, tree and safe whitespace' => sub {
     'formatted',
     'where tokens prove it, the code is not compiled',
   );
+  my $body = sub ($code) {
+    my $root = $p->parse($code)->root_node;
+    return Perlier::Verify::_opaque_parts($root)->{heredoc_content}[0];
+  };
+  my $tilde = $body->("f(<<~E);\n    a\n\n      b\n    E\n");
+  is(
+    [
+      $body->("f(<<~E);\n  a\n\n    b\n  E\n") eq $tilde,
+      $body->("f(<<~E);\n  a\n\n  b\n  E\n") eq $tilde,
+      $body->("f(<<E);\n  a\nE\n") eq $body->("f(<<E);\n    a\nE\n"),
+    ],
+    [T(), F(), F()],
+    'a <<~ body compares as the string perl makes of it, a << body as written',
+  );
 };
 
 subtest verification => sub {
