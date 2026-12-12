@@ -19,8 +19,9 @@ use constant { FLAT => 0, BREAK => 1 };
 sub print_doc ($doc, %opt) {
   my $width = $opt{width} // 80;
   my $step = $opt{tab_width} // 2;
-  my $margin =
-    $opt{use_tabs} ? sub ($n) { "\t" x ($n / $step) } : sub ($n) { ' ' x $n };
+  my $margin = $opt{use_tabs}
+    ? sub ($n) { "\t" x ($n / $step) }
+    : sub ($n) { ' ' x $n };
   _propagate_breaks($doc);
 
   my @out;

@@ -234,21 +234,47 @@ my @cases = (
   ['ternary breaks as a whole', <<~'IN', <<~'OUT'],
     my $x = $condition ? $then_value : $else_value;
     IN
-    my $x =
-      $condition
-        ? $then_value
-        : $else_value;
+    my $x = $condition
+      ? $then_value
+      : $else_value;
     OUT
 
   ['nested ternaries break together, indented', <<~'IN', <<~'OUT'],
     my $s = $ok ? 'ok' : $code == 429 ? 'limited' : 'error';
     IN
-    my $s =
-      $ok
-        ? 'ok'
-        : $code == 429
-          ? 'limited'
-          : 'error';
+    my $s = $ok
+      ? 'ok'
+      : $code == 429
+        ? 'limited'
+        : 'error';
+    OUT
+
+  ['ternary after an operator chain moves below the =', <<~'IN', <<~'OUT'],
+    my $x = $a && $b ? $then_value : $else_value_x;
+    IN
+    my $x =
+      $a && $b
+        ? $then_value
+        : $else_value_x;
+    OUT
+
+  ['ternary whose condition does not fit moves below the =', <<~'IN', <<~'OUT'],
+    my $value = $is_enabled_for_this_long_user ? 1 : 0;
+    IN
+    my $value =
+      $is_enabled_for_this_long_user
+        ? 1
+        : 0;
+    OUT
+
+  ['a ternary whose condition is a call breaks the call first', <<~'IN', <<~'OUT'],
+    my $x = exists($self->{things}{$key_name}) ? $then_value : $else;
+    IN
+    my $x = exists(
+      $self->{things}{$key_name}
+    )
+      ? $then_value
+      : $else;
     OUT
 
   ['postfix modifier moves to the next line', <<~'IN', <<~'OUT'],
@@ -852,12 +878,11 @@ my @cases = (
     my $e = defined $x ? $c->from($x, {
       type => 1 }) : {};
     IN
-    my $e =
-      defined $x
-        ? $c->from($x, {
-          type => 1,
-        })
-        : {};
+    my $e = defined $x
+      ? $c->from($x, {
+        type => 1,
+      })
+      : {};
     OUT
 
   ['a modifier follows the closing line of what breaks', <<~'IN', <<~'OUT'],

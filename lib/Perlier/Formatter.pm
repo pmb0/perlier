@@ -316,10 +316,9 @@ sub _separator ($self, $n, $prev, $k, $tight, $prev_doc, $doc) {
   }
   return ' ' if $k->type eq 'block';
   if ($t eq '(') {
-    my $call =
-      $prev->is_named
-        ? $prev->type =~ /^(?:function|bareword|method)$/
-        : $p =~ /^\w+$/ && !$SPACED_BEFORE_PAREN{$p};
+    my $call = $prev->is_named
+      ? $prev->type =~ /^(?:function|bareword|method)$/
+      : $p =~ /^\w+$/ && !$SPACED_BEFORE_PAREN{$p};
     return $call ? '' : ' ';
   }
   return ' ';
@@ -1018,10 +1017,9 @@ sub bare_list_doc ($self, $head, $nodes, %opt) {
         ]
         : ();
     # One line measures only up to a forced break: it hides the rest
-    my @one_line =
-      grep({ will_break($_) } @rest)
-        ? ()
-        : [$head, ' ', join_docs(', ', @docs)];
+    my @one_line = grep({ will_break($_) } @rest)
+      ? ()
+      : [$head, ' ', join_docs(', ', @docs)];
     return conditional_group(
       @one_line,
       @hug_last,
@@ -1599,6 +1597,16 @@ my %BREAKS_ITSELF = map { $_ => 1 } qw(
   interpolated_string_literal quoted_word_list
 );
 
+# As Prettier: a condition that is no operator chain stays beside the
+# operator, $x = $ok\n  ? ...\n  : .... Not one with comments: that is
+# printed token by token, without this layout
+sub _breaks_itself ($n) {
+  return !!1 if $BREAKS_ITSELF{$n->type} || _is_call($n);
+  return !!0 if $n->type ne 'conditional_expression';
+  my ($condition, @rest) = kids($n);
+  return !$BINARY{$condition->type} && !grep { $_->type eq 'comment' } @rest;
+}
+
 # lhs = rhs. Values that break in their own way (calls, literals) follow
 # the operator; anything else moves below it when it does not fit.
 $PRINTER{assignment_expression} = sub ($self, $n) {
@@ -1611,7 +1619,7 @@ $PRINTER{assignment_expression} = sub ($self, $n) {
   # As Prettier's template literals: what starts a literal over several
   # lines stays beside the operator, its lines stay where they are
   return [$lhs, ' ', $op->text, ' ', $rhs] if _starts_multiline_literal($r);
-  if ($BREAKS_ITSELF{$r->type} || _is_call($r)) {
+  if (_breaks_itself($r)) {
     # Prettier's "fluid" layout: break after the operator only if not even
     # the first line of the value fits beside it.
     my $id = group_id();

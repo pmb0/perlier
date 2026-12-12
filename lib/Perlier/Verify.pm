@@ -274,11 +274,10 @@ sub deparse ($self, $bytes) {
   local $ENV{PERL_PERTURB_KEYS} = 0;
   my $file = defined $self->{file} ? File::Spec->rel2abs($self->{file}) : undef;
   local $ENV{PERLIER_FILE} = $file // '';
-  my $prelude =
-    !defined $file
-      ? ''
-      : 'BEGIN { $0 = $ENV{PERLIER_FILE} }' .
-        ($file =~ /["\n]/ ? "\n" : qq{\n#line 1 "$file"\n});
+  my $prelude = !defined $file
+    ? ''
+    : 'BEGIN { $0 = $ENV{PERLIER_FILE} }' .
+      ($file =~ /["\n]/ ? "\n" : qq{\n#line 1 "$file"\n});
   my @cmd = ($^X, (map { "-I$_" } $self->_inc($bytes)), '-MO=Deparse,-p', '-');
   _run(\@cmd, \"$prelude$bytes", \my $dep, \my $err);
   return (!!0, $err =~ /\S/ ? $err : "perl exited with status @{[$? >> 8]}")

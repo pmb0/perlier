@@ -31,8 +31,9 @@ find(
 
 my $tmp = tempdir(CLEANUP => 1);
 my $new = format_all(["$root/lib", "$root/blib/arch"], "$tmp/new");
-my $old =
-  $opt{since} ? format_all(checkout($opt{since}), "$tmp/old") : "$root/corpus";
+my $old = $opt{since}
+  ? format_all(checkout($opt{since}), "$tmp/old")
+  : "$root/corpus";
 
 my @excerpts;
 for my $f (@files) {
