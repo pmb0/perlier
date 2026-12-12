@@ -41,8 +41,13 @@ my $root = "$FindBin::RealBin/..";
 my $self = $root;
 if (defined $rev) {
   $self = tempdir(CLEANUP => 1);
-  system("git -C '$root' archive '$rev' corpus t lib | tar -x -C '$self'") ==
-    0 or die "cannot take the inputs from $rev\n";
+  run3(
+    ['git', '-C', $root, 'archive', $rev, qw(corpus t lib)],
+    undef,
+    \my $tar,
+  );
+  run3(['tar', '-x', '-C', $self], \$tar);
+  die "cannot take the inputs from $rev\n" if $? || !-d "$self/lib";
 }
 my %inputs = map { ("self/$_" => "$self/$_") } qw(corpus t lib);
 my $n = 0;
@@ -114,10 +119,13 @@ if (defined $save) {
 }
 exit($bad ? 1 : 0);
 
-# The output, or the error, which is as much a result
+# The output, or the error, which is as much a result. Without where it
+# was raised: moving code must not count as a difference.
 sub _format($perlier, $text) {
   my $out = eval { ($perlier->format_text($text))[0] };
-  return $out // "ERROR: $@";
+  return $out if defined $out;
+  my $err = ref $@ eq 'HASH' ? $@->{unformattable} : $@;
+  return 'ERROR: ' . ($err =~ s/ at \S+ line \d+\.?\n?\z//r);
 }
 
 sub _read($file) {
