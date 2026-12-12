@@ -7,6 +7,7 @@ no warnings qw(experimental::signatures);
 use File::Find ();
 use Getopt::Long qw(:config bundling no_ignore_case);
 use Perlier;
+use Perlier::Ignore;
 
 my (%opt, %format);
 my @inc;
@@ -14,6 +15,7 @@ GetOptions(
   'check' => \$opt{check},
   'write|w' => \$opt{write},
   'config!' => \($opt{config} = 1),
+  'ignore-path=s' => \my @ignore_paths,
   'I=s' => \@inc,
   'help|h' => \$opt{help},
   'version|v' => \$opt{version},
@@ -42,6 +44,8 @@ sub usage ($code) {
       -I dir               library path for compiling the code to verify it
                            (lib and t/lib are always searched)
       --no-config          ignore .prettierrc and .perlierrc
+      --ignore-path FILE   files to skip, in .gitignore's syntax; repeatable
+                           (.gitignore and .perlierignore)
       --version            print perlier's version
     Prettier's options, which win over the configuration files:
       --print-width N      line width (80)
@@ -66,11 +70,18 @@ sub perlier_for ($file) {
   return $perlier{$key} //= Perlier->new(%o, inc => \@inc);
 }
 
+# As Prettier: .gitignore and .perlierignore of the working directory,
+# for files named on the command line too
+my $ignore = Perlier::Ignore->new(
+  @ignore_paths ? @ignore_paths : ('.gitignore', '.perlierignore'),
+);
+
 # Every file's configuration first: a broken one stops before any write
 my @jobs = map {
   my $file = $_;
   [$file, eval { perlier_for($file) } || die "$file: $@"];
 }
+  grep { !$ignore->ignores($_) }
   map { -d $_ ? perl_files($_) : $_ }
   @ARGV;
 
@@ -180,6 +191,13 @@ Ignore F<.prettierrc> and F<.perlierrc>.
 
 Prettier's options (see L<Perlier/OPTIONS>), winning over the
 configuration files.
+
+=item --ignore-path FILE
+
+Skip the files that FILE lists, in F<.gitignore>'s syntax; may be given
+more than once. Without it, F<.gitignore> and F<.perlierignore> in the
+working directory are read, as Prettier reads F<.gitignore> and
+F<.prettierignore>. Files named on the command line are skipped too.
 
 =item --version, -v
 

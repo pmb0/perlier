@@ -35,9 +35,17 @@ perlier lib/My/App.pm        # print the formatted file
 ```
 
 To check the result, perlier compiles your code like `perl -c` does, with
-`lib` and `t/lib` on the path; `-I dir` adds more. `# perlier-ignore` keeps
-the next statement as written. Strings, regexes, heredocs and POD are never
-touched.
+`lib` and `t/lib` on the path; `-I dir` adds more. Strings, regexes,
+heredocs and POD are never touched.
+
+As with Prettier, `# perlier-ignore` keeps the next statement as written,
+and files listed in `.perlierignore` or `.gitignore` are skipped:
+
+```gitignore
+# the line numbers in these files matter
+t/fixtures/
+/t/stacktrace.t
+```
 
 ## Options
 

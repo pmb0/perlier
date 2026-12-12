@@ -2,6 +2,9 @@ Revision history for Perlier
 
 {{$NEXT}}
 
+    - Files listed in .perlierignore or .gitignore are skipped, as Prettier
+      does with .prettierignore; --ignore-path names other files.
+
 1.0.2 2026-12-12T08:23:53Z
 
     - A file is refused when formatting would move a __LINE__: B::Deparse

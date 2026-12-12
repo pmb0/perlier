@@ -14,6 +14,7 @@ use Cwd ();
 use File::Basename qw(basename dirname);
 use File::Spec;
 use JSON::PP ();
+use Perlier::Glob qw(glob_regex);
 
 # Prettier's name => [perlier's name, value check and conversion]
 my %OPTIONS = (
@@ -135,41 +136,15 @@ sub _matches ($config, $patterns, $rel) {
   for my $p (ref $patterns eq 'ARRAY' ? @$patterns : $patterns) {
     die "$config: overrides: files: not a glob or a list of globs\n" if ref $p;
     my $subject = $p =~ m{/} ? $rel : basename($rel);
-    return !!1 if $subject =~ _glob_regex($config, $p);
+    return !!1 if $subject =~ _glob($config, $p);
   }
   return !!0;
 }
 
-my %GLOB = ('**/' => '(?:.*/)?', '**' => '.*', '*' => '[^/]*', '?' => '[^/]');
-
-# *, **, ?, [...], {a,b} and \ escapes, as minimatch reads them
-sub _glob_regex ($config, $glob) {
-  my $re = '';
-  my $braces = 0;
-  my @tokens =
-    $glob =~ m{\\.|\*\*/|\*\*|\*|\?|\[!?\]?[^\]]*\]|[{},]|[^\\*?\[{},]+|.}gs;
-  for my $tok (@tokens) {
-    if (exists $GLOB{$tok}) {
-      $re .= $GLOB{$tok};
-    } elsif ($tok eq '{') {
-      $braces++;
-      $re .= '(?:';
-    } elsif ($tok eq '}' && $braces) {
-      $braces--;
-      $re .= ')';
-    } elsif ($tok eq ',' && $braces) {
-      $re .= '|';
-    } elsif ($tok =~ /\A\[(!?)(.+)\]\z/s) {
-      my ($not, $set) = ($1, quotemeta $2);
-      $re .= '[' . ($not ? '^' : '') . ($set =~ s/\\-/-/gr) . ']';
-    } elsif ($tok =~ /\A\\(.)\z/s) {
-      $re .= quotemeta $1;
-    } else {
-      $re .= quotemeta $tok;
-    }
-  }
-  die "$config: overrides: files: unbalanced braces in '$glob'\n" if $braces;
-  return qr/\A$re\z/;
+sub _glob ($config, $glob) {
+  my $re = eval { glob_regex($glob) };
+  die "$config: overrides: files: $@" if !$re;
+  return $re;
 }
 
 # Each check returns (1, the value as perlier keeps it) or (0, why not)
