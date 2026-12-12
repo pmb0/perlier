@@ -214,7 +214,8 @@ say 'Checking formatting...' if $opt{check};
 my $exit = 0;
 my $unformatted = 0;
 my $print = sub ($job, $r) {
-  $cache->add($job->{setup}{profile}, $r->{fixed_point}) if $r->{fixed_point};
+  $cache->add($job->{setup}{profile}, @{$r->{fixed_point}})
+    if $r->{fixed_point};
   print STDERR $r->{err} if length $r->{err};
   print $r->{out} if length $r->{out};
   $unformatted++ if $r->{unformatted};
@@ -269,9 +270,9 @@ sub known($job) {
       local $/;
       <$fh>;
     } // return undef;
-  return undef if !$cache->knows($profile, $cache->digest($bytes));
+  my $kept = $cache->known($profile, $cache->digest($bytes)) // return undef;
   return {
-    err => '',
+    err => kept_warnings($file, @$kept),
     exit => 0,
     unformatted => 0,
     out => $opt{write}
@@ -280,6 +281,12 @@ sub known($job) {
         ? ''
         : $bytes,
   };
+}
+
+# As Prettier warns: formatted, except for these statements
+sub kept_warnings($file, @kept) {
+  return join '',
+    map { "[warn] $file:$_->[1]: left as written: $_->[0]\n" } @kept;
 }
 
 # One file: what to print, and the exit code it asks for
@@ -297,21 +304,17 @@ sub run_job($job) {
 
 sub check_bytes($file, $setup, $bytes) {
   my $res = $setup->{perlier}->format_source($bytes, $file, range => $range);
-  # As Prettier warns: formatted, except for these statements
   my %r = (
     out => '',
-    err => join(
-      '',
-      map { "[warn] $file:$_->[1]: left as written: $_->[0]\n" } $res->kept,
-    ),
+    err => kept_warnings($file, $res->kept),
     exit => 0,
     unformatted => 0,
   );
-  # Formatted already: worth remembering, as it holds for these bytes.
-  # Not what --write wrote: nothing checked that it stays. Nor a file with
-  # statements left as written: the cache would hide the warning.
-  $r{fixed_point} = $cache->digest($bytes)
-    if $setup->{profile} && $res->status eq 'unchanged' && !$res->kept;
+  # Formatted already: worth remembering, as it holds for these bytes, with
+  # the statements left as written. Not what --write wrote: nothing checked
+  # that it stays.
+  $r{fixed_point} = [$cache->digest($bytes), $res->kept]
+    if $setup->{profile} && $res->status eq 'unchanged';
   if ($res->is_refused) {
     $r{err} .= "[error] $file: refused: " . $res->reason . "\n";
     $r{out} = $bytes if !grep { $opt{$_} } qw(check list write);
@@ -512,7 +515,9 @@ perlier remembers which file contents it found formatted, for the same
 perlier and the same options, and skips them next time. Entries are
 digests of the contents, so a rename, a branch switch or a fresh clone
 keeps them, and a changed file is never taken for formatted. Files that
-perlier changes or refuses are not remembered. The cache is in
+perlier changes or refuses are not remembered. A file with statements
+left as written is remembered with them, and their warnings come again
+without verifying them anew. The cache is in
 F<perlier> under C<$XDG_CACHE_HOME>, F<~/Library/Caches> on macOS or
 F<~/.cache>; C<--cache-location> puts it elsewhere, such as a directory
 CI keeps between runs. C<--no-cache> neither reads nor writes it.

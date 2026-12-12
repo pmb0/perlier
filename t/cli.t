@@ -10,6 +10,7 @@ use File::Spec;
 use File::Temp qw(tempdir);
 use IPC::Run3 qw(run3);
 use Perlier ();
+use Perlier::Cache ();
 
 my $dir = tempdir(CLEANUP => 1);
 # Runs here remember nothing in the user's cache
@@ -337,7 +338,7 @@ subtest 'the cache: formatted contents are not formatted again' => sub {
   };
   my $entries = sub () {
     my @files = glob "$cache/*.cache";
-    return [map { ((-s $_) - length "perlier-cache 1\n") / 36 } @files];
+    return [map { scalar keys %{Perlier::Cache::_read($_)} } @files];
   };
   my $file = "$d/a.pl";
 
@@ -387,6 +388,44 @@ subtest 'the cache: formatted contents are not formatted again' => sub {
     [grep { $_ >= 0 } @{$entries->()}],
     [1],
     'a damaged cache file is written anew, the other one left alone',
+  );
+
+  # Statements left as written: the warnings come from the cache. Away from
+  # t/lib, the file would not even compile for a verification.
+  my $match = 'match ($v : eq) { case (1) { say 1 } default { say 2 } };';
+  $put->(
+    'm.pl',
+    "use v5.26;\nuse Perlier::Test::Match;\nmy \$v = 1;\n$match\n",
+  );
+  my $warn = "[warn] $d/m.pl:4: left as written: op tree differs\n";
+  my $first = $run->('--check', "$d/m.pl");
+  my $script = File::Spec->rel2abs('script/perlier');
+  my $cwd = Cwd::getcwd();
+  chdir $d or die;
+  my @again = map {
+    run3 [$^X, $script, '--cache-location', $cache, @$_, "$d/m.pl"],
+      undef,
+      \my $out,
+      \my $err;
+    [$out, $err, $? >> 8];
+  } ['--check'], ['--write'];
+  chdir $cwd or die;
+  is(
+    [$first, @again],
+    [
+      [
+        "Checking formatting...\nAll matched files use perlier code style!\n",
+        $warn,
+        0,
+      ],
+      [
+        "Checking formatting...\nAll matched files use perlier code style!\n",
+        $warn,
+        0,
+      ],
+      ["$d/m.pl (unchanged)\n", $warn, 0],
+    ],
+    'a file with statements left as written is remembered with them',
   );
 };
 

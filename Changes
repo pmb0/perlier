@@ -15,7 +15,9 @@ Revision history for Perlier
       `[warn] FILE:LINE: left as written: REASON`. Inside a package, class
       or sub, only the failing statement of its body is left as written.
       The file is refused as before if that does not pass either, or if
-      finding them takes too many verifications.
+      finding them takes too many verifications. Once formatted, such a
+      file is cached with its statements, and --check repeats the warnings
+      without bisecting again; caches of earlier versions are ignored.
     - Object::Pad classes were refused when compiled for verification: the
       address of a class's META differs from run to run.
     - `for my ($k, $v) (%h) {...}` (perl 5.36) is formatted like a loop

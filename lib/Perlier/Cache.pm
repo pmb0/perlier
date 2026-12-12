@@ -10,18 +10,23 @@ no warnings qw(experimental::signatures);
 # contents. Renames, branch switches and fresh clones keep their hits, and
 # a stale entry cannot exist: changed bytes are other bytes. Only fixed
 # points are kept; a file perlier changes or refuses is formatted each time.
+# A fixed point may have statements left as written: their lines and why
+# are kept with it, so the warnings come again without the verifications
+# that found them (which also run the file's BEGIN blocks and use).
 #
 # One file per profile (perlier's code and options), of 32-byte SHA-256
-# digests with the day each was last used. Writers merge with what is on
-# disk and rename into place, so parallel runs lose at most some entries.
-# A cache that fails only costs time.
+# digests with the day each was last used and the statements left as
+# written. Writers merge with what is on disk and rename into place, so
+# parallel runs lose at most some entries. A cache that fails only costs
+# time.
 
 use Digest::SHA ();
 use File::Spec;
 use File::Temp ();
 
-my $MAGIC = "perlier-cache 1\n";
-my $RECORD = 36;
+# Files of other formats, such as version 1's, read as empty
+my $MAGIC = "perlier-cache 2\n";
+my $RECORD = 'a32 N n/a*';
 my $KEEP_DAYS = 30;
 
 sub new($class, %arg) {
@@ -75,21 +80,42 @@ sub _code_identity() {
   return $sha->hexdigest;
 }
 
-sub knows($self, $profile, $digest) {
-  return !!0 if !defined $self->_entries($profile)->{$digest};
-  $self->_use($profile, $digest);
-  return !!1;
+# Undef for contents not known to be formatted; else the statements left
+# as written in them, as Perlier::Result->kept gives them
+sub known($self, $profile, $digest) {
+  my $entry = $self->_entries($profile)->{$digest} // return undef;
+  $self->_use($profile, $digest, $entry->{kept});
+  return _kept($entry->{kept});
 }
 
-sub add($self, $profile, $digest) {
-  $self->_use($profile, $digest);
+# @kept: as Perlier::Result->kept gives them
+sub add($self, $profile, $digest, @kept) {
+  $self->_use(
+    $profile,
+    $digest,
+    join '',
+      map {
+        my ($why, $first, $last) = @$_;
+        join("\t", $first, $last, $why =~ s/[\t\n]/ /gr) . "\n";
+      } @kept,
+  );
   return;
 }
 
-sub _use($self, $profile, $digest) {
+sub _kept($kept) {
+  return [
+    map {
+      my ($first, $last, $why) = split /\t/;
+      [$why, $first, $last];
+    } split /\n/, $kept,
+  ];
+}
+
+sub _use($self, $profile, $digest, $kept) {
   my $entries = $self->_entries($profile);
-  return if ($entries->{$digest} // -1) >= $self->{today};
-  $entries->{$digest} = $self->{today};
+  my $was = $entries->{$digest};
+  return if $was && $was->{day} >= $self->{today} && $was->{kept} eq $kept;
+  $entries->{$digest} = { day => $self->{today}, kept => $kept };
   $self->{changed}{$profile} = 1;
   return;
 }
@@ -106,15 +132,16 @@ sub save($self) {
       my $mine = $self->{entries}{$profile};
       for my $digest (keys %$mine) {
         $merged{$digest} = $mine->{$digest}
-          if ($merged{$digest} // -1) < $mine->{$digest};
+          if !$merged{$digest} ||
+            $merged{$digest}{day} <= $mine->{$digest}{day};
       }
       my $oldest = $self->{today} - $KEEP_DAYS;
       _write(
         $self->{dir},
         $file,
         join '',
-          map { pack 'a32 N', $_, $merged{$_} } sort grep {
-            $merged{$_} >= $oldest
+          map { pack $RECORD, $_, @{$merged{$_}}{qw(day kept)} } sort grep {
+            $merged{$_}{day} >= $oldest
           } keys %merged,
       );
     }
@@ -143,8 +170,14 @@ sub _read($file) {
       <$fh>;
     } // return {};
   return {} if substr($bytes, 0, length $MAGIC, '') ne $MAGIC;
-  return {} if length($bytes) % $RECORD;
-  return { unpack '(a32 N)*', $bytes };
+  my @fields = eval { unpack "($RECORD)*", $bytes };
+  return {}
+    if @fields % 3 || length($bytes) != length pack "($RECORD)*", @fields;
+  my %entries;
+  while (my ($digest, $day, $kept) = splice @fields, 0, 3) {
+    $entries{$digest} = { day => $day, kept => $kept };
+  }
+  return \%entries;
 }
 
 sub _write($dir, $file, $records) {
