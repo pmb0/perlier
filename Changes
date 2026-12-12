@@ -2,6 +2,17 @@ Revision history for Perlier
 
 {{$NEXT}}
 
+    - A file using __LINE__ is refused when any statement would move: the
+      code compares __LINE__ with lines perl reports, such as caller's.
+    - includePaths in .perlierrc: directories for verifying, like -I.
+    - A comment between an expression and its if/unless/for modifier stays
+      on the expression's line, so `## no critic` still applies.
+    - Calls with simple arguments, like Class->new, keep a chain on one
+      line; dies {...} keeps its block, without a comma inside it.
+    - The list of a map/grep/sort that does not fit goes below it, one
+      item per line.
+    - Why B::Deparse failed is reported in full.
+
     - Files are formatted in parallel, one process per CPU core (--jobs to
       choose): --check over 490 files of perl-sentry-sdk went from 88 s to
       8 s, and to 3.6 s once they are formatted.

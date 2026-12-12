@@ -83,6 +83,12 @@ sub _options_for ($config, $path) {
   my $data = _read($config);
   die "$config: not a mapping\n" if ref $data ne 'HASH';
   my %opt = _translate($config, $data);
+  # perlier's own: where the modules the code uses are, for verifying it
+  if (defined(my $paths = $data->{includePaths})) {
+    die "$config: includePaths: not a list of directories\n"
+      if ref $paths ne 'ARRAY' || grep { !defined || ref } @$paths;
+    $opt{inc} = [map { File::Spec->rel2abs($_, dirname($config)) } @$paths];
+  }
   my $rel = File::Spec->abs2rel($path, dirname($config));
   my $overrides = $data->{overrides} // [];
   die "$config: overrides: not a list\n" if ref $overrides ne 'ARRAY';

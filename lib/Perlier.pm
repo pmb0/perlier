@@ -190,7 +190,8 @@ Prettier's options that mean something for Perl, with Prettier's defaults:
 They are read from the nearest F<.prettierrc> above a file, and the nearest
 F<.perlierrc> on top of it (JSON or YAML, also with the extensions
 F<.json>, F<.yaml> and F<.yml>), with Prettier's C<overrides>. Other options
-are ignored.
+are ignored, except perlier's own C<includePaths>: directories relative to
+the configuration file, added to C<inc>.
 
 =head1 METHODS
 

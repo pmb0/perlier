@@ -108,6 +108,37 @@ my @cases = (
       sub { $r->@* = () };
     OUT
 
+  ['a comment before a modifier stays on the line of the expression', <<~'IN', <<~'OUT'],
+    $SIG{__DIE__} = $old    ## no critic (Vars)
+      if $ours;
+    IN
+    $SIG{__DIE__} = $old ## no critic (Vars)
+      if $ours;
+    OUT
+
+  ['calls with simple arguments keep a chain on its line', <<~'IN', <<~'OUT'],
+    $s->req->url->query(P->new);
+    IN
+    $s->req->url->query(P->new);
+    OUT
+
+  ['dies keeps its block, without a comma inside', <<~'IN', <<~'OUT'],
+    like dies { Some::Class->new(fix => 0) }, qr/fix/;
+    IN
+    like dies {
+      Some::Class->new(fix => 0)
+    }, qr/fix/;
+    OUT
+
+  ['the list of a map that does not fit goes below it', <<~'IN', <<~'OUT'],
+    my @m = map { f($_) } undef, '', ['no host'];
+    IN
+    my @m = map { f($_) }
+      undef,
+      '',
+      ['no host'];
+    OUT
+
   ['logical chain in a condition', <<~'IN', <<~'OUT'],
     if ($alpha && $beta && $gamma && $delta) { go() }
     if ($alpha_value && $beta_value && $gamma_value) { go() }
@@ -553,8 +584,9 @@ subtest "Prettier's options" => sub {
   );
   is($auto, "f(1);\r\n# c\r\n", 'auto keeps the line ending of the first line');
   like(
-    dies { Perlier->new(trailing_comma => 'some') },
-      qr/^trailingComma: one of: all, es5, none/,
+    dies {
+      Perlier->new(trailing_comma => 'some')
+    }, qr/^trailingComma: one of: all, es5, none/,
   );
 };
 

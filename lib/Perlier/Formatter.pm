@@ -20,6 +20,7 @@ use Perlier::Doc qw(:all);
 # keeps the comment where it was relative to its neighbours.
 my %COMMENT_AWARE = map { $_ => 1 } qw(
   source_file block block_statement function_call_expression
+  postfix_conditional_expression postfix_loop_expression postfix_for_expression
   method_call_expression
   anonymous_array_expression anonymous_hash_expression
   parenthesized_expression signature binary_expression
@@ -39,7 +40,7 @@ my %VERBATIM = map { $_ => 1 } qw(
 # Items too plain to break
 my %SHORT = map { $_ => 1 } qw(
   scalar bareword number string_literal interpolated_string_literal
-  func0op_call_expression
+  func0op_call_expression quoted_regexp
 );
 
 my %HUGGABLE = map { $_ => 1 } qw(
@@ -902,7 +903,24 @@ sub stages ($self, $n) {
     (my $h, $rest) = $self->_stage($rest->[0]);
     push @heads, $h;
   }
-  return $self->bare_list_doc($head, $rest) if @heads == 1;
+  if (@heads == 1) {
+    return $self->bare_list_doc($head, $rest) if will_break($head);
+    # map {...} LIST that does not fit: the list below its block, one item
+    # per line, like the list of a chain of stages
+    my $l = $self->list_items(@$rest);
+    return $self->bare_list_doc($head, $rest)
+      if @{$l->{items}} < 2 ||
+        @{$l->{dangling}} ||
+        grep { @{$_->{leading}} || @{$_->{trailing}} } @{$l->{items}};
+    my @docs = map { $self->item_doc($_) } @{$l->{items}};
+    return conditional_group(
+      [$head, ' ', join_docs(', ', @docs)],
+      group(
+        [$head, indent([line(), join_docs([',', line()], @docs)])],
+        break => !!1,
+      ),
+    );
+  }
   # The list the chain starts from goes on a line of its own, too
   my $l = $self->list_items(@$rest);
   die { unformattable => 'comment in a list without parentheses' }
@@ -935,9 +953,23 @@ sub delimited ($self, $n, %opt) {
     $prefix .= shift(@kids)->text;
   }
   my @inner = inside($n, $open, $close);
+  # dies { X->new }: one item that is no pair is a block to perl (a `&`
+  # prototype the grammar cannot know), and a comma would read oddly there
+  my $block_like =
+    $open eq '{' &&
+    ! grep { !$_->is_named && $_->text =~ /\A(?:,|=>)\z/ }
+      @inner,
+      map { kids($_) } grep { $_->type eq 'list_expression' } @inner;
   return [
     $prefix,
-    $self->list_doc($open, $close, \@inner, %style, trailing_comma => 1, %opt),
+    $self->list_doc(
+      $open,
+      $close,
+      \@inner,
+      %style,
+      trailing_comma => !$block_like,
+      %opt,
+    ),
   ];
 }
 
@@ -1051,6 +1083,8 @@ $PRINTER{method_call_expression} = sub ($self, $n) {
 # may stay on one line
 my %SIMPLE_CONTAINER = map { $_ => 1 } qw(
   anonymous_array_expression anonymous_hash_expression list_expression
+  function_call_expression method_call_expression ambiguous_function_call_expression
+  package method function
 );
 
 sub _simple_argument ($n, $depth = 0) {
@@ -1190,10 +1224,29 @@ sub _conditional_parts ($self, $n) {
 
 # EXPR if COND: the modifier moves to the next line when it does not fit.
 sub postfix ($self, $n) {
-  my @kids = kids($n);
+  my @all = kids($n);
+  my @kids = grep { $_->type ne 'comment' } @all;
   return $self->generic($n) if @kids != 3;
   my ($e, $kw, $c) = @kids;
   my $expr = $self->fmt($e);
+  # `$x = $y  ## no critic (...)` before `if`: the comment stays on the
+  # expression's line, where Perl::Critic applies it; the modifier follows
+  my @comments = grep { $_->type eq 'comment' } @all;
+  if (@comments) {
+    die { unformattable => 'comment after the modifier' }
+      if grep { $_->start_char > $kw->start_char } @comments;
+    my @after = map {
+      $_->start_row == last_row($e)
+        ? line_suffix(' ' . $_->text)
+        : indent([hardline(), $_->text])
+    } @comments;
+    return [
+      $expr,
+      @after,
+      break_parent(),
+      indent([hardline(), $kw->text, ' ', $self->fmt($c)]),
+    ];
+  }
   # foo(sub {\n ...\n}) if COND: the modifier follows the closing line
   return [$expr, ' ', $kw->text, ' ', $self->fmt($c)] if will_break($expr);
   return group([$expr, indent([line(), $kw->text, ' ', $self->fmt($c)])]);

@@ -70,8 +70,9 @@ my %perlier; # per configuration, not per file
 sub perlier_for ($file) {
   my $config = $opt{config} ? Perlier::Config::for_file($file) : {};
   my %o = (%$config, %format);
-  my $key = join "\0", map { "$_=$o{$_}" } sort keys %o;
-  return $perlier{$key} //= Perlier->new(%o, inc => \@inc);
+  my @dirs = (@inc, @{delete $o{inc} // []});
+  my $key = join "\0", (map { "$_=$o{$_}" } sort keys %o), @dirs;
+  return $perlier{$key} //= Perlier->new(%o, inc => \@dirs);
 }
 
 # As Prettier: .gitignore and .perlierignore of the working directory,

@@ -40,19 +40,25 @@ sub differences ($self, $text, $out, $bytes, $out_bytes) {
       if $from != $to;
   }
 
-  my ($ok_a, $dep_a) = $self->deparse($bytes);
+  # Code that uses __LINE__ compares it with lines perl reports (caller,
+  # die): then no statement may move, so their lines are compared too
+  my $lines = !!@{$before->{line_tokens}};
+  my ($ok_a, $dep_a) = $self->deparse($bytes, lines => $lines);
   if (!$ok_a) {
-    my $why = (split /\n/, $dep_a)[0];
+    my $why = join ' ', grep { /\S/ } (split /\n/, $dep_a)[0 .. 2];
     # Which directories perl searched is longer than useful
     $why =~ s/ \(\@INC (?:entries checked|contains):.*?\)(?= at )//;
     return $self->compiles($bytes)
       ? "B::Deparse fails on the original, cannot verify: $why"
       : "original does not compile, cannot verify: $why";
   }
-  my ($ok_b, $dep_b) = $self->deparse($out_bytes);
+  my ($ok_b, $dep_b) = $self->deparse($out_bytes, lines => $lines);
   return 'formatted code does not compile' if !$ok_b;
-  return 'op tree differs' if $dep_a ne $dep_b;
-  return;
+  return if $dep_a eq $dep_b;
+  return 'op tree differs'
+    if !$lines ||
+      ($self->deparse($bytes))[1] ne ($self->deparse($out_bytes))[1];
+  return 'statements would move, and the file compares lines with __LINE__';
 }
 
 sub _opaque_parts ($root) {
@@ -90,7 +96,7 @@ sub compiles ($self, $bytes) {
   return $? == 0;
 }
 
-sub deparse ($self, $bytes) {
+sub deparse ($self, $bytes, %opt) {
   # B::Deparse lists stubs in hash order: make it the same for both runs
   local $ENV{PERL_HASH_SEED} = 0;
   local $ENV{PERL_PERTURB_KEYS} = 0;
@@ -101,7 +107,12 @@ sub deparse ($self, $bytes) {
       ? ''
       : 'BEGIN { $0 = $ENV{PERLIER_FILE} }' .
         ($file =~ /["\n]/ ? "\n" : qq{\n#line 1 "$file"\n});
-  my @cmd = ($^X, (map { "-I$_" } @{$self->{inc}}), '-MO=Deparse,-p', '-');
+  my @cmd = (
+    $^X,
+    (map { "-I$_" } @{$self->{inc}}),
+    '-MO=Deparse,-p' . ($opt{lines} ? ',-l' : ''),
+    '-',
+  );
   run3 \@cmd, \"$prelude$bytes", \my $dep, \my $err;
   return (!!0, $err) if $?;
   # `use re 'debug'` keeps the address of its regex engine in %^H

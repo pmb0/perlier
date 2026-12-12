@@ -42,13 +42,14 @@ is({ map { $_ => $ignore->ignores("$dir/$_") } qw(
 
 put('broken', "ok\n{a\n");
 like(
-  dies { Perlier::Ignore->new(required => ["$dir/broken"]) },
-    qr{broken:2: unbalanced braces},
+  dies {
+    Perlier::Ignore->new(required => ["$dir/broken"])
+  }, qr{broken:2: unbalanced braces},
 );
 like(
-  dies { Perlier::Ignore->new(required => ["$dir/missing"]) },
-    qr{missing: No such file},
-    'a file asked for must exist',
+  dies {
+    Perlier::Ignore->new(required => ["$dir/missing"])
+  }, qr{missing: No such file}, 'a file asked for must exist',
 );
 
 subtest 'negation and directories only' => sub {
@@ -63,7 +64,7 @@ subtest 'negation and directories only' => sub {
     {
       map {
         $_ => $i->ignores("$dir/$_")
-      } qw(n/a.pm n/keep.pm n/build d/build/x.pm),
+      } qw(n/a.pm n/keep.pm n/build d/build/x.pm)
     },
     {
       'n/a.pm' => T(),

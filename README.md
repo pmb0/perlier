@@ -62,7 +62,12 @@ endOfLine: lf         # lf, crlf or auto
 ```
 
 These are the defaults. Prettier's `overrides` work too; options for other
-languages are ignored.
+languages are ignored. One more is perlier's own: the directories, relative
+to the file, where the modules your code uses are, as with `-I`:
+
+```yaml
+includePaths: [local/lib/perl5, xt/lib]
+```
 
 ## Compared with perltidy
 

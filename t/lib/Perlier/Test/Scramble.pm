@@ -59,9 +59,8 @@ sub _leaves ($n, $out) {
 sub _mutable ($gap, $prev, $leaf, $frozen) {
   return !!0 if $gap eq '' || $gap =~ /\S/;
   return !!0
-    if grep {
-      $_->type =~ /^(?:pod|eof_marker|data_section|heredoc_content)$/
-    } $prev,
+    if grep { $_->type =~ /^(?:pod|eof_marker|data_section|heredoc_content)$/ }
+      $prev,
       $leaf;
   my $pos = $leaf->start_char;
   return !!0 if grep { $pos > $_->[0] && $pos < $_->[1] } @$frozen;
