@@ -2,6 +2,9 @@ Revision history for Perlier
 
 {{$NEXT}}
 
+    - --check and --write report like Prettier: a warning for each
+      unformatted file and a summary, the files written.
+
 1.0.0 2026-12-12T01:24:25Z
 
     - First release.
