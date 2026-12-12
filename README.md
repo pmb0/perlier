@@ -79,6 +79,9 @@ t/fixtures/
 /t/stacktrace.t
 ```
 
+Generated files belong there too: like Prettier, perlier does not detect
+them, not even by a header with a checksum of their content.
+
 ## How perlier keeps your code working
 
 perlier reads code with the
