@@ -15,6 +15,13 @@ no warnings qw(experimental::signatures);
 
 use Perlier::Doc qw(:all);
 use Perlier::Format::Node qw(key kids is_tok last_row written lines inside);
+use Perlier::Format::Literal qw(
+  %VERBATIM multiline_literal holds_multiline_literal starts_multiline_literal
+  qw_parts
+);
+
+# The rules for kinds of nodes, by topic; their methods are the formatter's
+use parent -norequire, qw(Perlier::Format::Literal);
 
 # Printers that place comments among their children themselves. Any other
 # node with a comment as a direct child is printed generically, which
@@ -26,15 +33,6 @@ my %COMMENT_AWARE = map { $_ => 1 } qw(
   anonymous_array_expression anonymous_hash_expression parenthesized_expression
   signature binary_expression lowprec_logical_expression equality_expression
   relational_expression return_expression
-);
-
-# Leaves of the syntax that are printed exactly as written: their insides
-# are whitespace-significant or not understood by the grammar at all.
-my %VERBATIM = map { $_ => 1 } qw(
-  comment pod string_literal interpolated_string_literal match_regexp
-  substitution_regexp quoted_regexp transliteration_expression command_string
-  heredoc_token command_heredoc_token heredoc_content data_section number
-  version prototype attrlist fileglob_expression unterminated_quote ERROR
 );
 
 # Items too plain to break
@@ -117,7 +115,7 @@ sub format_statements($self, $root, $list, $kids) {
 
 # --- dispatch -------------------------------------------------------------
 
-my %PRINTER;
+my %PRINTER = (Perlier::Format::Literal::printers());
 
 # Alternative layouts format the same node again (a hugged last item, a
 # list below its head): each node's doc is made once. Docs are values, so
@@ -145,49 +143,6 @@ sub _fmt($self, $n) {
     $printer = undef;
   }
   return $printer ? $printer->($self, $n) : $self->generic($n);
-}
-
-sub leaf_text($self, $n) {
-  if ($n->type eq 'ERROR' || $n->is_missing) {
-    die { unformattable => 'parse error' };
-  }
-  return _single_quoted($n) // $n->text;
-}
-
-# As Perl::Critic's ProhibitInterpolationOfLiterals: "..." that interpolates
-# and escapes nothing is '...', so that a double quote says it does
-sub _single_quoted($n) {
-  return undef if $n->type ne 'interpolated_string_literal';
-  return $n->text =~ /\A"([^\$\@\\'"]*)"\z/ ? "'$1'" : undef;
-}
-
-# qr{\n...}x, "a\n b": a literal over several lines, printed as written
-sub _multiline_literal($n) {
-  return !!0 if index($n->text, "\n") < 0;
-  return (
-    $VERBATIM{$n->type} || ($n->type eq 'quoted_word_list' && !_qw_parts($n))
-  );
-}
-
-sub _holds_multiline_literal($item) {
-  my @todo = grep { index($_->text, "\n") >= 0 } @{$item->{parts}};
-  while (my $n = shift @todo) {
-    return !!1 if _multiline_literal($n);
-    push @todo, grep { index($_->text, "\n") >= 0 } kids($n)
-      if !$VERBATIM{$n->type};
-  }
-  return !!0;
-}
-
-# $s =~ s{\n...}{...}: the right side of a binding that is such a literal
-sub _starts_multiline_literal($n) {
-  return !!1 if _multiline_literal($n);
-  my @kids = grep { $_->type ne 'comment' } kids($n);
-  return (
-    $n->type eq 'binary_expression' &&
-    @kids == 3 &&
-    _multiline_literal($kids[2])
-  );
 }
 
 # --- generic printing ------------------------------------------------------
@@ -636,19 +591,6 @@ sub statements($self, $n, %opt) {
   return \@out;
 }
 
-# format NAME =, then its picture lines as written, from column 0
-$PRINTER{format_statement} = sub ($self, $n) {
-  my @kids = kids($n);
-  my $content = pop @kids;
-  my @lines = split /\n/, $content->text;
-  shift @lines; # the rest of the line after `=`
-  return [
-    join(' ', map { $_->text } @kids),
-    literalline(),
-    join_docs(literalline(keep_space => 1), @lines),
-  ];
-};
-
 # Blocks of statements. 'always': broken even with one statement (sub
 # bodies, if/for/while, ...). 'flat_ok': one statement may stay on one line
 # (anonymous subs, map/grep/sort, do/eval); its semicolon then follows the
@@ -868,7 +810,7 @@ sub item_doc($self, $item, $expand_last = !!0) {
 # A huggable node printed in its broken form, for "last argument
 # expansion": foo($x, sub {\n ...\n}) instead of breaking every argument.
 sub expanded($self, $n) {
-  return $self->fmt($n) if _multiline_literal($n);
+  return $self->fmt($n) if multiline_literal($n);
   my $t = $n->type;
   return $self->anon_sub($n, break => 1)
     if $t eq 'anonymous_subroutine_expression';
@@ -878,13 +820,13 @@ sub expanded($self, $n) {
 
 sub _huggable_item($item) {
   my $last = $item->{parts}[-1];
-  return !!1 if _multiline_literal($last);
+  return !!1 if multiline_literal($last);
   my $t = $last->type;
   return !!0 if !$HUGGABLE{$t};
   return !!1 if $t eq 'anonymous_subroutine_expression';
   # [], {} and qw() have nothing to expand
   if ($t eq 'quoted_word_list') {
-    my $qw = _qw_parts($last);
+    my $qw = qw_parts($last);
     return !!($qw && @{$qw->{words}});
   }
   return $last->child_count > 2;
@@ -939,8 +881,7 @@ sub list_doc($self, $open, $close, $nodes, %opt) {
   # A literal over several lines before the last item would leave the
   # items after it hanging on its last line, as Prettier's literal lines
   # break the list around them
-  my $multiline =
-    grep { _holds_multiline_literal($_) } @items[0 .. $#items - 1];
+  my $multiline = grep { holds_multiline_literal($_) } @items[0 .. $#items - 1];
   my $broken = group(
     [$open, indent([$pad, @body]), $pad, $close],
     break => !!$opt{break} || $multiline,
@@ -1251,7 +1192,7 @@ sub delimited($self, $n, %opt) {
   my $words =
     $open eq '[' && @inner == 1 && $inner[0]->type eq 'quoted_word_list';
   return [$prefix, '[', $self->word_list($inner[0], break => 1), ']']
-    if $words && $opt{break} && _qw_parts($inner[0]);
+    if $words && $opt{break} && qw_parts($inner[0]);
   return [
     $prefix,
     $self->list_doc(
@@ -1272,54 +1213,6 @@ sub delimited($self, $n, %opt) {
 # is not undone when the keys would fit on one line
 sub _written_broken($open, $inner) {
   return @$inner && $inner->[0]->start_row > $open->start_row;
-}
-
-# qw(...) as Prettier's arrays of numbers: on one line if it fits, else
-# filled, as many words per line as fit, the closing delimiter on a line of
-# its own. Perl splits the words at any run of whitespace, and reads a `#`
-# among them as a word.
-sub word_list($self, $n, %opt) {
-  my $qw = _qw_parts($n) // return $self->leaf_text($n);
-  my ($head, $close, $words) = @$qw{qw(head close words)};
-  return "$head$close" if !@$words;
-  return group(
-    [
-      $head,
-      indent([softline(), fill(@{join_docs(line(), @$words)})]),
-      softline(),
-      $close,
-    ],
-    break => !!$opt{break},
-  );
-}
-
-$PRINTER{quoted_word_list} = sub ($self, $n) { $self->word_list($n) };
-
-# `qw` with its delimiters and words; undef for one to keep as written
-sub _qw_parts($n) {
-  my (undef, $open, @rest) = kids($n);
-  my $close = pop @rest;
-  return undef
-    if !$close ||
-      $close->is_named ||
-      grep { $_->type ne 'string_content' } @rest;
-  # `qw #...`: a comment, the delimiter follows on a later line
-  return undef if $open->is_named;
-  my $text = $n->text;
-  my $from = $n->start_char;
-  my $inner = substr $text,
-    $open->end_char - $from,
-    $close->start_char - $open->end_char;
-  # Perl's own whitespace (isSPACE); any other character belongs to a word
-  my @words = grep { length } split /[ \t\n\x0B\f\r]+/, $inner;
-  # qw(a\ ) must not become qw(a\), where `\)` escapes the delimiter
-  return undef if @words && $words[-1] =~ /(?<!\\)(?:\\\\)*\\\z/;
-  return {
-    # qw xa bx: a word character as delimiter needs the space
-    head => 'qw' . ($open->text =~ /\w/ ? ' ' : '') . $open->text,
-    close => $close->text,
-    words => \@words,
-  };
 }
 
 $PRINTER{anonymous_array_expression} = sub ($self, $n) { $self->delimited($n) };
@@ -1706,7 +1599,7 @@ sub binary($self, $n) {
   my $level = $PRECEDENCE{$op};
   return $self->generic($n) if !defined $level;
   return [$self->fmt($kids[0]), " $op ", $self->fmt($kids[2])]
-    if _multiline_literal($kids[2]);
+    if multiline_literal($kids[2]);
   my @flat;
   $self->_flatten_binary($n, $level, \@flat);
   my $first = shift @flat;
@@ -1776,7 +1669,7 @@ $PRINTER{assignment_expression} = sub ($self, $n) {
   my $rhs = $self->fmt($r);
   # As Prettier's template literals: what starts a literal over several
   # lines stays beside the operator, its lines stay where they are
-  return [$lhs, ' ', $op->text, ' ', $rhs] if _starts_multiline_literal($r);
+  return [$lhs, ' ', $op->text, ' ', $rhs] if starts_multiline_literal($r);
   return group([$lhs, ' ', $op->text, group(indent([line(), $rhs]))])
     if !_breaks_itself($r);
   # Prettier's "fluid" layout: break after the operator only if not even
