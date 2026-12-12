@@ -30,6 +30,11 @@ Revision history for Perlier
       A real-world project's --write went from about 10 s to under 2 s.
       Such files no longer need their modules installed to be formatted.
     - Files are handed to workers on demand, largest first.
+    - Bare v-strings such as 1.0.0 stay as written: they became 1.0 . 0,
+      a different value. `print $fh -1` keeps its filehandle instead of
+      being refused.
+    - A perl that crashes while verifying, as some do on `#!perl -s`,
+      refuses the file instead of stopping perlier.
     - ^C stops perlier: it reached only the perl that verifies, so files
       were refused and perlier went on.
     - `like dies { short }, qr/long/` keeps the block on the line and

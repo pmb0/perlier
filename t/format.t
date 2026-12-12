@@ -588,6 +588,20 @@ my @cases = (
 
     1;
     OUT
+
+  ['v-strings and filehandles before a sign stay as perl reads them', <<~'IN', <<~'OUT'],
+    our $VERSION = 1.0.0;
+    my %h = (2.16.840 => "a".1);
+    print $fh -1;
+    say ${fh} +1, 2;
+    my $d = $x -1;
+    IN
+    our $VERSION = 1.0.0;
+    my %h = (2.16.840 => "a" . 1);
+    print $fh -1;
+    say ${fh} +1, 2;
+    my $d = $x - 1;
+    OUT
 );
 
 for my $case (@cases) {
@@ -687,6 +701,24 @@ subtest 'fast verification: tokens, tree and safe whitespace' => sub {
     [T(), T(), T(), T(), F(), T(), F(), F()],
     'whitespace may change except where perl reads it, after a word',
   );
+  my @read_by_perl = (
+    ['our $v = 1.0.0;', 'our $v = 1.0 . 0;'],
+    ['print ${fh} -1;', 'print ${fh} - 1;'],
+    ['say $1 -1;', 'say $1 - 1;'],
+    ['my $n = $#{x};', 'my $n = $# {x};'],
+    ['my $s = "a $x b";', 'my $s = "a $x  b";'],
+    ['my $s = "$x ";', 'my $s = "$x";'],
+    ['my $s = qq($x,);', 'my $s = qq($x);'],
+    ['s{a}{$x;};', 's{a}{$x};'],
+    ['my $s = q(,);', 'my $s = q();'],
+    ['my @w = qw(,);', 'my @w = qw();'],
+  );
+  is(
+    [map { $same->("$_->[0]\n", "$_->[1]\n") } @read_by_perl],
+    [map { F() } @read_by_perl],
+    'not where perl reads a v-string, a filehandle, a sigil or a literal',
+  );
+  is($same->("f(\n", "f(\n"), F(), 'a tree with parse errors proves nothing');
   is(
     Perlier->new->format_source("use No::Such::Module;\nf( 1 );\n")->status,
     'formatted',

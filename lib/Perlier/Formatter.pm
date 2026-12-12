@@ -1249,10 +1249,48 @@ sub _ends_in_block ($n) {
 }
 
 # a && b && c: one group, broken after each operator.
+# 1.0.0 is a v-string to perl, "\1\0\0"; the grammar reads numbers joined
+# by `.`. A space would make them that.
+sub _v_string ($left, $dot, $right) {
+  return $left->end_char == $dot->start_char &&
+    $dot->end_char == $right->start_char &&
+    $left->text =~ /\d\z/ &&
+    $right->text =~ /\A\d/;
+}
+
+# `print $fh -1` prints -1 to $fh: perl takes a variable followed by a sign
+# that hugs its operand for a filehandle. The grammar reads a difference,
+# which `$fh - 1` would be.
+my %TAKES_FILEHANDLE = map { $_ => 1 } qw(print printf say exec system);
+
+sub _filehandle_and_sign ($n, $left, $op, $right) {
+  return !!0
+    if $op->text !~ /\A[-+]\z/ ||
+      $left->end_char == $op->start_char ||
+      $op->end_char != $right->start_char ||
+      $left->type !~ /\A(?:scalar|container_variable)\z/;
+  my $call = $n->parent // return !!0;
+  my $first = $n;
+  if ($call->type eq 'list_expression') {
+    return !!0
+      if (grep { $_->is_named } $call->child_nodes)[0]->start_char !=
+        $n->start_char;
+    $first = $call;
+    $call = $call->parent // return !!0;
+  }
+  return !!0 if $call->type !~ /function_call_expression\z/;
+  my ($function, $arg) = grep { $_->is_named } $call->child_nodes;
+  return $function->type eq 'function' &&
+    $TAKES_FILEHANDLE{$function->text} &&
+    $arg->start_char == $first->start_char;
+}
+
 sub binary ($self, $n) {
   my @kids = grep { $_->type ne 'comment' } kids($n);
   return $self->generic($n) if @kids != 3;
   my $op = $kids[1]->text;
+  return $n->text if $op eq '.' && _v_string(@kids);
+  return $n->text if _filehandle_and_sign($n, @kids);
   my $level = $PRECEDENCE{$op};
   return $self->generic($n) if !defined $level;
   my @flat;

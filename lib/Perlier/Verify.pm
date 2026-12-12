@@ -19,6 +19,7 @@ no warnings qw(experimental::signatures);
 # else goes to B::Deparse; `full` (for xt/fast-verify.pl) sends all there.
 
 use File::Spec;
+use Config ();
 use IPC::Run3 qw(run3);
 
 sub new ($class, %opt) {
@@ -38,7 +39,6 @@ sub differences ($self, $text, $out, $bytes, $out_bytes) {
   }
   return
     if !$self->{full} &&
-      !$before->{errors} &&
       _same_tokens($tree_a->root_node, $text, $tree_b->root_node, $out);
   # __LINE__ compiles to the number of its line, which may change: the same
   # constant on both sides compares the rest. Strings and comments are
@@ -61,35 +61,64 @@ sub differences ($self, $text, $out, $bytes, $out_bytes) {
 }
 
 my %CLOSER = map { $_ => 1 } (')', ']', '}');
-# Whitespace changes how perl reads code only around a sign after a word:
-# `print $fh -1` prints -1 to $fh, `print $fh - 1` a difference. There perl
-# guesses from the spacing on both sides whether a term or an operator
-# follows. $i is the gap after leaf $i.
+# Where the grammar reads all a literal holds, perl reads its text as
+# written: between two of its leaves, every byte counts
+my %LITERAL = map { $_ => 1 } qw(
+  string_literal interpolated_string_literal quoted_word_list command_string
+  match_regexp quoted_regexp substitution_regexp transliteration_expression
+  readline_expression
+);
 my %SIGN = map { $_ => 1 } qw(- + * & % < ? / .);
+my %LIST_OPERATOR = map { $_ => 1 } qw(print printf say exec system);
 
+# Whether whitespace that appears or vanishes in the gap after leaf $i
+# changes how perl reads the code. Perl guesses from spacing in a few places
+# where the grammar does not:
+# - a sign after a name or after the filehandle of print: `print $fh -1`
+#   prints -1 to $fh, `print $fh - 1` a difference
+# - one word, as in Encode::KR::2022_KR, which the grammar may split
+# - a bare v-string: 1.0.0 is "\1\0\0", 1.0 . 0 is "10"
+# - a sigil before its block: $#{x}
 sub _spacing_matters ($leaves, $i) {
   my ($left, $right) = @$leaves[$i, $i + 1];
-  # Where perl sees one word, as in Encode::KR::2022_KR, the grammar may
-  # see several; a space would split it
-  return !!1 if $left->[1] =~ /[\w:']\z/ && $right->[1] =~ /\A[\w:']/;
-  return !!1 if _word($left) && ($SIGN{$right->[1]} || $right->[1] =~ /\A'/);
-  return $i > 0 && _word($leaves->[$i - 1]) && $SIGN{$left->[1]};
+  return !!1 if $left->{text} =~ /[\w:']\z/ && $right->{text} =~ /\A[\w:']/;
+  return !!1
+    if ($left->{type} eq 'number' && $right->{text} eq '.') ||
+      ($left->{text} eq '.' && $right->{type} eq 'number');
+  return !!1 if $left->{text} =~ /\A[\$\@%&*]#?\z/ && $right->{text} eq '{';
+  return !!1
+    if ($SIGN{$right->{text}} || $right->{text} =~ /\A'/) &&
+      (_word($left) || _after_list_operator($leaves, $i));
+  return $i > 0 &&
+    $SIGN{$left->{text}} &&
+    (_word($leaves->[$i - 1]) || _after_list_operator($leaves, $i - 1));
 }
 
 # A name, of a sub or a variable; text inside quotes is none
 sub _word ($leaf) {
-  my ($type, $text) = @$leaf;
-  return $type !~ /content|string/ && $text =~ /(?<![\w\$])[A-Za-z_]\w*\z/;
+  return !$leaf->{literal} && $leaf->{text} =~ /(?<![\w\$])[A-Za-z_]\w*\z/;
+}
+
+# Whether leaf $i may end the filehandle of print and its kind, as in
+# `print ${fh}` or `say $1`
+sub _after_list_operator ($leaves, $i) {
+  for my $k (reverse(($i > 6 ? $i - 6 : 0) .. $i - 1)) {
+    my $leaf = $leaves->[$k];
+    return !!0 if $leaf->{type} eq ';';
+    return !!1 if $LIST_OPERATOR{$leaf->{type}};
+  }
+  return !!0;
 }
 
 sub _same_tokens ($root_a, $text_a, $root_b, $text_b) {
-  my $was = _tokens($root_a, $text_a);
-  my $is = _tokens($root_b, $text_b);
+  my $was = _tokens($root_a, $text_a) // return !!0;
+  my $is = _tokens($root_b, $text_b) // return !!0;
   return !!0 if $was->{shape} ne $is->{shape};
   my $leaves = $was->{leaves};
   for my $i (0 .. $#{$was->{gaps}}) {
     my ($before, $after) = ($was->{gaps}[$i], $is->{gaps}[$i]);
     next if $before eq $after;
+    return !!0 if _inside_literal($leaves, $i);
     # What lies between besides whitespace must be the same
     return !!0 if $before =~ s/\s+//gr ne $after =~ s/\s+//gr;
     next if ($before =~ /\s/) == ($after =~ /\s/);
@@ -98,45 +127,70 @@ sub _same_tokens ($root_a, $text_a, $root_b, $text_b) {
   return !!1;
 }
 
+sub _inside_literal ($leaves, $i) {
+  my $id = $leaves->[$i]{literal};
+  return $id && $id == ($leaves->[$i + 1]{literal} // 0);
+}
+
 # The tree as node types and leaf texts, without what formatting may add or
 # drop (a trailing comma or semicolon, the list node around one item), and
-# what lies between each two leaves
+# what lies between each two leaves. Each leaf knows the outermost literal
+# it is in. Undef for a tree with parse errors: what the grammar did not
+# understand, or made up, proves nothing.
 sub _tokens ($root, $text) {
-  my (@shape, @leaves, @at);
+  my (@shape, @leaves, $literal, $literals);
   my @todo = ($root);
   while (defined(my $n = shift @todo)) {
     if (!ref $n) {
-      push @shape, $n; # the end of a node
+      $literal = undef if $n eq '';
+      push @shape, $n if length $n; # the end of a node
       next;
     }
+    return undef if $n->type eq 'ERROR' || $n->is_missing;
+    # A leaf of no text is one the grammar made up, as `)` in `f(`
+    return undef if !$n->child_count && $n->start_char == $n->end_char;
     if (!$n->child_count) {
       push @shape, \scalar @leaves;
-      push @leaves, [$n->type, $n->text];
-      push @at, [$n->start_char, $n->end_char];
+      push @leaves, {
+        type => $n->type,
+        text => $n->text,
+        from => $n->start_char,
+        to => $n->end_char,
+        literal => $literal,
+      };
       next;
     }
-    my $wrapper = $n->type eq 'list_expression';
-    push @shape, '(' . $n->type if !$wrapper;
-    unshift @todo, $n->child_nodes, $wrapper ? () : ')';
+    my $type = $n->type;
+    my $opens = !$literal && $LITERAL{$type};
+    $literal = ++$literals if $opens;
+    my $wrapper = $type eq 'list_expression';
+    push @shape, "($type" if !$wrapper;
+    unshift @todo, $n->child_nodes, $wrapper ? () : ')', $opens ? '' : ();
   }
+  # A comma or semicolon as an operator, not as text a literal holds
+  my $separator = sub ($leaf) {
+    !$leaf->{literal} && $leaf->{type} =~ /\A[,;]\z/;
+  };
   my %keep = map { $_ => 1 }
     grep {
-      !($leaves[$_][1] eq ',' || $leaves[$_][1] eq ';') ||
-        ($_ < $#leaves && !$CLOSER{$leaves[$_ + 1][1]})
+      !$separator->($leaves[$_]) ||
+        ($_ < $#leaves && !$CLOSER{$leaves[$_ + 1]{type}})
     }
     0 .. $#leaves;
   my @keep = sort { $a <=> $b } keys %keep;
   my @gaps;
   for my $k (1 .. $#keep) {
-    my ($from, $to) = ($at[$keep[$k - 1]][1], $at[$keep[$k]][0]);
-    my $gap = substr $text, $from, $to - $from;
-    $gap =~ s/[,;]//g if $CLOSER{$leaves[$keep[$k]][1]};
-    push @gaps, $gap;
+    # Without the separators dropped in between
+    push @gaps, join '',
+      map {
+        my ($from, $to) = ($leaves[$_ - 1]{to}, $leaves[$_]{from});
+        substr $text, $from, $to - $from;
+      } $keep[$k - 1] + 1 .. $keep[$k];
   }
   return {
     shape => join(
       "\x1f",
-      map { ref $_ ? ($keep{$$_} ? "=$leaves[$$_][1]" : ()) : $_ } @shape,
+      map { ref $_ ? ($keep{$$_} ? "=$leaves[$$_]{text}" : ()) : $_ } @shape,
     ),
     leaves => [@leaves[@keep]],
     gaps => \@gaps,
@@ -161,10 +215,18 @@ sub _opaque_parts ($root) {
 }
 
 # run3 waits like system: while perl runs, SIGINT and SIGQUIT are ignored
-# here. A ^C kills that perl only, so pass its signal on to ourselves.
+# here. A ^C kills that perl only, so pass its signal on to ourselves. A
+# perl that crashes, as some do on `#!perl -s`, fails like any other.
+my %STOP = do {
+  my %number;
+  @number{split ' ', $Config::Config{sig_name}} = split ' ',
+    $Config::Config{sig_num};
+  map { $_ => 1 } @number{qw(INT QUIT TERM HUP)};
+};
+
 sub _run (@args) {
   run3 @args;
-  kill $? & 127, $$ if $? & 127;
+  kill $? & 127, $$ if $STOP{$? & 127};
   return;
 }
 
