@@ -26,7 +26,7 @@ opening brace or parenthesis keeps one key per line.
 +  active => $u->last_login > $cutoff,
 +);
 +if ($user{active}) {
-+  notify($u, "Welcome back");
++  notify($u, 'Welcome back');
 +} else {
 +  archive($u);
 +}
@@ -95,8 +95,10 @@ rather than replace it.
 
 A file perlier cannot prove stays as it is, and perlier says why and
 exits 2: say, the original does not compile because a module is missing.
-An unformatted file is better than a broken one. Strings, regexes,
-heredocs and POD are never touched, and comments keep their text.
+An unformatted file is better than a broken one. Regexes, heredocs and
+POD are never touched, strings and comments keep their text. Only a
+double-quoted string that interpolates nothing gets single quotes, as
+Perl::Critic asks: `"abc"` becomes `'abc'`, `"a\n"` and `"$x"` stay.
 
 ## Options
 
@@ -144,7 +146,7 @@ perlier:
 $app->hook(before_dispatch => sub ($c) {
   my $user = $c->current_user;
   $c->stash(user => $user);
-  $c->app->log->debug("user " . $user->id);
+  $c->app->log->debug('user ' . $user->id);
 });
 ```
 
@@ -421,7 +423,7 @@ perlier, for both:
 
 ```perl
 if ($user->is_active) {
-  notify($user, "Welcome");
+  notify($user, 'Welcome');
 }
 my $order = $shop->order(user => $user, items => \@items);
 ```

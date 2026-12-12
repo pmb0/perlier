@@ -676,7 +676,7 @@ my @cases = (
     $z = -f ($y) && -s($h{x}) > 9 || -d("a");
     $z = -t(STDIN) || -e($x->{y}[0]);
     IN
-    $z = -f $y && -s $h{x} > 9 || -d "a";
+    $z = -f $y && -s $h{x} > 9 || -d 'a';
     $z = -t STDIN || -e $x->{y}[0];
     OUT
 
@@ -686,11 +686,11 @@ my @cases = (
     $z = -M($f) * 24;
     $z = -f($some_long_directory . "/and/file");
     IN
-    $z = -f ($dir . "/x") && -e ($x->path);
+    $z = -f ($dir . '/x') && -e ($x->path);
     # perl reads -M($f * 24): the parentheses do not end the operand
     $z = -M ($f) * 24;
     $z = -f (
-      $some_long_directory . "/and/file"
+      $some_long_directory . '/and/file'
     );
     OUT
 
@@ -866,6 +866,14 @@ my @cases = (
     );
     OUT
 
+  ['a string that interpolates nothing is single-quoted', <<~'IN', <<~'OUT'],
+    my @s = ("abc", "", "a{b}", "it's");
+    my @t = ("a\n", "$x", "a@b", qq{a});
+    IN
+    my @s = ('abc', '', 'a{b}', "it's");
+    my @t = ("a\n", "$x", "a@b", qq{a});
+    OUT
+
   ['an operator chain as a value moves below its key first', <<~'IN', <<~'OUT'],
     my %o = (redirect_count => ($self->option('count') || 0) + 1, x => 1);
     IN
@@ -884,7 +892,7 @@ my @cases = (
     my $d = $x -1;
     IN
     our $VERSION = 1.0.0;
-    my %h = (2.16.840 => "a" . 1);
+    my %h = (2.16.840 => 'a' . 1);
     print $fh -1;
     say ${fh} +1, 2;
     my $d = $x - 1;
@@ -1182,8 +1190,8 @@ my @cases = (
     }e;
     IN
     my @x = (
-      ["a b
-      c"],
+      ['a b
+      c'],
       1,
     );
     my $re = qr{
@@ -1363,6 +1371,20 @@ subtest 'fast verification: tokens, tree and safe whitespace' => sub {
     ],
     [T(), F(), F(), F(), T(), T(), F(), F(), F()],
     'qw compares its words, not the whitespace between them',
+  );
+  is(
+    [
+      $same->(q{f("a", 'b');}, q{f('a', "b");}),
+      $same->(q{f("it's");}, q{f('it\\'s');}),
+      $same->(q{f('a\\b');}, q{f("a\\b");}),
+      $same->(q{f("a");}, q{f('b');}),
+      $same->(q{f("$a");}, q{f('$a');}),
+      $same->(q{f("a\n");}, q{f('a\n');}),
+      $same->(q{s/a/"b"/e;}, q{s/a/'b'/e;}),
+      $same->(q{print STDOUT"a";}, q{print STDOUT'a';}),
+    ],
+    [T(), T(), F(), F(), F(), F(), F(), F()],
+    "'...' and \"...\" of the same value, except inside a literal",
   );
   my @read_by_perl = (
     ['our $v = 1.0.0;', 'our $v = 1.0 . 0;'],

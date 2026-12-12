@@ -275,7 +275,7 @@ subtest 'the cache: formatted contents are not formatted again' => sub {
 
   for my $f (glob "$cache/*.cache") {
     open my $fh, '>', $f or die;
-    print {$fh} "garbage";
+    print {$fh} 'garbage';
   }
   $run->('--check', $file);
   is(

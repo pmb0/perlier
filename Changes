@@ -2,6 +2,10 @@ Revision history for Perlier
 
 {{$NEXT}}
 
+    - A double-quoted string that interpolates and escapes nothing gets
+      single quotes, as Perl::Critic asks: "abc" becomes 'abc'. The fast
+      verification compares such strings by value, so files that only
+      change so are not compiled.
     - qw(...) is formatted like a list of numbers in Prettier: on one line
       if it fits, with single spaces, else filled, as many words per line
       as fit, closing delimiter on its own line; as the last argument it

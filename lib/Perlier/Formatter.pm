@@ -136,7 +136,14 @@ sub leaf_text ($self, $n) {
   if ($n->type eq 'ERROR' || $n->is_missing) {
     die { unformattable => 'parse error' };
   }
-  return $n->text;
+  return _single_quoted($n) // $n->text;
+}
+
+# As Perl::Critic's ProhibitInterpolationOfLiterals: "..." that interpolates
+# and escapes nothing is '...', so that a double quote says it does
+sub _single_quoted ($n) {
+  return undef if $n->type ne 'interpolated_string_literal';
+  return $n->text =~ /\A"([^\$\@\\'"]*)"\z/ ? "'$1'" : undef;
 }
 
 # qr{\n...}x, "a\n b": a literal over several lines, printed as written

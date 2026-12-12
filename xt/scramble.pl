@@ -46,8 +46,8 @@ for my $f (sort @files) {
   my ($i) =
     grep { ($w[$_] // '') ne ($g[$_] // '') } 0 .. ($#w > $#g ? $#w : $#g);
   say "$rel ($variant), line ", $i + 1, ':';
-  say "  want: ", $w[$_] // '<eof>' for $i .. $i + 2;
-  say "  got:  ", $g[$_] // '<eof>' for $i .. $i + 2;
+  say '  want: ', $w[$_] // '<eof>' for $i .. $i + 2;
+  say '  got:  ', $g[$_] // '<eof>' for $i .. $i + 2;
 }
 say "stable: $ok, unstable: $bad";
 exit($bad ? 1 : 0);

@@ -23,7 +23,7 @@ subtest 'a group is flat when it fits, else every line of it breaks' => sub {
 
 subtest 'nested groups break from the outside in' => sub {
   my $doc = args('x', args('yyyy', 'zzzz'));
-  is print_doc($doc, width => 19), "f(x, f(yyyy, zzzz))";
+  is print_doc($doc, width => 19), 'f(x, f(yyyy, zzzz))';
   is print_doc($doc, width => 18), "f(\n  x,\n  f(yyyy, zzzz),\n)";
   is print_doc($doc, width => 12),
     "f(\n  x,\n  f(\n    yyyy,\n    zzzz,\n  ),\n)";

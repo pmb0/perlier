@@ -142,7 +142,8 @@ sub _inside_literal ($leaves, $i) {
 }
 
 # The tree as node types and leaf texts, without what formatting may add or
-# drop (a trailing comma or semicolon, the list node around one item), and
+# drop (a trailing comma or semicolon, the list node around one item, the
+# quotes of a string that are the same either way), and
 # what lies between each two leaves. Each leaf knows the outermost literal
 # it is in. Undef for a tree with parse errors: what the grammar did not
 # understand, or made up, proves nothing.
@@ -197,6 +198,23 @@ sub _tokens ($root, $text) {
       push @shape, ')';
       next;
     }
+    # After a word, ' is the old package separator: STDOUT'a' is no string
+    my $glued =
+      @leaves &&
+      $leaves[-1]{to} == $n->start_char &&
+      $leaves[-1]{text} =~ /[\w:']\z/;
+    my $value = $literal || $glued ? undef : _string_value($n);
+    if (defined $value) {
+      push @shape, '(string_literal', \scalar @leaves, ')';
+      push @leaves, {
+        type => 'string_literal',
+        text => "'" . ($value =~ s/([\\'])/\\$1/gr) . "'",
+        from => $n->start_char,
+        to => $n->end_char,
+        literal => ++$literals,
+      };
+      next;
+    }
     my $opens = !$literal && $LITERAL{$type};
     $literal = ++$literals if $opens;
     my $wrapper = $type eq 'list_expression';
@@ -240,6 +258,20 @@ sub _words ($text) {
   my @words;
   push @words, [$1, $-[0]] while $text =~ /([^ \t\n\x0B\f\r]+)/g;
   return @words;
+}
+
+# The value of a quoted string where '...' and "..." may stand for each
+# other: one in single quotes, or one in double quotes that interpolates and
+# escapes nothing. Undef for any other.
+sub _string_value ($n) {
+  my $type = $n->type;
+  return undef if $type !~ /\A(?:interpolated_)?string_literal\z/;
+  my $text = $n->text;
+  return $1 =~ s/\\([\\'])/$1/gr
+    if $type eq 'string_literal' && $text =~ /\A'((?:[^'\\]|\\.)*)'\z/s;
+  return $1
+    if $type eq 'interpolated_string_literal' && $text =~ /\A"([^\$\@\\"]*)"\z/;
+  return undef;
 }
 
 sub _opaque_parts ($root) {
