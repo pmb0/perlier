@@ -2,8 +2,13 @@
 
 [![CI](https://github.com/pmb0/perlier/actions/workflows/ci.yml/badge.svg)](https://github.com/pmb0/perlier/actions/workflows/ci.yml)
 
-Prettier for Perl: one style, 2-space indentation, no options but the line
-width.
+An opinionated code formatter for Perl, in the spirit of
+[Prettier](https://prettier.io). No `.perltidyrc` to agree on: one style,
+2-space indentation, 80 columns. However the code was laid out before, the
+result is the same.
+
+perlier never changes what your code does. It writes a file only after
+checking that perl compiles the result to the same program.
 
 ## Install
 
@@ -16,23 +21,19 @@ cpanm Perlier
 ## Use
 
 ```sh
-perlier --write lib/My/Module.pm   # format in place
-perlier --check lib/**/*.pm        # list unformatted files, exit 1 if any
-perlier lib/My/Module.pm           # print the result
+perlier --write -I lib lib t     # format files and directories in place
+perlier --check -I lib lib t     # list unformatted files, exit 1 if any
+perlier lib/My/App.pm            # print the formatted file
 ```
 
-perlier writes a result only if it compiles to the same program as the
-original. Otherwise it leaves the file alone and exits 2.
+To check the result, perlier compiles your code like `perl -c` does: `-I`
+tells it where your modules are. `# perlier-ignore` keeps the next
+statement as written. Strings, regexes, heredocs and POD are never touched.
+`--width N` changes the line width.
 
-As a git pre-commit hook (`.git/hooks/pre-commit`, executable):
+### pre-commit hook
 
-```sh
-#!/bin/sh
-files=$(git diff --cached --name-only --diff-filter=ACM -- '*.pm' '*.pl' '*.t')
-[ -z "$files" ] || exec perlier --check $files
-```
-
-With [pre-commit](https://pre-commit.com) (`.pre-commit-config.yaml`):
+With [pre-commit](https://pre-commit.com), in `.pre-commit-config.yaml`:
 
 ```yaml
 repos:
@@ -40,12 +41,23 @@ repos:
     rev: 1.0.0
     hooks:
       - id: perlier
+        args: [-I, lib]
 ```
 
-## Effect
+Or as a plain git hook, `.git/hooks/pre-commit` (executable):
+
+```sh
+#!/bin/sh
+files=$(git diff --cached --name-only --diff-filter=ACM -- '*.pm' '*.pl' '*.t')
+[ -z "$files" ] || exec perlier --check -I lib $files
+```
+
+## perltidy and perlier side by side
+
+perltidy with its defaults on the left, perlier on the right.
 
 <!-- comparison:start -->
-### Last argument hugged
+### A callback stays on the call's line
 
 <table>
 <tr><th>perltidy</th><th>perlier</th></tr>
@@ -53,8 +65,12 @@ repos:
 <td>
 
 ```perl
-$app->hook( around_dispatch =>
-      sub ( $next, $c ) { my $span = start_span($c); $next->(); $span->finish }
+$app->hook(
+    before_dispatch => sub ($c) {
+        my $user = $c->current_user;
+        $c->stash( user => $user );
+        $c->app->log->debug( "user " . $user->id );
+    }
 );
 ```
 
@@ -62,10 +78,10 @@ $app->hook( around_dispatch =>
 <td>
 
 ```perl
-$app->hook(around_dispatch => sub ($next, $c) {
-  my $span = start_span($c);
-  $next->();
-  $span->finish;
+$app->hook(before_dispatch => sub ($c) {
+  my $user = $c->current_user;
+  $c->stash(user => $user);
+  $c->app->log->debug("user " . $user->id);
 });
 ```
 
@@ -73,7 +89,7 @@ $app->hook(around_dispatch => sub ($next, $c) {
 </tr>
 </table>
 
-### No alignment
+### No column alignment: a new key does not touch the other lines
 
 <table>
 <tr><th>perltidy</th><th>perlier</th></tr>
@@ -81,35 +97,35 @@ $app->hook(around_dispatch => sub ($next, $c) {
 <td>
 
 ```perl
-my %defaults = (
-    dsn             => undef,
-    sample_rate     => 1,
-    max_breadcrumbs => 100,
-    environment     => $ENV{APP_ENVIRONMENT} // 'production',
+my %config = (
+    host            => 'localhost',
+    port            => 5432,
+    max_connections => 20,
+    timeout         => $ENV{DB_TIMEOUT} // 30,
 );
-my $id     = $tx->connection                      // return;
-my $stream = Mojo::IOLoop->singleton->stream($id) // return;
+my $user   = $users->find($id)                      // return;
+my $orders = $user->orders->search( { open => 1 } ) // [];
 ```
 
 </td>
 <td>
 
 ```perl
-my %defaults = (
-  dsn => undef,
-  sample_rate => 1,
-  max_breadcrumbs => 100,
-  environment => $ENV{APP_ENVIRONMENT} // 'production',
+my %config = (
+  host => 'localhost',
+  port => 5432,
+  max_connections => 20,
+  timeout => $ENV{DB_TIMEOUT} // 30,
 );
-my $id = $tx->connection // return;
-my $stream = Mojo::IOLoop->singleton->stream($id) // return;
+my $user = $users->find($id) // return;
+my $orders = $user->orders->search({ open => 1 }) // [];
 ```
 
 </td>
 </tr>
 </table>
 
-### Ternaries
+### Nested calls break from the outside in, with trailing commas
 
 <table>
 <tr><th>perltidy</th><th>perlier</th></tr>
@@ -117,39 +133,13 @@ my $stream = Mojo::IOLoop->singleton->stream($id) // return;
 <td>
 
 ```perl
-my $status =
-    $response->is_success  ? 'ok'
-  : $response->code == 429 ? 'rate_limited'
-  :                          'internal_error';
-```
-
-</td>
-<td>
-
-```perl
-my $status =
-  $response->is_success
-    ? 'ok'
-    : $response->code == 429
-      ? 'rate_limited'
-      : 'internal_error';
-```
-
-</td>
-</tr>
-</table>
-
-### Nested constructor calls
-
-<table>
-<tr><th>perltidy</th><th>perlier</th></tr>
-<tr>
-<td>
-
-```perl
-my $client = My::Client->new(
-    transport => My::Transport::HTTP->new( dsn => $dsn, timeout => $timeout ),
-    options   => {%options}
+my $mail = Email::Simple->create(
+    header => [
+        To      => $user->email,
+        From    => 'shop@example.com',
+        Subject => "Order $order_id"
+    ],
+    body => $text
 );
 ```
 
@@ -157,9 +147,13 @@ my $client = My::Client->new(
 <td>
 
 ```perl
-my $client = My::Client->new(
-  transport => My::Transport::HTTP->new(dsn => $dsn, timeout => $timeout),
-  options => { %options },
+my $mail = Email::Simple->create(
+  header => [
+    To => $user->email,
+    From => 'shop@example.com',
+    Subject => "Order $order_id",
+  ],
+  body => $text,
 );
 ```
 
@@ -167,7 +161,7 @@ my $client = My::Client->new(
 </tr>
 </table>
 
-### Operator chains
+### Chained ternaries
 
 <table>
 <tr><th>perltidy</th><th>perlier</th></tr>
@@ -175,31 +169,32 @@ my $client = My::Client->new(
 <td>
 
 ```perl
-my $name = $options{server_name} // $ENV{APP_SERVER_NAME} // hostname()
-  // 'unknown';
-return 1
-  if $event->{level} eq 'fatal'
-  && !$self->{options}{ignore_fatal}
-  && $self->is_enabled;
+my $label =
+    $stock == 0 ? 'sold out'
+  : $stock < 5  ? 'only a few left'
+  : $stock < 50 ? 'in stock'
+  :               'plenty';
 ```
 
 </td>
 <td>
 
 ```perl
-my $name =
-  $options{server_name} // $ENV{APP_SERVER_NAME} // hostname() // 'unknown';
-return 1
-  if $event->{level} eq 'fatal' &&
-    !$self->{options}{ignore_fatal} &&
-    $self->is_enabled;
+my $label =
+  $stock == 0
+    ? 'sold out'
+    : $stock < 5
+      ? 'only a few left'
+      : $stock < 50
+        ? 'in stock'
+        : 'plenty';
 ```
 
 </td>
 </tr>
 </table>
 
-### map / grep chains
+### Blocks are always broken, long conditions break inside the parentheses
 
 <table>
 <tr><th>perltidy</th><th>perlier</th></tr>
@@ -207,97 +202,12 @@ return 1
 <td>
 
 ```perl
-my $bytes = sum0 map { length $_->payload }
-  grep { $_->type eq 'attachment' } $envelope->items->@*;
-my %seen = map { $_ => 1 } @names;
-```
-
-</td>
-<td>
-
-```perl
-my $bytes = sum0 map { length $_->payload }
-  grep { $_->type eq 'attachment' }
-  $envelope->items->@*;
-my %seen = map { $_ => 1 } @names;
-```
-
-</td>
-</tr>
-</table>
-
-### Method chains
-
-<table>
-<tr><th>perltidy</th><th>perlier</th></tr>
-<tr>
-<td>
-
-```perl
-my $tx = $self->ua->post(
-    $url,
-    { 'Content-Type' => 'application/json' },
-    json => $payload
-)->result;
-my $json = $self->ua->get($url)->result->json;
-```
-
-</td>
-<td>
-
-```perl
-my $tx = $self->ua->post(
-  $url,
-  { 'Content-Type' => 'application/json' },
-  json => $payload,
-)->result;
-my $json = $self->ua->get($url)->result->json;
-```
-
-</td>
-</tr>
-</table>
-
-### Named subs
-
-<table>
-<tr><th>perltidy</th><th>perlier</th></tr>
-<tr>
-<td>
-
-```perl
-sub is_enabled ($self) { return !!$self->{dsn} }
-has transport => sub { My::Transport::HTTP->new };
-```
-
-</td>
-<td>
-
-```perl
-sub is_enabled ($self) {
-  return !!$self->{dsn};
-}
-has transport => sub { My::Transport::HTTP->new };
-```
-
-</td>
-</tr>
-</table>
-
-### if / elsif / else
-
-<table>
-<tr><th>perltidy</th><th>perlier</th></tr>
-<tr>
-<td>
-
-```perl
-if    ( $level eq 'error' ) { $self->capture($event) }
-elsif ($level eq 'warning'
-    && $self->{options}{capture_warnings}
-    && !$event->{handled} )
+if    ( $order->is_paid ) { $order->ship }
+elsif ($order->is_pending
+    && $order->created_at < $yesterday
+    && !$order->customer->is_vip )
 {
-    $self->breadcrumb($event);
+    $order->cancel;
 }
 else { return }
 ```
@@ -306,14 +216,14 @@ else { return }
 <td>
 
 ```perl
-if ($level eq 'error') {
-  $self->capture($event);
+if ($order->is_paid) {
+  $order->ship;
 } elsif (
-  $level eq 'warning' &&
-  $self->{options}{capture_warnings} &&
-  !$event->{handled}
+  $order->is_pending &&
+  $order->created_at < $yesterday &&
+  !$order->customer->is_vip
 ) {
-  $self->breadcrumb($event);
+  $order->cancel;
 } else {
   return;
 }
@@ -323,7 +233,7 @@ if ($level eq 'error') {
 </tr>
 </table>
 
-### Comments and blank lines in lists
+### Named subs are always broken, short anonymous ones may stay on one line
 
 <table>
 <tr><th>perltidy</th><th>perlier</th></tr>
@@ -331,12 +241,66 @@ if ($level eq 'error') {
 <td>
 
 ```perl
-my @integrations = (
-    'DieHandler',    # always first
-    'Logging',
+sub name ($self) { return $self->{name} }
+my @adults = grep { $_->age >= 18 } @people;
+```
 
-    # only when loaded
-    'DBI', 'LwpUserAgent',
+</td>
+<td>
+
+```perl
+sub name ($self) {
+  return $self->{name};
+}
+my @adults = grep { $_->age >= 18 } @people;
+```
+
+</td>
+</tr>
+</table>
+
+### Long boolean and // chains break after each operator
+
+<table>
+<tr><th>perltidy</th><th>perlier</th></tr>
+<tr>
+<td>
+
+```perl
+return 1
+  if $user->is_admin
+  || $post->author_id == $user->id && !$post->is_locked
+  || $user->has_role('moderator');
+```
+
+</td>
+<td>
+
+```perl
+return 1
+  if $user->is_admin ||
+    $post->author_id == $user->id && !$post->is_locked ||
+    $user->has_role('moderator');
+```
+
+</td>
+</tr>
+</table>
+
+### Comments and blank lines stay where they are
+
+<table>
+<tr><th>perltidy</th><th>perlier</th></tr>
+<tr>
+<td>
+
+```perl
+my @plugins = (
+    'Auth',    # must come first
+    'Session',
+
+    # optional
+    'Cache', 'Metrics',
 );
 ```
 
@@ -344,13 +308,13 @@ my @integrations = (
 <td>
 
 ```perl
-my @integrations = (
-  'DieHandler', # always first
-  'Logging',
+my @plugins = (
+  'Auth', # must come first
+  'Session',
 
-  # only when loaded
-  'DBI',
-  'LwpUserAgent',
+  # optional
+  'Cache',
+  'Metrics',
 );
 ```
 
@@ -358,7 +322,7 @@ my @integrations = (
 </tr>
 </table>
 
-### Statement modifiers
+### map / grep / sort pipelines get one stage per line
 
 <table>
 <tr><th>perltidy</th><th>perlier</th></tr>
@@ -366,75 +330,20 @@ my @integrations = (
 <td>
 
 ```perl
-return $self->_capture_exception( $error, level => 'fatal', handled => 0 )
-  unless $self->{options}{disabled};
+my @names =
+  map  { $_->name }
+  sort { $a->last_login <=> $b->last_login }
+  grep { $_->is_active && !$_->is_bot } $team->members;
 ```
 
 </td>
 <td>
 
 ```perl
-return $self->_capture_exception($error, level => 'fatal', handled => 0)
-  unless $self->{options}{disabled};
-```
-
-</td>
-</tr>
-</table>
-
-### use constant
-
-<table>
-<tr><th>perltidy</th><th>perlier</th></tr>
-<tr>
-<td>
-
-```perl
-use constant {
-    _HTTP_OK                => 200,
-    _HTTP_TOO_MANY_REQUESTS => 429,
-    _HTTP_CONTENT_TOO_LARGE => 413
-};
-```
-
-</td>
-<td>
-
-```perl
-use constant {
-  _HTTP_OK => 200,
-  _HTTP_TOO_MANY_REQUESTS => 429,
-  _HTTP_CONTENT_TOO_LARGE => 413,
-};
-```
-
-</td>
-</tr>
-</table>
-
-### Comments inside expressions
-
-<table>
-<tr><th>perltidy</th><th>perlier</th></tr>
-<tr>
-<td>
-
-```perl
-return $Carp::CarpInternal{$package}    ## no critic (ProhibitPackageVars)
-  || $package eq __PACKAGE__
-
-  # wrappers compiled into the package
-  || $package eq 'My::Patcher';
-```
-
-</td>
-<td>
-
-```perl
-return $Carp::CarpInternal{$package} || ## no critic (ProhibitPackageVars)
-  $package eq __PACKAGE__ ||
-  # wrappers compiled into the package
-  $package eq 'My::Patcher';
+my @names = map { $_->name }
+  sort { $a->last_login <=> $b->last_login }
+  grep { $_->is_active && !$_->is_bot }
+  $team->members;
 ```
 
 </td>

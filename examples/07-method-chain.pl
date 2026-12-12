@@ -1,3 +1,0 @@
-#: Method chains
-my $tx = $self->ua->post($url, {'Content-Type' => 'application/json'}, json => $payload)->result;
-my $json = $self->ua->get($url)->result->json;

@@ -1,6 +1,7 @@
 #!/usr/bin/env perl
 use v5.36;
 
+use File::Find ();
 use Getopt::Long qw(:config bundling no_ignore_case);
 use Perlier;
 
@@ -17,12 +18,13 @@ usage(2) if !@ARGV || ($opt{check} && $opt{write});
 
 sub usage ($code) {
   print {$code ? *STDERR : *STDOUT} <<~'USAGE';
-    usage: perlier [--check | --write] [--width N] [-I dir]... FILE...
+    usage: perlier [--check | --write] [--width N] [-I dir]... FILE|DIR...
       (default)  print the formatted file to stdout
       --check    list files that are not formatted; exit 1 if any
       --write    rewrite files in place
       --width    line width (default 80)
       -I dir     library path for compiling the code to verify it
+    A directory stands for its .pm, .pl, .t and .psgi files.
     A change perlier cannot prove equivalent is refused (exit 2).
     USAGE
   exit $code;
@@ -30,7 +32,7 @@ sub usage ($code) {
 
 my $perlier = Perlier->new(width => $opt{width}, inc => $opt{inc});
 my $exit = 0;
-for my $file (@ARGV) {
+for my $file (map { -d $_ ? perl_files($_) : $_ } @ARGV) {
   my $bytes = do {
     open my $fh, '<:raw', $file or die "$file: $!\n";
     local $/;
@@ -60,6 +62,21 @@ for my $file (@ARGV) {
 }
 exit $exit;
 
+# Like Prettier: hidden directories and build output are not the project's
+# code
+sub perl_files ($dir) {
+  my @files;
+  File::Find::find(
+    {
+      no_chdir => 1,
+      preprocess => sub { sort grep { !/^\./ && !/^(?:blib|local|_build|node_modules)\z/ } @_ },
+      wanted => sub { push @files, $_ if -f && /\.(?:pm|pl|t|psgi)\z/ },
+    },
+    $dir,
+  );
+  return @files;
+}
+
 __END__
 
 =head1 NAME
@@ -68,7 +85,7 @@ perlier - format Perl code the one way
 
 =head1 SYNOPSIS
 
-  perlier [--check | --write] [--width N] [-I dir]... FILE...
+  perlier [--check | --write] [--width N] [-I dir]... FILE|DIR...
 
 =head1 OPTIONS
 
