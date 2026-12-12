@@ -43,7 +43,8 @@ sub parse($self, $text) {
 # format_source.
 sub format_text($self, $text, %opt) {
   my $root = $self->parse($text)->root_node;
-  return $self->_render($text, $root, _range($root, $text, $opt{range}), []);
+  my $range = _range($root, $text, $opt{range});
+  return $self->_render($text, $root, $range, [_unreadable($root, $range)]);
 }
 
 # The text with the statements of $range (see _range; all if undef)
@@ -86,12 +87,10 @@ sub _print($self, $doc, %at) {
 sub _format($self, $text, $root, $keep) {
   my $f = $self->_formatter($text, $keep);
   my $out = $self->_print($f->format_tree($root));
-  # The data section is the program's input, not code: its bytes stay. The
-  # code ends with __END__ and the newline the printer adds.
-  my $data = $f->data_section;
-  $out = substr $out, 0, -1 if defined $data;
+  # The data section is the program's input, not code: its bytes stay
   $out =
-    _line_endings($out, $text, $self->{options}{end_of_line}) . ($data // '');
+    _line_endings($out, $text, $self->{options}{end_of_line}) .
+    ($f->data_section // '');
   return ($out, [$f->verbatim_regions]);
 }
 
@@ -176,15 +175,16 @@ sub _span($text, $run) {
       ($from, $moved) = ($k, 1) if _has_heredoc($kids[$k]);
     }
   }
-  $from-- if $from > 0 && _ignores($kids[$from - 1]);
+  $from = _ignored(\@kids, $from) // $from;
   $to++
     while $to < $#kids &&
       ($kids[$to + 1]->type =~ /\A(?:;|heredoc_content|ERROR)\z/ ||
         $kids[$to + 1]->is_missing);
   my $end = $kids[$to]->end_char;
-  # A heredoc's terminator holds the \r of its line ending, which the
-  # printed text does not end with: it stays
-  $end-- if substr($text, $end - 1, 2) eq "\r\n";
+  # Nodes may end after the line ending that follows them (a heredoc's
+  # terminator, a format's `.`); the printed text ends before it
+  $end--
+    while $end > $kids[$from]->start_char && substr($text, $end - 1, 1) =~ /\s/;
   return {
     list => $run->[0]{list},
     list_node => $list,
@@ -196,8 +196,13 @@ sub _span($text, $run) {
   };
 }
 
-sub _ignores($node) {
-  return $node->type eq 'comment' && $node->text =~ /^#\s*perlier-ignore\b/;
+# The perlier-ignore comment that keeps $kids->[$i] as written, if any: the
+# comments right before it
+sub _ignored($kids, $i) {
+  for (my $k = $i - 1; $k >= 0 && $kids->[$k]->type eq 'comment'; $k--) {
+    return $k if Perlier::Formatter::is_ignore($kids->[$k]);
+  }
+  return undef;
 }
 
 sub _has_heredoc($node) {
@@ -249,9 +254,7 @@ sub format_source($self, $bytes, $file = undef, %opt) {
       file => $file,
     ),
   };
-  my @broken = _broken(
-    $source->{range} ? @{$source->{range}{units}} : _units($root),
-  );
+  my @broken = _unreadable($root, $source->{range});
   my $try = $self->_try($source, \@broken);
   if (defined $try->{why} && !Perlier::Verify->about_original($try->{why})) {
     $try = $self->_keep($source, $try, \@broken);
@@ -460,6 +463,12 @@ sub _units($node, @path) {
   return @units;
 }
 
+# The statements to format, of $range or the file, that the grammar
+# cannot read (see _broken)
+sub _unreadable($root, $range) {
+  return _broken($range ? @{$range->{units}} : _units($root));
+}
+
 # The statements of @units that the grammar cannot read, each as deep down
 # as the error lies: formatted, they would lose what it skipped
 sub _broken(@units) {
@@ -597,7 +606,7 @@ sub _touched($root, $from, $to) {
           $k->end_char < $to ||
           $k->end_char <= $from;
       # What perlier-ignore keeps stays whole: no list inside it
-      last DOWN if $i > 0 && _ignores($kids[$i - 1]);
+      last DOWN if defined _ignored(\@kids, $i);
       push @at, $i;
       $node = $k;
       if (_statement_list($k, $from, $to)) {

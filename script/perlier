@@ -155,6 +155,7 @@ sub setup_for($file) {
     );
     {
       perlier => $perlier,
+      inc => \@dirs,
       profile => $cache && $cache->profile_id($perlier->options),
     };
   };
@@ -214,8 +215,15 @@ say 'Checking formatting...' if $opt{check};
 my $exit = 0;
 my $unformatted = 0;
 my $print = sub ($job, $r) {
-  $cache->add($job->{setup}{profile}, @{$r->{fixed_point}})
-    if $r->{fixed_point};
+  if (my $fixed = $r->{fixed_point}) {
+    my $setup = $job->{setup};
+    $cache->add(
+      $setup->{profile},
+      $fixed->{digest},
+      $setup->{inc},
+      @{$fixed->{kept}},
+    );
+  }
   print STDERR $r->{err} if length $r->{err};
   print $r->{out} if length $r->{out};
   $unformatted++ if $r->{unformatted};
@@ -270,7 +278,9 @@ sub known($job) {
       local $/;
       <$fh>;
     } // return undef;
-  my $kept = $cache->known($profile, $cache->digest($bytes)) // return undef;
+  my $kept =
+    $cache->known($profile, $cache->digest($bytes), $job->{setup}{inc}) //
+    return undef;
   return {
     err => kept_warnings($file, @$kept),
     exit => 0,
@@ -313,7 +323,7 @@ sub check_bytes($file, $setup, $bytes) {
   # Formatted already: worth remembering, as it holds for these bytes, with
   # the statements left as written. Not what --write wrote: nothing checked
   # that it stays.
-  $r{fixed_point} = [$cache->digest($bytes), $res->kept]
+  $r{fixed_point} = { digest => $cache->digest($bytes), kept => [$res->kept] }
     if $setup->{profile} && $res->status eq 'unchanged';
   if ($res->is_refused) {
     $r{err} .= "[error] $file: refused: " . $res->reason . "\n";

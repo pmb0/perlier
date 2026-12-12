@@ -17,12 +17,14 @@ Revision history for Perlier
       is refused as before if that does not pass either, or if finding them
       takes too many verifications, or if formatting the result once more, as
       the next run would, changes it. Once formatted, such a file is cached
-      with its statements, and --check repeats the warnings without bisecting
-      again; caches of earlier versions are ignored.
+      with its statements, for the same library paths, and --check repeats
+      the warnings without bisecting again; caches of earlier versions are
+      ignored.
     - Blanks at the end of a line stay where perl reads them: in the last
       line of the data section after __END__ or __DATA__, and in format
       pictures. Such files were refused. A data section without a final
-      newline no longer gets one.
+      newline no longer gets one, and the line of __END__ or __DATA__ ends
+      as the code's lines do.
     - A name part may start with a digit, as in `use Encode::KR::2022_KR`:
       the grammar read `Encode::KR::` and the number 2022, and perlier
       printed `Encode::KR:: 2022 _KR`. The vendored grammar is patched

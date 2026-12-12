@@ -1581,6 +1581,12 @@ subtest 'blanks at line ends that perl reads stay' => sub {
     [map { ['formatted', s/\$x=1/\$x = 1/r, []] } @in],
     'in the data section and in format pictures',
   );
+
+  is(
+    ($verified->format_source("print 1;\r\n__DATA__\r\nx \r\n"))->output,
+    "print 1;\n__DATA__\nx \r\n",
+    'the line of __DATA__ ends as the code does, the data as written',
+  );
 };
 
 subtest 'statements that fail verification are left as written' => sub {
@@ -1715,6 +1721,12 @@ subtest 'statements the grammar cannot read are left as written' => sub {
     ],
     'up front, each as deep down as it lies: one try, one for the next run',
   );
+
+  is(
+    ($perlier->format_text("my \$v=1;\n$match\nsay 3;\n"))[0],
+    "my \$v = 1;\n$match\nsay 3;\n",
+    'also unverified',
+  );
 };
 
 subtest 'a range: only the statements it touches' => sub {
@@ -1823,6 +1835,19 @@ subtest 'a range: only the statements it touches' => sub {
       "sub f {\n   if (\$y) {\n   \tg(\$y);\n   \th();\n   }\n}\n",
     ],
     'tabs before a run stay tabs, spaces stay spaces',
+  );
+
+  my $ignored_why =
+    "# perlier-ignore\n# why\nsub f {\n  my \$y   =  [1,2];\n}\n";
+  my $format = "format STDOUT =\n\@<<<\n\$x\n.\nprint  1;\n";
+  is(
+    [
+      $at->($ignored_why, [24, 25]),
+      $at->($ignored_why, [36, 36]),
+      $at->($format, [0, 0]),
+    ],
+    [$ignored_why, $ignored_why, $format],
+    'perlier-ignore holds over other comments; a format keeps its newline',
   );
   is(
     ($perlier->format_text("my \$s=\"ä\";\nmy  \$x=1;\n", range => [

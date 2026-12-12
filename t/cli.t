@@ -390,42 +390,57 @@ subtest 'the cache: formatted contents are not formatted again' => sub {
     'a damaged cache file is written anew, the other one left alone',
   );
 
-  # Statements left as written: the warnings come from the cache. Away from
-  # t/lib, the file would not even compile for a verification.
+  # Statements left as written: the warnings come from the cache, for the
+  # same library paths. Without the module, the file would not even compile
+  # for a verification.
   my $match = 'say 2+3;';
   $put->(
     'm.pl',
     "use v5.26;\nuse Perlier::Test::Tight;\nmy \$v = 1;\n$match\n",
   );
+  make_path("$d/inc/Perlier/Test", "$d/other");
+  my $module = "$d/inc/Perlier/Test/Tight.pm";
+  $put->('inc/Perlier/Test/Tight.pm', slurp('t/lib/Perlier/Test/Tight.pm'));
   my $warn = "[warn] $d/m.pl:4: left as written: op tree differs\n";
-  my $first = $run->('--check', "$d/m.pl");
   my $script = File::Spec->rel2abs('script/perlier');
   my $cwd = Cwd::getcwd();
   chdir $d or die;
-  my @again = map {
-    run3 [$^X, $script, '--cache-location', $cache, @$_, "$d/m.pl"],
+  my $in = sub ($inc, @args) {
+    run3
+      [$^X, $script, '--cache-location', $cache, '-I', $inc, @args, "$d/m.pl"],
       undef,
       \my $out,
       \my $err;
-    [$out, $err, $? >> 8];
-  } ['--check'], ['--write'];
+    return [$out, $err, $? >> 8];
+  };
+  my $first = $in->("$d/inc", '--check');
+  unlink $module or die;
+  my @again = map { $in->("$d/inc", @$_) } ['--check'], ['--write'];
+  my $other = $in->("$d/other", '--check');
   chdir $cwd or die;
+  my $passes =
+    "Checking formatting...\nAll matched files use perlier code style!\n";
   is(
-    [$first, @again],
+    [$first, @again, $other->[2]],
     [
-      [
-        "Checking formatting...\nAll matched files use perlier code style!\n",
-        $warn,
-        0,
-      ],
-      [
-        "Checking formatting...\nAll matched files use perlier code style!\n",
-        $warn,
-        0,
-      ],
+      [$passes, $warn, 0],
+      [$passes, $warn, 0],
       ["$d/m.pl (unchanged)\n", $warn, 0],
+      2,
     ],
-    'a file with statements left as written is remembered with them',
+    'a file with statements left as written is remembered with them, ' .
+      'for its library paths',
+  );
+
+  # A long list of them fits a record
+  my $big = Perlier::Cache->new(dir => "$d/big");
+  my @kept = map { ['op tree differs', $_, $_] } 1 .. 5000;
+  $big->add('p' x 64, 'd' x 32, ["$d/inc"], @kept);
+  $big->save;
+  is(
+    Perlier::Cache->new(dir => "$d/big")->known('p' x 64, 'd' x 32, ["$d/inc"]),
+    \@kept,
+    'all of a long list of statements left as written is remembered',
   );
 };
 

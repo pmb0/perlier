@@ -80,7 +80,7 @@ sub new($class, %opt) {
   }, $class;
 }
 
-# __END__ or __DATA__ and what follows, as printed: perl reads it as data
+# The lines after __END__ or __DATA__, as written: perl reads them as data
 sub data_section($self) {
   return $self->{data_section};
 }
@@ -411,6 +411,12 @@ sub _written($src, $first, $last, %opt) {
   return $text =~ s/$end//r;
 }
 
+# A `# perlier-ignore` comment: the next statement stays as written, also
+# with other comments between them
+sub is_ignore($node) {
+  return $node->type eq 'comment' && $node->text =~ /^#\s*perlier-ignore\b/;
+}
+
 # The first and last line of that text, counted from 1
 sub lines($src, $first, $last = $first) {
   my $rows = _written($src, $first, $last) =~ tr/\n//;
@@ -531,7 +537,7 @@ sub statements($self, $n, %opt) {
           kind => 'comment',
         };
       }
-      $ignore_next = 1 if $k->text =~ /^#\s*perlier-ignore\b/;
+      $ignore_next = 1 if is_ignore($k);
       next;
     }
     if ($type eq 'pod') {
@@ -544,15 +550,18 @@ sub statements($self, $n, %opt) {
       next;
     }
     if ($type eq 'eof_marker') {
-      # __END__ / __DATA__: everything after it is data, byte for byte
-      $self->{data_section} = substr $self->{src}, $k->end_char;
+      # __END__ / __DATA__: the lines after it are data, byte for byte;
+      # its own line ends as the code's do
+      my ($line, $data) =
+        substr($self->{src}, $k->end_char) =~ /\A([^\n]*?)\r?(?:\n(.*))?\z/s;
+      $self->{data_section} = $data // '';
       push @{$self->{verbatim}}, [
         '__END__',
         $k->start_row + 1,
         $k->tree->root_node->end_row + 1,
       ];
       push @items, {
-        doc => [$k->text],
+        doc => [$k->text . $line],
         first => $k,
         last => $k,
         kind => 'pod',

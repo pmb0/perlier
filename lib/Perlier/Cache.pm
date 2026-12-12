@@ -12,7 +12,10 @@ no warnings qw(experimental::signatures);
 # points are kept; a file perlier changes or refuses is formatted each time.
 # A fixed point may have statements left as written: their lines and why
 # are kept with it, so the warnings come again without the verifications
-# that found them (which also run the file's BEGIN blocks and use).
+# that found them (which also run the file's BEGIN blocks and use). Those
+# depend on the modules the file loads too: they hold for the library
+# paths they were found with, and a module that changes in place is not
+# noticed. At worst, a statement perlier could now format stays as written.
 #
 # One file per profile (perlier's code and options), of 32-byte SHA-256
 # digests with the day each was last used and the statements left as
@@ -25,8 +28,8 @@ use File::Spec;
 use File::Temp ();
 
 # Files of other formats, such as version 1's, read as empty
-my $MAGIC = "perlier-cache 2\n";
-my $RECORD = 'a32 N n/a*';
+my $MAGIC = "perlier-cache 3\n";
+my $RECORD = 'a32 N N/a*';
 my $KEEP_DAYS = 30;
 
 sub new($class, %arg) {
@@ -81,34 +84,40 @@ sub _code_identity() {
 }
 
 # Undef for contents not known to be formatted; else the statements left
-# as written in them, as Perlier::Result->kept gives them
-sub known($self, $profile, $digest) {
+# as written in them, as Perlier::Result->kept gives them. @$inc: the
+# library paths of the verification.
+sub known($self, $profile, $digest, $inc) {
   my $entry = $self->_entries($profile)->{$digest} // return undef;
+  my ($paths, @kept) = split /\n/, $entry->{kept};
+  return undef if defined $paths && $paths ne _paths($inc);
   $self->_use($profile, $digest, $entry->{kept});
-  return _kept($entry->{kept});
+  return [
+    map {
+      my ($first, $last, $why) = split /\t/;
+      [$why, $first, $last];
+    } @kept,
+  ];
 }
 
-# @kept: as Perlier::Result->kept gives them
-sub add($self, $profile, $digest, @kept) {
+# @kept: as Perlier::Result->kept gives them, found with the library paths
+# @$inc
+sub add($self, $profile, $digest, $inc, @kept) {
   $self->_use(
     $profile,
     $digest,
     join '',
-      map {
+      map { "$_\n" } @kept ? _paths($inc) : (), map {
         my ($why, $first, $last) = @$_;
-        join("\t", $first, $last, $why =~ s/[\t\n]/ /gr) . "\n";
+        join "\t", $first, $last, $why =~ s/[\t\n]/ /gr;
       } @kept,
   );
   return;
 }
 
-sub _kept($kept) {
-  return [
-    map {
-      my ($first, $last, $why) = split /\t/;
-      [$why, $first, $last];
-    } split /\n/, $kept,
-  ];
+sub _paths($inc) {
+  return Digest::SHA::sha256_hex(
+    join "\0", map { File::Spec->rel2abs($_) } @$inc,
+  );
 }
 
 sub _use($self, $profile, $digest, $kept) {
