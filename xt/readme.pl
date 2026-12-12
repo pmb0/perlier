@@ -1,6 +1,7 @@
 #!/usr/bin/env perl
 # Regenerates the examples section of README.md from examples/*.pl: each
-# example after perltidy (defaults) and after perlier.
+# example after perltidy (defaults) and after perlier. Fails if other Perl
+# in the README is not formatted.
 #   perl xt/readme.pl           rewrite README.md
 #   perl xt/readme.pl --check   exit 1 if README.md is out of date
 use v5.26;
@@ -24,6 +25,14 @@ die "README.md lacks the $start/$end markers\n"
 
 my $section = "$start\n" . comparison() . "$end";
 (my $new = $text) =~ s/\Q$start\E.*\Q$end\E/$section/s;
+
+# The README's own Perl must be what perlier makes of it
+(my $prose = $text) =~ s/\Q$start\E.*\Q$end\E//s;
+for my $code ($prose =~ /^```perl\n(.*?)^```/msg) {
+  my ($formatted) = $perlier->format_text($code);
+  die "README.md has Perl that perlier formats differently:\n$code"
+    if $formatted ne $code;
+}
 
 if ($check) {
   say $new eq $text
