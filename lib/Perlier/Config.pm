@@ -15,6 +15,7 @@ use File::Basename qw(basename dirname);
 use File::Spec;
 use JSON::PP ();
 use Perlier::Glob qw(glob_regex);
+use Time::HiRes ();
 
 # Prettier's name => [perlier's name, value check and conversion]
 my %OPTIONS = (
@@ -66,7 +67,22 @@ sub checked (%opt) {
   return %opt;
 }
 
+# Files of a project share their configuration: where it is and what it says
+# are looked up once per directory and file, as Prettier does. A changed
+# file is read again; clear_cache forgets where they are.
+my (%nearest, %read);
+
+sub clear_cache () {
+  %nearest = %read = ();
+  return;
+}
+
 sub _nearest ($name, $dir) {
+  my $found = $nearest{$name}{$dir} //= [_find_nearest($name, $dir)];
+  return $found->[0];
+}
+
+sub _find_nearest ($name, $dir) {
   while (1) {
     for my $ext (@EXTENSIONS) {
       my $file = File::Spec->catfile($dir, "$name$ext");
@@ -120,6 +136,15 @@ sub _translate ($config, $data) {
 
 # JSON or YAML: an extensionless rc file may be either
 sub _read ($file) {
+  my $stamp = join ',', (Time::HiRes::stat($file))[1, 7, 9];
+  my $cached = $read{$file};
+  return $cached->[1] if $cached && $cached->[0] eq $stamp;
+  my $data = _parse($file);
+  $read{$file} = [$stamp, $data];
+  return $data;
+}
+
+sub _parse ($file) {
   my $text = do {
     open my $fh, '<:raw', $file or die "$file: $!\n";
     local $/;

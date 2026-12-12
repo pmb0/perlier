@@ -149,6 +149,26 @@ subtest 'includePaths: directories for verifying, relative to the file' => sub {
   );
 };
 
+subtest 'a configuration that changes is read again' => sub {
+  fresh();
+  put('c/.perlierrc', "tabWidth: 4\n");
+  put('c/x.pl', '');
+  my $first = Perlier::Config::for_file("$root/c/x.pl");
+  put('c/.perlierrc', "tabWidth: 8\n");
+  put('c/.prettierrc', "useTabs: true\n");
+  my $second = Perlier::Config::for_file("$root/c/x.pl");
+  Perlier::Config::clear_cache();
+  is(
+    [$first, $second, Perlier::Config::for_file("$root/c/x.pl")],
+    [
+      { tab_width => 4 },
+      { tab_width => 8 },
+      { tab_width => 8, use_tabs => !!1 },
+    ],
+    'changed files at once, new ones after clear_cache',
+  );
+};
+
 subtest 'invalid values name the file and the option' => sub {
   fresh();
   my $file = put('bad/.perlierrc', '{ "tabWidth": 0 }');
