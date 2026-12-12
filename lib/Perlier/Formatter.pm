@@ -90,6 +90,7 @@ sub verbatim_regions ($self) {
 }
 
 sub format_tree ($self, $root) {
+  $self->{heredocs} = _heredoc_positions($root);
   my $doc = eval { [$self->statements($root), hardline()] };
   return $doc if $doc;
   my $err = $@;
@@ -345,16 +346,40 @@ sub _has_multiline_literal ($node, $first, $last) {
 
 # --- statements ------------------------------------------------------------
 
-sub _heredoc_balance ($n) {
-  my ($tokens, $bodies) = (0, 0);
-  my @todo = ($n);
+# Where heredoc tokens and bodies start, in order: counted per statement by
+# range, not by walking each statement's subtree again
+sub _heredoc_positions ($root) {
+  my %at = (tokens => [], bodies => []);
+  my @todo = ($root);
   while (my $x = shift @todo) {
     my $t = $x->type;
-    $tokens++ if $t eq 'heredoc_token' || $t eq 'command_heredoc_token';
-    $bodies++ if $t eq 'heredoc_content';
-    push @todo, $x->child_nodes;
+    push @{$at{tokens}}, $x->start_char
+      if $t eq 'heredoc_token' || $t eq 'command_heredoc_token';
+    push @{$at{bodies}}, $x->start_char if $t eq 'heredoc_content';
+    unshift @todo, $x->child_nodes;
   }
-  return ($tokens, $bodies);
+  return \%at;
+}
+
+sub _heredoc_balance ($self, $n) {
+  my ($from, $to) = ($n->start_char, $n->end_char);
+  return map {
+    _count_between($self->{heredocs}{$_}, $from, $to)
+  } qw(tokens bodies);
+}
+
+# How many of the sorted @$at lie in [$from, $to)
+sub _count_between ($at, $from, $to) {
+  return _first_at($at, $to) - _first_at($at, $from);
+}
+
+sub _first_at ($at, $pos) {
+  my ($lo, $hi) = (0, scalar @$at);
+  while ($lo < $hi) {
+    my $mid = ($lo + $hi) >> 1;
+    $at->[$mid] < $pos ? ($lo = $mid + 1) : ($hi = $mid);
+  }
+  return $lo;
 }
 
 # Statement lists of a file or block: one statement per line, at most one
@@ -454,7 +479,7 @@ sub statements ($self, $n, %opt) {
 
     # A heredoc's body follows the line of its statement: the statement
     # and the bodies after it stay exactly as written.
-    my ($tokens, $bodies) = _heredoc_balance($k);
+    my ($tokens, $bodies) = $self->_heredoc_balance($k);
     if ($tokens > $bodies) {
       my $last = $k;
       my $pending = $tokens - $bodies;
