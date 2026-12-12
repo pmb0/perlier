@@ -456,12 +456,21 @@ sub delimited($self, $n, %opt) {
       $close,
       \@inner,
       trailing_comma => !$block_like,
-      written_broken => $open eq '{' && written_broken($kids[0], \@inner),
+      written_broken =>
+        $open eq '{' &&
+        !_made_by_stage(\@inner) &&
+        written_broken($kids[0], \@inner),
       may_hug => $words,
       may_fill => $open eq '[',
       expanded => $opt{expanded},
     ),
   ];
+}
+
+# { map {...} @x }: no keys of its own to keep one per line
+sub _made_by_stage($inner) {
+  my @named = grep { $_->is_named && $_->type ne 'comment' } @$inner;
+  return @named == 1 && $named[0]->type =~ /^(?:map_grep|sort)_expression$/;
 }
 
 # As Prettier's objects: a hash written with a line break after its opening

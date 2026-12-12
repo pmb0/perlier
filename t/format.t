@@ -32,6 +32,20 @@ my @cases = (
       OUT
   ],
 
+  ['a hash made by map alone joins its lines where it fits', <<~'IN', <<~'OUT'],
+    is_deeply {
+      map { ($_ => 1) } @k
+    }, $h;
+    my $h = {
+      a => 1
+    };
+    IN
+    is_deeply { map { ($_ => 1) } @k }, $h;
+    my $h = {
+      a => 1,
+    };
+    OUT
+
   ['hash refs keep spaces inside braces', <<~'IN', <<~'OUT'],
     my $h = {a => [1,2]};
     IN

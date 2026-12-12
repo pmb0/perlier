@@ -46,6 +46,10 @@ Revision history for Perlier
       closing brace, as with `$class`: a function of at most a variable,
       as `ref $self` or `shift`, is as short as a variable. The hash went
       on a line of its own, the rest below it.
+    - A hash made by `map`, `grep` or `sort` alone, as in
+      `is_deeply {\n  map {...} keys %h\n}, \\%h;`, goes on one line where
+      it fits, written broken or not: it has no keys of its own to keep one
+      per line. It spread over four lines, with a trailing comma.
     - Statements with heredocs are formatted like any other: spacing,
       quotes, line breaks. Each body follows the line that holds its
       `<<`, byte for byte, also when breaking moves `<<` to another line;
