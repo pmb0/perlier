@@ -154,6 +154,8 @@ sub _write ($dir, $file, $records) {
   binmode $tmp;
   print {$tmp} $MAGIC, $records;
   close $tmp or die "$file: $!\n";
+  # File::Temp makes it private; a cache is as shared as its directory
+  chmod 0666 & ~umask, $tmp->filename;
   rename $tmp->filename, $file or die "$file: $!\n";
   $tmp->unlink_on_destroy(0);
   return;
