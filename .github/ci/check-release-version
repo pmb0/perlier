@@ -36,7 +36,7 @@ released=$(metacpan "release/_search?q=distribution:$dist%20AND%20version:$versi
 ((released == 0)) || fail 'is already on CPAN'
 
 # Dotted versions compare per part: 0.10.0 is newer than 0.9.0
-latest=$(metacpan "release/$dist" 2> /dev/null | perl -MJSON::PP -0777 -ne 'print decode_json($_)->{version}' || true)
+latest=$(metacpan "release/$dist" 2> /dev/null | perl -MJSON::PP -0777 -ne 'print decode_json($_)->{version}' 2> /dev/null || true)
 if [[ -n $latest ]]; then
   perl -Mversion -e 'exit(version->parse("v$ARGV[0]") > version->parse($ARGV[1] =~ s/\Av?/v/r) ? 0 : 1)' \
     "$version" "$latest" || fail "is not newer than $latest, the latest on CPAN"
