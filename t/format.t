@@ -507,14 +507,14 @@ my @cases = (
     OUT
 
   ['a lone operator stays where its broken left operand closes', <<~'IN', <<~'OUT'],
-    return $self->search({ id => $id, name => $name }) // {};
-    return $self->search({ id => $id, name => $name }) // $self->fallback_value_for_this_one;
+    $self->search({ id => $id, name => $name }) // {};
+    $self->search({ id => $id, name => $name }) // $self->fallback_value_for_this_one;
     IN
-    return $self->search({
+    $self->search({
       id => $id,
       name => $name,
     }) // {};
-    return $self->search({
+    $self->search({
       id => $id,
       name => $name,
     }) //
@@ -522,17 +522,17 @@ my @cases = (
     OUT
 
   ['a chain, a condition or a comment still breaks after each operator', <<~'IN', <<~'OUT'],
-    return $self->search({ id => $id, name => $name }) # c
+    $self->search({ id => $id, name => $name }) # c
       // {};
-    return $self->search({ id => $id, name => $name }) // $default || [];
+    $self->search({ id => $id, name => $name }) // $default || [];
     if ($self->search({ id => $id, name => $name }) || $f) { 1 }
     IN
-    return $self->search({
+    $self->search({
       id => $id,
       name => $name,
     }) // # c
       {};
-    return $self->search({
+    $self->search({
       id => $id,
       name => $name,
     }) //

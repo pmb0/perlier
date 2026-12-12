@@ -160,9 +160,11 @@ sub _holds_multiline_literal ($item) {
 sub _starts_multiline_literal ($n) {
   return !!1 if _multiline_literal($n);
   my @kids = grep { $_->type ne 'comment' } kids($n);
-  return $n->type eq 'binary_expression' &&
+  return (
+    $n->type eq 'binary_expression' &&
     @kids == 3 &&
-    _multiline_literal($kids[2]);
+    _multiline_literal($kids[2])
+  );
 }
 
 # Children in source order, with the original text in between.
