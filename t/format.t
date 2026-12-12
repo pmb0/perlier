@@ -1727,6 +1727,36 @@ subtest 'statements the grammar cannot read are left as written' => sub {
     "my \$v = 1;\n$match\nsay 3;\n",
     'also unverified',
   );
+
+  # The grammar reads `N * @l` as a glob, with errors in this statement
+  # and the next: the formatter keeps the first, the second verifies
+  my $misread = Perlier->new->format_source(<<~'IN');
+    use constant { N => 2 };
+    sub f {
+      my @l = (1);
+      my  $b = N * @l;
+      for my $a (grep { ref } $l[0],
+        map { $_ } @l) { $b++ }
+    }
+    IN
+  is(
+    [$misread->status, $misread->output, [$misread->kept]],
+    [
+      'formatted',
+      <<~'OUT',
+        use constant { N => 2 };
+        sub f {
+          my @l = (1);
+          my  $b = N * @l;
+          for my $a (grep { ref } $l[0], map { $_ } @l) {
+            $b++;
+          }
+        }
+        OUT
+      [],
+    ],
+    'what the grammar misreads is formatted where it verifies',
+  );
 };
 
 subtest 'a range: only the statements it touches' => sub {
