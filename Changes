@@ -2,6 +2,11 @@ Revision history for Perlier
 
 {{$NEXT}}
 
+    - A statement modifier after a list or block that breaks, as in
+      `} if COND` or `}) for LIST`, is measured from the closing line on:
+      it breaks there itself, or keeps its condition's block on that line,
+      instead of running past the line width. Such lines changed again on
+      the next run.
     - An anonymous sub that is the last argument and returns a hash, as in
       `f(sub { { a => 1 } })`, keeps its semicolons as written when it
       breaks, as on one line: a semicolon after the hash was added.

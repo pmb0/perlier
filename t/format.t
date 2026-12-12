@@ -1083,6 +1083,26 @@ my @cases = (
     } if $y;
     OUT
 
+  ['a modifier after a list that must break is measured from its closing line', <<~'IN', <<~'OUT'],
+    die { why => 'after the modifier' } if grep { $_->start > $kw } @c;
+    die {
+      why => 'after' } if grep { $_->start > $kw->start } @comments;
+    f({
+      a => 1 }) if $logentry && defined $logentry->{params};
+    IN
+    die { why => 'after the modifier' }
+      if grep { $_->start > $kw } @c;
+    die {
+      why => 'after',
+    } if grep {
+      $_->start > $kw->start
+    } @comments;
+    f({
+      a => 1,
+    }) if $logentry &&
+      defined $logentry->{params};
+    OUT
+
   ['comments in a list without parentheses', <<~'IN', <<~'OUT'],
     print 1,
       # c

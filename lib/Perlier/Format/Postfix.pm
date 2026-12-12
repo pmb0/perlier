@@ -47,18 +47,19 @@ sub postfix($self, $n) {
       ? $self->bare_list_doc($kw->text, [$c])
       : [$kw->text, ' ', $self->fmt($c)];
   return group([$expr, indent([line(), $modifier])]) if !_ends_in_list($e);
-  my $below = [$expr, group(indent([hardline(), $modifier]))];
-  # A modifier that must break goes below, as when it breaks for its length
-  # foo(sub {\n ...\n}) if COND: the modifier follows the closing line, also
-  # when the list breaks for its length. After anything else it goes below.
-  my $after = [$expr, ' ', $modifier];
+  # foo(sub {\n ...\n}) if COND: the modifier follows the closing line,
+  # also when the list breaks for its length, and breaks there itself if
+  # need be. Printed broken, the expression lays out on its own and the
+  # modifier is measured from that line on.
   return best_fitting(
-    flat => $after,
+    flat => [$expr, ' ', $modifier],
     variants => [
-      (will_break($expr) && !will_break($modifier) ? $after : ()),
-      $below,
+      # The expression on one line, the modifier below it
+      (will_break($expr)
+        ? ()
+        : [$expr, group(indent([hardline(), $modifier]))]),
     ],
-    expanded => $after,
+    expanded => [$expr, ' ', $modifier],
   );
 }
 
