@@ -15,7 +15,8 @@ no warnings qw(experimental::signatures);
 #
 # Compiling twice in fresh perls costs most of perlier's time. A file whose
 # tokens and tree are the same, with whitespace added or removed only where
-# perl does not read it (see _spacing_matters), passes without. Anything
+# perl does not read it (see _spacing_matters), or parentheses perl reads
+# as grouping only (see _grouping_parens), passes without. Anything
 # else goes to B::Deparse; `full` (for xt/fast-verify.pl) sends all there.
 
 use File::Spec;
@@ -148,7 +149,7 @@ sub _inside_literal($leaves, $i) {
 # it is in. Undef for a tree with parse errors: what the grammar did not
 # understand, or made up, proves nothing.
 sub _tokens($root, $text) {
-  my (@shape, @leaves, $literal, $literals);
+  my (@shape, @leaves, $literal, $literals, %grouping);
   my @todo = ($root);
   while (defined(my $n = shift @todo)) {
     if (!ref $n) {
@@ -167,6 +168,7 @@ sub _tokens($root, $text) {
         from => $n->start_char,
         to => $n->end_char,
         literal => $literal,
+        grouping => $grouping{$n->start_char},
       };
       next;
     }
@@ -215,9 +217,13 @@ sub _tokens($root, $text) {
       };
       next;
     }
+    my @grouping = $literal ? () : _grouping_parens($n);
+    $grouping{$_->start_char} = 1 for @grouping;
     my $opens = !$literal && $LITERAL{$type};
     $literal = ++$literals if $opens;
-    my $wrapper = $type eq 'list_expression';
+    my $wrapper =
+      $type eq 'list_expression' ||
+      ($type eq 'parenthesized_expression' && @grouping);
     push @shape, "($type" if !$wrapper;
     unshift @todo, $n->child_nodes, $wrapper ? () : ')', $opens ? '' : ();
   }
@@ -227,19 +233,21 @@ sub _tokens($root, $text) {
   };
   my %keep = map { $_ => 1 }
     grep {
-      !$separator->($leaves[$_]) ||
-        ($_ < $#leaves && !$CLOSER{$leaves[$_ + 1]{type}})
+      !$leaves[$_]{grouping} &&
+        (!$separator->($leaves[$_]) ||
+          ($_ < $#leaves && !$CLOSER{$leaves[$_ + 1]{type}}))
     }
     0 .. $#leaves;
   my @keep = sort { $a <=> $b } keys %keep;
   my @gaps;
   for my $k (1 .. $#keep) {
-    # Without the separators dropped in between
+    # Without the separators and grouping parentheses dropped in between
     push @gaps,
       join '',
         map {
           my ($from, $to) = ($leaves[$_ - 1]{to}, $leaves[$_]{from});
-          substr $text, $from, $to - $from;
+          ($leaves[$_ - 1]{grouping} ? ' ' : '') .
+            substr $text, $from, $to - $from;
         } $keep[$k - 1] + 1 .. $keep[$k];
   }
   return {
@@ -250,6 +258,61 @@ sub _tokens($root, $text) {
     leaves => [@leaves[@keep]],
     gaps => \@gaps,
   };
+}
+
+my %RETURNED_CHAIN = map { $_ => 1 } qw(
+  binary_expression equality_expression relational_expression
+);
+my %PLAIN_OPERAND =
+  map { $_ => 1 } qw(scalar string_literal interpolated_string_literal);
+my %ELEMENT =
+  map { $_ => 1 } qw(hash_element_expression array_element_expression);
+
+# The `(` and `)` of node $n that perl reads as grouping only, and that
+# perlier adds or drops. Dropped, they still part the tokens beside them,
+# as whitespace would.
+sub _grouping_parens($n) {
+  my $type = $n->type;
+  return _returned_chain_parens($n) if $type eq 'parenthesized_expression';
+  return _filetest_parens($n) if $type eq 'func1op_call_expression';
+  return ();
+}
+
+# Around an operator chain that is all a `return` returns: return is no
+# function to perl, `return ($a) . 1` returns $a . 1, so the grammar's tree
+# tells. Not around `or`, which ends the value: `return $a or $b` is
+# `(return $a) or $b`.
+sub _returned_chain_parens($n) {
+  my $return = $n->parent // return ();
+  my @value = grep { $_->type ne 'comment' } $return->child_nodes;
+  return () if $return->type ne 'return_expression' || @value != 2;
+  my ($open, $inner, $close) = _in_parens($n->child_nodes);
+  return $inner && $RETURNED_CHAIN{$inner->type} ? ($open, $close) : ();
+}
+
+# Around a filetest's operand: perl ignores them, `-f($y) . 'z'` is
+# -f($y . 'z'), though the grammar reads (-f $y) . 'z'. Only around a plain
+# operand, which reads the same with and without: `($y)[0]` is a slice.
+sub _filetest_parens($n) {
+  my ($op, @rest) = $n->child_nodes;
+  return () if $op->type ne '-x';
+  my ($open, $operand, $close) = _in_parens(@rest);
+  return () if !$operand;
+  my $base = $operand;
+  $base = ($base->child_nodes)[0] while $ELEMENT{$base->type};
+  return $PLAIN_OPERAND{$base->type} ||
+    ($ELEMENT{$operand->type} && $base->type eq 'container_variable')
+    ? ($open, $close)
+    : ();
+}
+
+# `(`, the one expression between it and `)` besides comments, and `)`
+sub _in_parens(@kids) {
+  my ($open, $close) = (shift @kids, pop @kids);
+  my @inner = grep { $_->type ne 'comment' } @kids;
+  return ()
+    if !$close || $open->type ne '(' || $close->type ne ')' || @inner != 1;
+  return ($open, $inner[0], $close);
 }
 
 # Words and where they start; any character but perl's whitespace is part

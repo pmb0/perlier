@@ -1429,6 +1429,46 @@ subtest 'fast verification: tokens, tree and safe whitespace' => sub {
     [T(), T(), F(), F(), F(), F(), F(), F()],
     "'...' and \"...\" of the same value, except inside a literal",
   );
+  my @grouping = (
+    ["return \$a || \$b;\n", "return (\n  \$a || \$b\n);\n"],
+    ["return (\$a == 1) if \$x;\n", "return \$a == 1 if \$x;\n"],
+    ["return ( # c\n  \$a < 1\n);\n", "return # c\n  \$a < 1;\n"],
+    ["return ((\$a) || \$b);\n", "return (\$a) || \$b;\n"],
+    ["-f(\$y) && g();\n", "-f \$y && g();\n"],
+    ["-d(\$h{x});\n", "-d \$h{x};\n"],
+    ["-e(\$x->{y}[0]) < 1;\n", "-e \$x->{y}[0] < 1;\n"],
+    ["-e(\"\$d/a\");\n", "-e \"\$d/a\";\n"],
+    ["return (\$a .. \$b);\n", "return \$a .. \$b;\n"],
+    ["return (\$x =~ /a/g);\n", "return \$x =~ /a/g;\n"],
+    ["-f( # c\n  \$y\n);\n", "-f # c\n  \$y;\n"],
+  );
+  is(
+    [map { $same->(@$_) } @grouping],
+    [map { T() } @grouping],
+    'parentheses perlier adds or drops, which perl reads as grouping only',
+  );
+  my @meaning = (
+    # `or` ends the value of return
+    ["return (\$a or \$b);\n", "return \$a or \$b;\n"],
+    ["return (\$a || \$b) . 1;\n", "return \$a || \$b . 1;\n"],
+    ["my \$x = (\$a || \$b) . 1;\n", "my \$x = \$a || \$b . 1;\n"],
+    ["f(\$a || \$b);\n", "f \$a || \$b;\n"],
+    # -f(\$y . 'z') against (-f \$y) . 'z'
+    ["-f(\$y) . 'z';\n", "(-f \$y) . 'z';\n"],
+    ["-f(\$y || \$z);\n", "-f \$y || \$z;\n"],
+    ["-f(\$y)[0];\n", "-f \$y[0];\n"],
+    # (\$y) x 3 repeats a list
+    ["-f(\$y) x 3;\n", "-f \$y x 3;\n"],
+    ["return (\$a || \$b), 1;\n", "return \$a || \$b, 1;\n"],
+    # Without the parentheses, the tokens beside them join
+    ["-e(q{a});\n", "-eq{a};\n"],
+    ["return(2022 . 1);\n", "return2022 . 1;\n"],
+  );
+  is(
+    [map { $same->(@$_) } @meaning],
+    [map { F() } @meaning],
+    'but not where they change what perl reads, or elsewhere',
+  );
   my @read_by_perl = (
     ['our $v = 1.0.0;', 'our $v = 1.0 . 0;'],
     ['print ${fh} -1;', 'print ${fh} - 1;'],
