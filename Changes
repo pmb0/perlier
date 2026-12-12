@@ -16,6 +16,12 @@ Revision history for Perlier
       `eval $code # no critic\n  or die;`, breaks the chain after the
       operator, as after any other operand: the chain stayed on one line,
       the comment moved behind the statement and the next run broke it.
+    - A block of one expression, without semicolon, written over several
+      lines at the start of a list without parentheses, as in
+      `like dies {\n...\n}, qr/.../;`, stays so: a layout that put it on
+      one line, with the rest below, changed again on the next run. What
+      follows its closing line goes on lines of its own only where it then
+      fits.
     - Lists of numbers, in brackets or parentheses and the list of a
       `for` loop, fill their lines as Prettier's arrays of numbers do:
       when they break, as many numbers go on each line as fit, instead

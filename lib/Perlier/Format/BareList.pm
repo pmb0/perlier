@@ -109,46 +109,55 @@ sub _plain_bare_list($head, $items, $docs, %opt) {
   );
 }
 
-# dies {...}, qr//: the block stays with its call; the rest goes below it,
-# unless the block itself does not fit
+# dies {...}, qr//: the block stays with its call. On one line, the rest
+# goes below it when it does not fit; broken, the rest follows its closing
+# line.
 sub _lead_block($self, $head, $items, $docs) {
   my ($first, @rest) = @$docs;
   my @items = @$items;
+  my $hug_last = sub ($lead) {
+    return [
+      $head,
+      ' ',
+      $lead,
+      (map { (', ', $_) } @rest[0 .. $#rest - 1]),
+      ', ',
+      group($self->item_doc($items[-1], !!1), break => !!1),
+    ];
+  };
   # is_deeply { X->env }, {...}: the last argument expands as usual
-  my @init = @rest[0 .. $#rest - 1];
-  my @hug_last =
+  my $may_hug_last =
     huggable_item($items[-1]) &&
-      !$self->breaks_before_hug([@items[1 .. $#items]], \@rest)
-      ? [
-        $head,
-        ' ',
-        flat_doc($first),
-        (map { (', ', $_) } @init),
-        ', ',
-        group($self->item_doc($items[-1], !!1), break => !!1),
-      ]
-      : ();
-  my $rest = [line(), join_docs([',', line()], @rest)];
+    !$self->breaks_before_hug([@items[1 .. $#items]], \@rest);
+  my $below = sub ($line) {
+    my $rest = [',', $line, join_docs([',', $line], @rest)];
+    return _continues_enclosing_list($items[0]) ? $rest : indent($rest);
+  };
+  # The block broken, the rest follows its closing line. It goes below only
+  # where that makes it fit: hard lines, so that measuring the layout as a
+  # whole counts them.
+  my $broken = group($self->item_doc($items[0], !!1), break => !!1);
+  my $after_closing_line = [$head, ' ', $broken, map { (', ', $_) } @rest];
+  my $expanded = best_fitting(
+    variants => [
+      $after_closing_line,
+      ($may_hug_last ? $hug_last->($broken) : ()),
+      [$head, ' ', $broken, $below->(hardline())],
+    ],
+    expanded => $after_closing_line,
+    whole => !!1,
+  );
+  # Written broken, the block stays so: a layout that flattened it would
+  # leave the next run more choice than this one
+  return $expanded if will_break($first);
+  my $flat = flat_doc($first);
   return best_fitting(
     flat => [$head, ' ', join_docs(', ', @$docs)],
     variants => [
-      @hug_last,
-      [
-        $head,
-        ' ',
-        flat_doc($first),
-        group(
-          [',', _continues_enclosing_list($items[0]) ? $rest : indent($rest)],
-          break => !!1,
-        ),
-      ],
+      ($may_hug_last ? $hug_last->($flat) : ()),
+      [$head, ' ', $flat, group($below->(line()), break => !!1)],
     ],
-    expanded => [
-      $head,
-      ' ',
-      group($self->item_doc($items[0], !!1), break => !!1),
-      map { (', ', $_) } @rest,
-    ],
+    expanded => $expanded,
   );
 }
 

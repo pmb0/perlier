@@ -223,6 +223,24 @@ my @cases = (
       qr/a long regular expression that does not fit/;
     OUT
 
+  ['a block written broken stays so, the rest breaks after', <<~'IN', <<~'OUT'],
+    like dies {
+      $m->call(1)
+    }, qr/short/;
+    like dies {
+      $m->call(1)
+    }, qr/a long regular expression/, 'name';
+    IN
+    like dies {
+      $m->call(1)
+    }, qr/short/;
+    like dies {
+      $m->call(1)
+    },
+      qr/a long regular expression/,
+      'name';
+    OUT
+
   [
     'in parentheses, what follows dies {...} lines up with it',
     <<~'IN',
