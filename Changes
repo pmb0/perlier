@@ -2,10 +2,6 @@ Revision history for Perlier
 
 {{$NEXT}}
 
-    - A key that is a plain decimal number loses its quotes like a name,
-      `'4860' => 'a'` becomes `4860 => 'a'`, but only in { ... } or a list
-      assigned to a hash, and only while every item before it is one
-      scalar: elsewhere a number and a string differ, as JSON tells.
     - `for my ($k, $v) (%h) {...}` (perl 5.36) is formatted like a loop
       over one variable; it was kept as written.
     - The modulus right after print, say or printf is spaced like other
