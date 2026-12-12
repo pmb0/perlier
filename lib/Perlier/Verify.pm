@@ -22,6 +22,7 @@ no warnings qw(experimental::signatures);
 use File::Spec;
 use Config ();
 use IPC::Run3 qw(run3);
+use Perlier::HashKey qw(number_key);
 use List::Util ();
 
 # Lines of warnings, plain or from a logger, before a compile error
@@ -160,6 +161,18 @@ sub _tokens($root, $text) {
     return undef if $n->type eq 'ERROR' || $n->is_missing;
     # A leaf of no text is one the grammar made up, as `)` in `f(`
     return undef if !$n->child_count && $n->start_char == $n->end_char;
+    # '4860' => and 4860 => as keys of a hash: the same string key
+    if (!$literal && defined(my $key = number_key($n))) {
+      push @shape, '(hash_key', \scalar @leaves, ')';
+      push @leaves, {
+        type => 'hash_key',
+        text => $key,
+        from => $n->start_char,
+        to => $n->end_char,
+        literal => ++$literals,
+      };
+      next;
+    }
     if (!$n->child_count) {
       push @shape, \scalar @leaves;
       push @leaves, {

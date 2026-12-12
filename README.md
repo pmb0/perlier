@@ -98,7 +98,10 @@ exits 2: say, the original does not compile because a module is missing.
 An unformatted file is better than a broken one. Regexes, heredocs and
 POD are never touched, strings and comments keep their text. Only a
 double-quoted string that interpolates nothing gets single quotes, as
-Perl::Critic asks: `"abc"` becomes `'abc'`, `"a\n"` and `"$x"` stay.
+Perl::Critic asks: `"abc"` becomes `'abc'`, `"a\n"` and `"$x"` stay. A
+key loses its quotes where it surely is a key of a hash and reads back the
+same: `'name' =>` and `'4860' =>` become `name =>` and `4860 =>`, `'0123'`
+stays, as do keys in a list that may not end up in a hash.
 
 ## Options
 

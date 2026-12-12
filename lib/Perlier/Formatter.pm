@@ -14,6 +14,7 @@ no warnings qw(experimental::signatures);
 # heredocs, some comments) keeps the original text of its statement.
 
 use Perlier::Doc qw(:all);
+use Perlier::HashKey qw(number_key);
 
 # Printers that place comments among their children themselves. Any other
 # node with a comment as a direct child is printed generically, which
@@ -812,6 +813,8 @@ my %CHAIN = map { $_ => 1 } qw(
 # JSON. __END__ and __DATA__ would end the code to the grammar.
 sub _bare_key($n) {
   return undef if $n->type !~ /\A(?:interpolated_)?string_literal\z/;
+  my $number = number_key($n);
+  return $number if defined $number;
   my $list = $n->parent;
   my $holder = $list && $list->type eq 'list_expression' && $list->parent;
   return undef

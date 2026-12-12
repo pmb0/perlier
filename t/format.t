@@ -877,9 +877,26 @@ my @cases = (
       foo => 1,
       bar => 2,
       'a-b' => 3,
-      '1' => 4,
+      1 => 4,
       "$v" => 5,
     );
+    OUT
+
+  ['quotes go from number keys only where they surely are keys', <<~'IN', <<~'OUT'],
+    my %h = ('4860' => 'a', '0123' => 'b', '1e3' => 'c', '1234567890123456' => 'd');
+    my %g = ('1' => f(), '2' => 3);
+    my @a = ('1' => 2);
+    f('9' => 1);
+    IN
+    my %h = (
+      4860 => 'a',
+      '0123' => 'b',
+      '1e3' => 'c',
+      '1234567890123456' => 'd',
+    );
+    my %g = (1 => f(), '2' => 3);
+    my @a = ('1' => 2);
+    f('9' => 1);
     OUT
 
   ['a string that interpolates nothing is single-quoted', <<~'IN', <<~'OUT'],
@@ -1491,6 +1508,32 @@ subtest 'fast verification: tokens, tree and safe whitespace' => sub {
     Perlier->new->format_source("use No::Such::Module;\nf( 1 );\n")->status,
     'formatted',
     'where tokens prove it, the code is not compiled',
+  );
+  # A number key is the same string key only where it surely is a key
+  is(
+    [
+      $same->("my %h = ('4860' => 1);\n", "my %h = (4860 => 1);\n"),
+      $same->(
+        "\$r = { '7' => [1], \"8\" => undef };\n",
+        "\$r = { 7 => [1], 8 => undef };\n",
+      ),
+      $same->(
+        "my %h = (a => \$x, '2' => 3);\n",
+        "my %h = (a => \$x, 2 => 3);\n",
+      ),
+      $same->("my \@a = ('1' => 2);\n", "my \@a = (1 => 2);\n"),
+      $same->("f('1' => 2);\n", "f(1 => 2);\n"),
+      $same->(
+        "my %h = ('1' => f(), '2' => 3);\n",
+        "my %h = ('1' => f(), 2 => 3);\n",
+      ),
+      $same->("my %h = (\@x, '2' => 3);\n", "my %h = (\@x, 2 => 3);\n"),
+      $same->("my %h = ('0123' => 1);\n", "my %h = (0123 => 1);\n"),
+      $same->("my %h = (a => '1', b => 2);\n", "my %h = (a => 1, b => 2);\n"),
+      $same->("my %h = ('1', 2);\n", "my %h = (1, 2);\n"),
+    ],
+    [T(), T(), T(), F(), F(), F(), F(), F(), F(), F()],
+    'number keys',
   );
 };
 
