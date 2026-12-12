@@ -31,7 +31,9 @@ if ($check) {
 open my $fh, '>:raw', $readme or die "$readme: $!";
 print {$fh} $new;
 
-# Per example: its title, then perltidy (defaults) and perlier side by side
+# Per example: its title, then perltidy (defaults) and perlier one above
+# the other: side by side, two 60-column code blocks overflow GitHub's
+# 838 pixels
 sub comparison () {
   my $out = '';
   for my $file (sort glob "$root/examples/*.pl") {
@@ -41,17 +43,16 @@ sub comparison () {
     my $tidy = run(['perltidy', '-npro', '-st', '-se'], $src);
     my ($formatted) = $perlier->format_text($src);
     $out .=
-      "### $title\n\n<table>\n<tr><th>perltidy</th><th>perlier</th></tr>\n<tr>\n" .
-      cell($tidy) .
-      cell($formatted) .
-      "</tr>\n</table>\n\n";
+      "### $title\n\n" .
+      block('perltidy', $tidy) .
+      block('perlier', $formatted);
   }
   return $out;
 }
 
-sub cell ($code) {
+sub block ($label, $code) {
   $code =~ s/\n*\z/\n/;
-  return "<td>\n\n```perl\n$code```\n\n</td>\n";
+  return "$label:\n\n```perl\n$code```\n\n";
 }
 
 sub run ($cmd, $in) {

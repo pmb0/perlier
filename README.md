@@ -51,17 +51,14 @@ files=$(git diff --cached --name-only --diff-filter=ACM -- '*.pm' '*.pl' '*.t')
 [ -z "$files" ] || exec perlier --check $files
 ```
 
-## perltidy and perlier side by side
+## Compared with perltidy
 
-perltidy with its defaults on the left, perlier on the right.
+perltidy with its default settings, then perlier.
 
 <!-- comparison:start -->
 ### A callback stays on the call's line
 
-<table>
-<tr><th>perltidy</th><th>perlier</th></tr>
-<tr>
-<td>
+perltidy:
 
 ```perl
 $app->hook(
@@ -73,8 +70,7 @@ $app->hook(
 );
 ```
 
-</td>
-<td>
+perlier:
 
 ```perl
 $app->hook(before_dispatch => sub ($c) {
@@ -84,16 +80,9 @@ $app->hook(before_dispatch => sub ($c) {
 });
 ```
 
-</td>
-</tr>
-</table>
-
 ### No column alignment: a new key does not touch the other lines
 
-<table>
-<tr><th>perltidy</th><th>perlier</th></tr>
-<tr>
-<td>
+perltidy:
 
 ```perl
 my %config = (
@@ -106,8 +95,7 @@ my $user   = $users->find($id)                      // return;
 my $orders = $user->orders->search( { open => 1 } ) // [];
 ```
 
-</td>
-<td>
+perlier:
 
 ```perl
 my %config = (
@@ -120,16 +108,9 @@ my $user = $users->find($id) // return;
 my $orders = $user->orders->search({ open => 1 }) // [];
 ```
 
-</td>
-</tr>
-</table>
-
 ### Nested calls break from the outside in, with trailing commas
 
-<table>
-<tr><th>perltidy</th><th>perlier</th></tr>
-<tr>
-<td>
+perltidy:
 
 ```perl
 my $mail = Email::Simple->create(
@@ -142,8 +123,7 @@ my $mail = Email::Simple->create(
 );
 ```
 
-</td>
-<td>
+perlier:
 
 ```perl
 my $mail = Email::Simple->create(
@@ -156,16 +136,9 @@ my $mail = Email::Simple->create(
 );
 ```
 
-</td>
-</tr>
-</table>
-
 ### Chained ternaries
 
-<table>
-<tr><th>perltidy</th><th>perlier</th></tr>
-<tr>
-<td>
+perltidy:
 
 ```perl
 my $label =
@@ -175,8 +148,7 @@ my $label =
   :               'plenty';
 ```
 
-</td>
-<td>
+perlier:
 
 ```perl
 my $label =
@@ -189,16 +161,9 @@ my $label =
         : 'plenty';
 ```
 
-</td>
-</tr>
-</table>
-
 ### Blocks are always broken, long conditions break inside the parentheses
 
-<table>
-<tr><th>perltidy</th><th>perlier</th></tr>
-<tr>
-<td>
+perltidy:
 
 ```perl
 if    ( $order->is_paid ) { $order->ship }
@@ -211,8 +176,7 @@ elsif ($order->is_pending
 else { return }
 ```
 
-</td>
-<td>
+perlier:
 
 ```perl
 if ($order->is_paid) {
@@ -228,24 +192,16 @@ if ($order->is_paid) {
 }
 ```
 
-</td>
-</tr>
-</table>
-
 ### Named subs are always broken, short anonymous ones may stay on one line
 
-<table>
-<tr><th>perltidy</th><th>perlier</th></tr>
-<tr>
-<td>
+perltidy:
 
 ```perl
 sub name ($self) { return $self->{name} }
 my @adults = grep { $_->age >= 18 } @people;
 ```
 
-</td>
-<td>
+perlier:
 
 ```perl
 sub name ($self) {
@@ -254,16 +210,9 @@ sub name ($self) {
 my @adults = grep { $_->age >= 18 } @people;
 ```
 
-</td>
-</tr>
-</table>
-
 ### Long boolean and // chains break after each operator
 
-<table>
-<tr><th>perltidy</th><th>perlier</th></tr>
-<tr>
-<td>
+perltidy:
 
 ```perl
 return 1
@@ -272,8 +221,7 @@ return 1
   || $user->has_role('moderator');
 ```
 
-</td>
-<td>
+perlier:
 
 ```perl
 return 1
@@ -282,16 +230,9 @@ return 1
     $user->has_role('moderator');
 ```
 
-</td>
-</tr>
-</table>
-
 ### Comments and blank lines stay where they are
 
-<table>
-<tr><th>perltidy</th><th>perlier</th></tr>
-<tr>
-<td>
+perltidy:
 
 ```perl
 my @plugins = (
@@ -303,8 +244,7 @@ my @plugins = (
 );
 ```
 
-</td>
-<td>
+perlier:
 
 ```perl
 my @plugins = (
@@ -317,16 +257,9 @@ my @plugins = (
 );
 ```
 
-</td>
-</tr>
-</table>
-
 ### map / grep / sort pipelines get one stage per line
 
-<table>
-<tr><th>perltidy</th><th>perlier</th></tr>
-<tr>
-<td>
+perltidy:
 
 ```perl
 my @names =
@@ -335,8 +268,7 @@ my @names =
   grep { $_->is_active && !$_->is_bot } $team->members;
 ```
 
-</td>
-<td>
+perlier:
 
 ```perl
 my @names = map { $_->name }
@@ -344,10 +276,6 @@ my @names = map { $_->name }
   grep { $_->is_active && !$_->is_bot }
   $team->members;
 ```
-
-</td>
-</tr>
-</table>
 
 <!-- comparison:end -->
 
