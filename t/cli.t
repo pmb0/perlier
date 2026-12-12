@@ -164,4 +164,25 @@ is(
   'an interrupted verification interrupts perlier',
 );
 
+# A crash is a failed verification, not a reason to stop
+is(
+  do {
+    run3
+      [
+        $^X,
+        (map { "-I$_" } @INC),
+        '-MPerlier::Verify',
+        '-e',
+        'Perlier::Verify::_run([$^X, "-e", "kill SEGV => \\$\\$"], \\"", \\my $o, \\my $e);' .
+          ' print "went on"',
+      ],
+      \undef,
+      \my $out,
+      \my $err;
+    [$? & 127, $out];
+  },
+  [0, 'went on'],
+  'a crashed verification lets perlier go on',
+);
+
 done_testing;
