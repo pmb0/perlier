@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Checks a tarball as CPAN clients will see it: every tracked file of lib/,
-# t/, script/ and grammar/ is in it, it builds (compiling the grammar into
-# the share directory), passes its tests, and the installed perlier formats.
+# Checks a tarball as CPAN clients will see it: every tracked file it needs
+# is in it, `cpanm TARBALL` alone installs it (dependencies, the tree-sitter
+# build and the tests included), and the installed perlier formats.
 #
 #   .github/ci/check-dist Perlier-X.Y.Z.tar.gz
 set -euo pipefail
@@ -12,17 +12,16 @@ tar -xzf "$tarball" -C "$dir"
 root=$(echo "$dir"/*/)
 
 missing=$(comm -23 \
-  <(git ls-files lib t script grammar | sort) \
-  <(cd "$root" && find lib t script grammar -type f | sort))
+  <(git ls-files lib t script builder csrc vendor | sort) \
+  <(cd "$root" && find lib t script builder csrc vendor -type f | sort))
 if [[ -n $missing ]]; then
   echo "::error::Missing from $tarball:"
   echo "$missing"
   exit 1
 fi
 
-cpanm --notest --quiet --installdeps "$root"
-# -l, not -L: the dependencies installed above count
-cpanm --quiet -l "$dir/local" "$tarball"
+# -L: only core modules count, as on a fresh perl
+cpanm -L "$dir/local" "$tarball" || { cat ~/.cpanm/build.log; exit 1; }
 printf 'my %%h=(a=>1,b=>2);\n' > "$dir/x.pl"
 got=$(PERL5LIB=$dir/local/lib/perl5${PERL5LIB:+:$PERL5LIB} "$dir/local/bin/perlier" "$dir/x.pl")
 [[ $got == 'my %h = (a => 1, b => 2);' ]] || { echo "::error::installed perlier printed: $got"; exit 1; }

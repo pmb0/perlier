@@ -1,5 +1,4 @@
-/vendor/
-/share/*.so
+/csrc/*.o
 *.o
 /corpus-out/
 /corpus-report.txt
@@ -11,3 +10,4 @@
 /blib/
 /local/
 /.build/
+/lib/Perlier/Tree.c

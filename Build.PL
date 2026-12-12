@@ -23,9 +23,7 @@ my %args = (
     },
 
     requires => {
-        'File::ShareDir' => '1.118',
         'IPC::Run3' => '0',
-        'Text::Treesitter' => '0.13',
         'perl' => 'v5.36.0',
         'version' => '0.9909',
     },

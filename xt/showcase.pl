@@ -6,7 +6,6 @@
 # Options: --max N (excerpts, default 15), --lines N (longest excerpt, 14).
 use v5.36;
 use FindBin;
-use lib "$FindBin::RealBin/../lib";
 use File::Find;
 use File::Path qw(make_path);
 use File::Temp qw(tempdir);
@@ -22,7 +21,7 @@ find(sub { push @files, $File::Find::name =~ s{^\Q$root\E/corpus/}{}r if /\.p[ml
 @files = sort @files;
 
 my $tmp = tempdir(CLEANUP => 1);
-my $new = format_all("$root/lib", "$tmp/new");
+my $new = format_all(["$root/lib", "$root/blib/arch"], "$tmp/new");
 my $old = $opt{since} ? format_all(checkout($opt{since}), "$tmp/old") : "$root/corpus";
 
 my @excerpts;
@@ -46,15 +45,18 @@ for my $e (@excerpts) {
   say "```perl\n# after\n$e->{new}```\n";
 }
 
+# perlier as of $rev, built (a revision with Build.PL)
 sub checkout ($rev) {
   my $dir = "$tmp/rev";
   make_path($dir);
-  run(['sh', '-c', "git -C '$root' archive '$rev' lib | tar -x -C '$dir'"]);
-  return "$dir/lib";
+  run(['git', '-C', $root, 'archive', '-o', "$tmp/rev.tar", $rev]);
+  run(['tar', '-x', '-C', $dir, '-f', "$tmp/rev.tar"]);
+  run(['sh', '-c', 'cd "$1" && "$2" Build.PL && ./Build', 'sh', $dir, $^X]);
+  return ["$dir/blib/lib", "$dir/blib/arch"];
 }
 
-# Formats the corpus with the perlier in $lib (unverified) into $out
-sub format_all ($lib, $out) {
+# Formats the corpus with the perlier in @$inc (unverified) into $out
+sub format_all ($inc, $out) {
   my $script = <<~'PERL';
     use v5.36;
     use File::Path qw(make_path);
@@ -69,8 +71,7 @@ sub format_all ($lib, $out) {
       print {$fh} $p->format_source($bytes)->output;
     }
     PERL
-  local $ENV{PERLIER_GRAMMAR} = "$root/share/tree-sitter-perl.so";
-  run([$^X, "-I$lib", '-e', $script, $root, $out, @files]);
+  run([$^X, (map {"-I$_"} @$inc), '-e', $script, $root, $out, @files]);
   return $out;
 }
 

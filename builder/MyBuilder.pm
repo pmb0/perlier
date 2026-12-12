@@ -2,16 +2,28 @@ package builder::MyBuilder;
 use v5.36;
 use parent 'Module::Build';
 
-# perlier parses with tree-sitter-perl, shipped as generated C sources in
-# grammar/: they are compiled into share/ before share/ is installed.
+use File::Find ();
+
+# Perlier::Tree (XS) links the vendored tree-sitter runtime and the
+# tree-sitter-perl grammar statically: installing needs a C compiler only
+# (gcc or clang: Linux and macOS are the targets).
+sub new ($class, %args) {
+  # The phrase CPAN testers report as NA (not supported) instead of FAIL
+  die "OS unsupported\n" if $^O eq 'MSWin32';
+  return $class->SUPER::new(
+    %args,
+    c_source     => ['csrc'],
+    include_dirs => ['vendor/tree-sitter/include', 'vendor/tree-sitter/src'],
+    extra_compiler_flags => ['-std=gnu11'],    # tree-sitter is C11
+  );
+}
+
+# csrc/*.c only #include vendor/: Module::Build sees no change there
 sub ACTION_code ($self) {
-  my $lib = 'share/tree-sitter-perl.so';
-  if (!$self->up_to_date([glob 'grammar/tree-sitter-perl/src/*.[ch]'], $lib)) {
-    require Text::Treesitter::Language;
-    mkdir 'share';
-    Text::Treesitter::Language::build($lib, 'grammar/tree-sitter-perl');
-    $self->add_to_cleanup($lib, glob 'grammar/tree-sitter-perl/src/*.o');
-  }
+  my @vendor;
+  File::Find::find(sub { push @vendor, $File::Find::name if -f }, 'vendor');
+  my @objects = glob 'csrc/*.o';
+  unlink @objects if @objects && !$self->up_to_date(\@vendor, \@objects);
   return $self->SUPER::ACTION_code;
 }
 

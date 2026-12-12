@@ -5,7 +5,7 @@
 #   perl xt/readme.pl --check   exit 1 if README.md is out of date
 use v5.36;
 use FindBin;
-use lib "$FindBin::RealBin/../lib";
+use lib "$FindBin::RealBin/../lib", "$FindBin::RealBin/../blib/arch";
 use IPC::Run3 qw(run3);
 use Perlier;
 

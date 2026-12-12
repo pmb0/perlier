@@ -18,8 +18,8 @@
          "t",
          "xt",
          "builder",
-         "grammar",
-         "share",
+         "vendor",
+         "csrc",
          "author",
          "corpus",
          "examples"
@@ -28,15 +28,14 @@
    "prereqs" : {
       "configure" : {
          "requires" : {
-            "Module::Build" : "0.4005",
-            "Text::Treesitter" : "0.13"
+            "Module::Build" : "0.4005"
          }
       },
       "develop" : {
          "requires" : {
             "CPAN::Uploader" : "0",
             "Minilla" : "v3.1.0",
-            "Perl::Tidy" : "0",
+            "Perl::Tidy" : "== 20260826",
             "Test::CPAN::Meta" : "0",
             "Test::MinimumVersion::Fast" : "0.04",
             "Test::PAUSE::Permissions" : "0.07",
@@ -47,9 +46,7 @@
       },
       "runtime" : {
          "requires" : {
-            "File::ShareDir" : "1.118",
             "IPC::Run3" : "0",
-            "Text::Treesitter" : "0.13",
             "perl" : "v5.36.0",
             "version" : "0.9909"
          }

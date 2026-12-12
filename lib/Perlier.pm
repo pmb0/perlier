@@ -4,46 +4,22 @@ use v5.36;
 use version; our $VERSION = version->declare('0.1.0');
 
 use Encode ();
-use File::Basename qw(dirname);
-use File::Spec;
-use Text::Treesitter;
 
 use Perlier::Formatter;
 use Perlier::Printer qw(print_doc);
+use Perlier::Tree;
 use Perlier::Verify;
 
 sub new ($class, %opt) {
   my $self = bless {
-    width   => $opt{width} // 80,
-    inc     => $opt{inc} // [],
-    verify  => $opt{verify} // !!1,
-    grammar => $opt{grammar} // $ENV{PERLIER_GRAMMAR} // _default_grammar(),
+    width => $opt{width} // 80,
+    inc => $opt{inc} // [],
+    verify => $opt{verify} // !!1,
   }, $class;
   return $self;
 }
 
-# A checkout has it in share/, built by `perl Build.PL && ./Build`; an
-# installation in its share directory
-sub _default_grammar () {
-  my $checkout = File::Spec->catfile(dirname(__FILE__), File::Spec->updir, 'share', 'tree-sitter-perl.so');
-  return $checkout if -e $checkout;
-  require File::ShareDir;
-  return eval { File::ShareDir::dist_file('Perlier', 'tree-sitter-perl.so') } // $checkout;
-}
-
-sub _ts ($self) {
-  return $self->{ts} //= do {
-    die "grammar not built: $self->{grammar} (run perl Build.PL && ./Build)\n"
-      if !-e $self->{grammar};
-    Text::Treesitter->new(
-      lang_name => 'perl',
-      lang_lib  => $self->{grammar},
-      lang_dir  => dirname($self->{grammar}),
-    );
-  };
-}
-
-sub parse ($self, $text) { return $self->_ts->parse_string($text) }
+sub parse ($self, $text) { return Perlier::Tree->parse($text) }
 
 # Text in, text out (decoded characters), no checks.
 sub format_text ($self, $text) {
@@ -151,6 +127,11 @@ Copyright (C) 2026 Philipp Busse.
 
 This library is free software; you can redistribute it and/or modify it
 under the same terms as Perl itself.
+
+It includes tree-sitter (L<https://github.com/tree-sitter/tree-sitter>) and
+the generated sources of tree-sitter-perl
+(L<https://github.com/tree-sitter-perl/tree-sitter-perl>), both under the MIT
+license: see vendor/*/LICENSE in the distribution.
 
 =head1 AUTHOR
 

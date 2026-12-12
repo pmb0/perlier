@@ -1,13 +1,9 @@
 requires 'perl', '5.036';
-requires 'File::ShareDir', '1.118';
 requires 'IPC::Run3';
-requires 'Text::Treesitter', '0.13';
 requires 'version', '0.9909';
 
-# builder::MyBuilder compiles the grammar with Text::Treesitter
 on configure => sub {
   requires 'Module::Build', '0.4005';
-  requires 'Text::Treesitter', '0.13';
 };
 
 on test => sub {

@@ -1,0 +1,22 @@
+#!/bin/sh
+# Replaces vendor/tree-sitter with the C runtime of a tree-sitter release.
+# It must read the grammar's ABI version (LANGUAGE_VERSION in
+# vendor/tree-sitter-perl/src/parser.c).
+#   author/update-tree-sitter TAG   (e.g. v0.27.2)
+set -eu
+tag=${1:?usage: $0 TAG}
+cd "$(dirname "$0")/.."
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+git init -q "$tmp"
+git -C "$tmp" fetch -q --depth 1 https://github.com/tree-sitter/tree-sitter.git "refs/tags/$tag"
+git -C "$tmp" checkout -q FETCH_HEAD
+dst=vendor/tree-sitter
+rm -rf "$dst"
+mkdir -p "$dst/include/tree_sitter"
+cp "$tmp/lib/LICENSE" "$dst/"
+cp "$tmp/lib/include/tree_sitter/api.h" "$dst/include/tree_sitter/"
+# The WebAssembly support is off (TREE_SITTER_FEATURE_WASM)
+rsync -a --exclude wasm-stdlib --exclude '*.def' "$tmp/lib/src/" "$dst/src/"
+echo "$tag" > "$dst/REVISION"
+echo "$dst is tree-sitter $tag"

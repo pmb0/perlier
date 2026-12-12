@@ -2,7 +2,7 @@
 # Debug aid: shows why a file is refused (deparse diff, or the second pass).
 use v5.36;
 use FindBin;
-use lib "$FindBin::RealBin/../lib";
+use lib "$FindBin::RealBin/../lib", "$FindBin::RealBin/../blib/arch";
 use Perlier;
 use Perlier::Verify;
 use File::Temp;

@@ -2,12 +2,14 @@
 
 [![CI](https://github.com/pmb0/perlier/actions/workflows/ci.yml/badge.svg)](https://github.com/pmb0/perlier/actions/workflows/ci.yml)
 
-Prettier for Perl: one style, 2-space indentation, no options.
+Prettier for Perl: one style, 2-space indentation, no options but the line
+width.
 
 ## Install
 
+Linux or macOS, perl 5.36+, a C compiler:
+
 ```sh
-brew install tree-sitter   # or your system's libtree-sitter
 cpanm Perlier
 ```
 
@@ -443,5 +445,7 @@ return $Carp::CarpInternal{$package} || ## no critic (ProhibitPackageVars)
 
 ## License
 
-Same terms as Perl 5. Includes the generated sources of
-[tree-sitter-perl](https://github.com/tree-sitter-perl/tree-sitter-perl) (MIT).
+Same terms as Perl 5. Includes
+[tree-sitter](https://github.com/tree-sitter/tree-sitter) and the generated
+sources of [tree-sitter-perl](https://github.com/tree-sitter-perl/tree-sitter-perl)
+(both MIT).

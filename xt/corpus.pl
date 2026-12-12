@@ -3,7 +3,7 @@
 # regions, timing. Formatted results go to corpus-out/ for review.
 use v5.36;
 use FindBin;
-use lib "$FindBin::RealBin/../lib";
+use lib "$FindBin::RealBin/../lib", "$FindBin::RealBin/../blib/arch";
 use File::Find;
 use File::Path qw(make_path);
 use File::Basename qw(dirname);

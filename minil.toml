@@ -7,8 +7,8 @@ module_maker = "ModuleBuild"
 exclude_match = ['^corpus/', '^examples/', '^author/', '^xt/', '^\.github/']
 
 [no_index]
-directory = ['t', 'xt', 'builder', 'grammar', 'share', 'author', 'corpus', 'examples']
+directory = ['t', 'xt', 'builder', 'vendor', 'csrc', 'author', 'corpus', 'examples']
 
-# Compiles the grammar into share/ at build time
+# Links the vendored tree-sitter runtime and grammar into Perlier::Tree
 [build]
 build_class = "builder::MyBuilder"

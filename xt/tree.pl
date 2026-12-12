@@ -2,7 +2,7 @@
 # Debug aid: prints the syntax tree of a snippet (argument) or of stdin.
 use v5.36;
 use FindBin;
-use lib "$FindBin::RealBin/../lib";
+use lib "$FindBin::RealBin/../lib", "$FindBin::RealBin/../blib/arch";
 use Perlier;
 
 my $src = @ARGV ? join(' ', @ARGV) : do { local $/; <STDIN> };

@@ -8,7 +8,7 @@ use Perlier::Formatter;
 # Every node type with children must have a rule: a printer of its own,
 # verbatim, or a spacing rule for generic printing. A grammar update that
 # brings new node types fails here, instead of formatting them by accident.
-my $file = "$FindBin::RealBin/../grammar/tree-sitter-perl/src/node-types.json";
+my $file = "$FindBin::RealBin/../vendor/tree-sitter-perl/src/node-types.json";
 my $types = decode_json(do { open my $fh, '<', $file or die "$file: $!"; local $/; <$fh> });
 
 # Only ever inside nodes kept verbatim

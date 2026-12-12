@@ -5,7 +5,7 @@
 #   perl xt/scramble.pl [FILE...]
 use v5.36;
 use FindBin;
-use lib "$FindBin::RealBin/../lib", "$FindBin::RealBin/../t/lib";
+use lib "$FindBin::RealBin/../lib", "$FindBin::RealBin/../blib/arch", "$FindBin::RealBin/../t/lib";
 use File::Find;
 use Perlier;
 use Perlier::Test::Scramble qw(scramble);
