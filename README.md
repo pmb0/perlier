@@ -1,4 +1,9 @@
-# perlier
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="logo/perlier-wordmark-dark.svg">
+    <img src="logo/perlier-wordmark-light.svg" alt="perlier" height="96">
+  </picture>
+</h1>
 
 [![CI](https://github.com/pmb0/perlier/actions/workflows/ci.yml/badge.svg)](https://github.com/pmb0/perlier/actions/workflows/ci.yml)
 [![CPAN](https://img.shields.io/cpan/v/Perlier?label=CPAN)](https://metacpan.org/dist/Perlier)

@@ -1,0 +1,143 @@
+#!/usr/bin/env perl
+# Draws the logo into logo/: an onion, Perl's emblem, built from Prettier's
+# code lines. Every line ends round inside the outline; their lengths draw it.
+# The wordmark's text becomes outlines (Inkscape, JetBrains Mono), so no
+# viewer needs the font.
+#   perl author/logo
+use v5.26;
+use warnings;
+use feature qw(signatures);
+no warnings qw(experimental::signatures);
+use FindBin;
+use File::Temp qw(tempdir);
+use IPC::Run3 qw(run3);
+use List::Util qw(max min);
+
+my $dir = "$FindBin::RealBin/../logo";
+my $tile = '#1A2B34';
+my @colors = ('#F7BA3E', '#EA5E8A', '#56B3B4', '#BF85BF', '#7D8FE0');
+
+# The outline: a Bezier neck from the tip, a round bulb
+my ($cx, $cy, $r, $tip) = (128, 152, 86, 22);
+my @neck = map {
+  bezier($_ / 400, [128, 22], [142, 62], [214, 92], [214, 152])
+} 0 .. 400;
+
+sub bezier ($t, @p) {
+  my $u = 1 - $t;
+  my @w = ($u ** 3, 3 * $u ** 2 * $t, 3 * $u * $t ** 2, $t ** 3);
+  return [
+    map {
+      my $i = $_;
+      my $s = 0;
+      $s += $w[$_] * $p[$_][$i] for 0 .. 3;
+      $s;
+    } 0,
+      1,
+  ];
+}
+
+sub half_width ($y) {
+  return 0 if $y <= $tip || $y >= $cy + $r;
+  return sqrt($r ** 2 - ($y - $cy) ** 2) if $y >= $cy;
+  for my $i (0 .. $#neck - 1) {
+    my ($p, $q) = @neck[$i, $i + 1];
+    next if $y < $p->[1] || $y > $q->[1];
+    return $p->[0] +
+      ($q->[0] - $p->[0]) * ($y - $p->[1]) / ($q->[1] - $p->[1]) -
+      $cx;
+  }
+  return 0;
+}
+
+# Where each line splits in two, if it does; repeats down the onion
+my @splits = (undef, undef, .45, .6, .38, undef, .55, .42, .62, undef, .4, .58);
+
+sub lines ($height, $gap) {
+  my @rows;
+  for (my $y = $tip + 4; $y + $height <= $cy + $r; $y += $height + $gap) {
+    # The tip is a dot
+    push @rows, [
+      $y,
+      max(min(half_width($y), half_width($y + $height)), $height / 2),
+    ];
+  }
+  my ($top, $bottom) = ($rows[0][0], $rows[-1][0] + $height);
+  my @svg;
+  for my $i (0 .. $#rows) {
+    my ($y, $w) = $rows[$i]->@*;
+    my ($from, $to) = ($cx - $w, $cx + $w);
+    my $split = $splits[$i % @splits];
+    my @parts = ([$from, $to]);
+    if (defined $split && $to - $from >= 3 * $height + $gap) {
+      my $at = $from + ($to - $from) * $split;
+      @parts = ([$from, $at - $gap / 2], [$at + $gap / 2, $to]);
+    }
+    for my $k (0 .. $#parts) {
+      my ($left, $right) = $parts[$k]->@*;
+      push @svg,
+        sprintf '<rect x="%.1f" y="%.1f" width="%.1f" height="%s" rx="%s" fill="%s"/>',
+          $left,
+          $y,
+          $right - $left,
+          $height,
+          $height / 2,
+          $colors[($i + 2 * $k) % @colors];
+    }
+  }
+  # Centered on the 256 square, a little inset
+  my $dy = 128 - ($top + $bottom) / 2;
+  return sprintf '<g transform="translate(128 128) scale(.92) translate(-128 %.1f)">%s</g>',
+    -128 + $dy,
+    join '', @svg;
+}
+
+sub svg ($width, $height, @body) {
+  return qq{<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 $width $height">@body</svg>\n};
+}
+
+my $tile_rect = qq{<rect width="256" height="256" rx="44" fill="$tile"/>};
+my %file = (
+  'perlier.svg' => svg(256, 256, lines(13, 7)),
+  'perlier-tile.svg' => svg(256, 256, $tile_rect, lines(13, 7)),
+);
+for my $scheme (['light', '#1A2B34'], ['dark', '#E6EDF3']) {
+  my ($name, $ink) = @$scheme;
+  $file{"perlier-wordmark-$name.svg"} = text_to_paths(
+    svg(
+      900,
+      256,
+      lines(13, 7),
+      qq{<text x="270" y="172" font-family="JetBrainsMono Nerd Font Mono" font-weight="700" font-size="132" fill="$ink">perlier</text>},
+    ),
+  );
+}
+
+-d $dir or mkdir $dir or die "$dir: $!";
+for my $name (sort keys %file) {
+  open my $fh, '>', "$dir/$name" or die "$dir/$name: $!";
+  print {$fh} $file{$name};
+  close $fh or die "$dir/$name: $!";
+  say "logo/$name";
+}
+
+sub text_to_paths ($svg) {
+  my $tmp = tempdir(CLEANUP => 1);
+  open my $fh, '>', "$tmp/in.svg" or die $!;
+  print {$fh} $svg;
+  close $fh;
+  run3 [
+    'inkscape',
+    '--export-text-to-path',
+    '--export-plain-svg',
+    "--export-filename=$tmp/out.svg",
+    "$tmp/in.svg",
+  ],
+    \undef,
+    \my $out,
+    \my $err;
+  die "inkscape: $err" if $?;
+  open $fh, '<', "$tmp/out.svg" or die $!;
+  local $/;
+  return <$fh>;
+}
