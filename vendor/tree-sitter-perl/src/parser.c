@@ -9255,7 +9255,7 @@ static bool ts_lex(TSLexer *lexer, TSStateId state) {
     case 189:
       ACCEPT_TOKEN(aux_sym__bareword_token1);
       if (lookahead == ':') ADVANCE(28);
-      if (set_contains(aux_sym__bareword_token1_character_set_1, 686, lookahead)) ADVANCE(190);
+      if (set_contains(aux_sym__bareword_token1_character_set_2, 800, lookahead)) ADVANCE(190);
       END_STATE();
     case 190:
       ACCEPT_TOKEN(aux_sym__bareword_token1);

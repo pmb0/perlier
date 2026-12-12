@@ -19,6 +19,10 @@ Revision history for Perlier
       the next run would, changes it. Once formatted, such a file is cached
       with its statements, and --check repeats the warnings without bisecting
       again; caches of earlier versions are ignored.
+    - A name part may start with a digit, as in `use Encode::KR::2022_KR`:
+      the grammar read `Encode::KR::` and the number 2022, and perlier
+      printed `Encode::KR:: 2022 _KR`. The vendored grammar is patched
+      (vendor/tree-sitter-perl/PATCHES).
     - A statement the grammar cannot read, with an error or a missing token
       inside, is left as written from the start, with a warning: formatted,
       it could lose what the grammar skipped, as `match (...) {...}` of

@@ -459,6 +459,14 @@ my @cases = (
     };
     OUT
 
+  ['a name part may start with a digit', <<~'IN', <<~'OUT'],
+    use Encode::KR::2022_KR;
+    my $c = Encode::KR::2022_KR->new(1,2);
+    IN
+    use Encode::KR::2022_KR;
+    my $c = Encode::KR::2022_KR->new(1, 2);
+    OUT
+
   ['use with a version and a list', <<~'IN', <<~'OUT'],
     use Foo 1.2 qw(a);
     use Bar 1, 2;
