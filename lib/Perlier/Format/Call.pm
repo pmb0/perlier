@@ -11,7 +11,7 @@ no warnings qw(experimental::signatures);
 use Exporter 'import';
 our @EXPORT_OK = qw(
   %SHORT %TAKES_FILEHANDLE is_call simple_argument short_chain is_stage
-  feeds_on_stage
+  feeds_on_stage breaks_in_brackets
 );
 
 use Perlier::Doc qw(:all);
@@ -255,6 +255,25 @@ sub is_stage($n) {
   return $kids[1]->type eq 'indirect_object' && !_modulus($n)
     if $t eq 'ambiguous_function_call_expression';
   return !!0;
+}
+
+my %BRACKETED = map { $_ => 1 } qw(
+  anonymous_hash_expression anonymous_array_expression
+  anonymous_subroutine_expression coderef_call_expression do_expression
+  eval_expression
+);
+
+# Whether the node, broken, breaks inside brackets or a block that open on
+# its first line: f(...), !f(...), {...}, sub {...}, any {...} @x
+sub breaks_in_brackets($n) {
+  $n = (kids($n))[-1]
+    while $n->type =~ /\A(?:unary|logical_not|refgen)_expression\z/;
+  return (
+    $BRACKETED{$n->type} ||
+    is_call($n) ||
+    is_stage($n) ||
+    ($n->type eq 'method_call_expression' && is_tok((kids($n))[-1], ')'))
+  );
 }
 
 # map {...} grep {...} @x: a stage applied to another

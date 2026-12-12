@@ -2,6 +2,11 @@ Revision history for Perlier
 
 {{$NEXT}}
 
+    - A statement modifier that breaks inside brackets or a block, as in
+      `EXPR if any {\n...\n} @x;` or `EXPR for f(sub {\n...\n});`,
+      starts on the line of the expression when that line fits, as a
+      hugged last argument, instead of going below it; one that fits on
+      its own line below still goes there.
     - `return` puts an operator chain in parentheses only when the
       chain's operators break, each operand on its own line. When only an
       operand breaks, as the hash in `return {\n...\n}->{$x} || 'de';` or

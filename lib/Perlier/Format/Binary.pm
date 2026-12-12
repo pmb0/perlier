@@ -14,7 +14,9 @@ our @EXPORT_OK = qw(%CHAIN return_value return_commented returned_by);
 use Perlier::Doc qw(:all);
 use Perlier::Format::Node qw(kids is_tok last_row inside);
 use Perlier::Format::Literal qw(multiline_literal starts_multiline_literal);
-use Perlier::Format::Call qw(%TAKES_FILEHANDLE is_call is_stage feeds_on_stage);
+use Perlier::Format::Call qw(
+  %TAKES_FILEHANDLE is_call is_stage feeds_on_stage breaks_in_brackets
+);
 
 my %PRINTER;
 
@@ -248,24 +250,12 @@ sub _returned_lone($left, $op, $right, $breaks_left, $breaks_right) {
   );
 }
 
-my %BRACKETED = map { $_ => 1 } qw(
-  anonymous_hash_expression anonymous_array_expression
-  anonymous_subroutine_expression coderef_call_expression do_expression
-  eval_expression
-);
-
 # Whether breaking the left operand ends it, and breaking the right one
 # starts it, in brackets: either leaves the operator beside a bracket
 sub _bracketed($left, $right) {
   $left = (kids($left))[0]
     while $left->type =~ /\A(?:hash|array)_element_expression\z/;
-  $right = (kids($right))[-1]
-    while $right->type =~ /\A(?:unary|logical_not|refgen)_expression\z/;
-  return map {
-    $BRACKETED{$_->type} ||
-      is_call($_) ||
-      $_->type eq 'method_call_expression' && is_tok((kids($_))[-1], ')')
-  } $left, $right;
+  return (breaks_in_brackets($left), breaks_in_brackets($right));
 }
 
 $PRINTER{$_} = \&binary for keys %BINARY;

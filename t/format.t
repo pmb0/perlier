@@ -1130,6 +1130,32 @@ my @cases = (
       defined $logentry->{params};
     OUT
 
+  ['a modifier that breaks in its brackets starts on the line before', <<~'IN', <<~'OUT'],
+    push @l, { n => $n, v => $v } if any { my $k = $_; $k eq $n } @ok;
+    push @l, { name => $name, value => $value } if any { $_ eq $name } @allowed;
+    $r->add($_) for f(sub { my $x = shift; $x->ok });
+    $r->add($_) for f(sub { $_[0]->ok_and_long_enough });
+    $r->add($_) for f(sub { $_[0]->ok_enough });
+    IN
+    push @l, { n => $n, v => $v } if any {
+      my $k = $_;
+      $k eq $n;
+    } @ok;
+    push @l, {
+      name => $name,
+      value => $value,
+    } if any { $_ eq $name } @allowed;
+    $r->add($_) for f(sub {
+      my $x = shift;
+      $x->ok;
+    });
+    $r->add($_) for f(sub {
+      $_[0]->ok_and_long_enough;
+    });
+    $r->add($_)
+      for f(sub { $_[0]->ok_enough });
+    OUT
+
   ['comments in a list without parentheses', <<~'IN', <<~'OUT'],
     print 1,
       # c

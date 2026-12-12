@@ -11,7 +11,7 @@ no warnings qw(experimental::signatures);
 
 use Perlier::Doc qw(:all);
 use Perlier::Format::Node qw(kids is_tok last_row);
-use Perlier::Format::Call qw(is_call short_chain);
+use Perlier::Format::Call qw(is_call short_chain breaks_in_brackets);
 use Perlier::Format::Binary qw(return_value return_commented returned_by);
 
 my %PRINTER;
@@ -46,7 +46,24 @@ sub postfix($self, $n) {
     $kw->text =~ /^for(?:each)?$/
       ? $self->bare_list_doc($kw->text, [$c])
       : [$kw->text, ' ', $self->fmt($c)];
-  return group([$expr, indent([line(), $modifier])]) if !_ends_in_list($e);
+  my $one_line = !will_break($expr);
+  my @variants = (
+    # The modifier on one line below the expression
+    ($one_line && !will_break($modifier)
+      ? [$expr, indent([hardline(measured => 1), flat_doc($modifier)])]
+      : ()),
+    # EXPR if any {\n...\n} @x, EXPR for f(sub {\n...\n}): the modifier
+    # starts on the expression's line and breaks in its brackets, as a
+    # hugged last argument
+    ($one_line && breaks_in_brackets($c)
+      ? [$expr, ' ', group($modifier, break => !!1)]
+      : ()),
+  );
+  return best_fitting(
+    flat => [$expr, ' ', $modifier],
+    variants => \@variants,
+    expanded => group([$expr, indent([line(), $modifier])]),
+  ) if !_ends_in_list($e);
   # foo(sub {\n ...\n}) if COND: the modifier follows the closing line,
   # also when the list breaks for its length, and breaks there itself if
   # need be. Printed broken, the expression lays out on its own and the
@@ -54,10 +71,9 @@ sub postfix($self, $n) {
   return best_fitting(
     flat => [$expr, ' ', $modifier],
     variants => [
-      # The expression on one line, the modifier below it
-      (will_break($expr)
-        ? ()
-        : [$expr, group(indent([hardline(), $modifier]))]),
+      @variants,
+      # The modifier below the expression, broken
+      ($one_line ? [$expr, group(indent([hardline(), $modifier]))] : ()),
     ],
     expanded => [$expr, ' ', $modifier],
   );
