@@ -1642,6 +1642,24 @@ subtest 'statements that fail verification are left as written' => sub {
     ['refused', []],
     'an original that does not compile is refused as a whole',
   );
+
+  # The next run finds them anew: a result it would change is refused
+  my $input = "use v5.26;\nuse Perlier::Test::Match;\nmy \$v = 1;\n$match;\n";
+  my $again = do {
+    no warnings 'redefine';
+    my ($keep, $first) = (\&Perlier::_keep, 1);
+    local *Perlier::_keep = sub ($self, $source, $failed) {
+      my $found = $keep->($self, $source, $failed);
+      return $found if !$first--;
+      return { %$found, output => $found->{output} =~ s/\$v = 1/\$v=1/r };
+    };
+    $perlier->format_source($input);
+  };
+  is(
+    [$again->status, $again->reason, $again->second],
+    ['refused', 'not idempotent', $input],
+    'the result with statements left as written is formatted again',
+  );
 };
 
 subtest 'a range: only the statements it touches' => sub {

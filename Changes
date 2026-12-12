@@ -10,14 +10,15 @@ Revision history for Perlier
       as a whole, and a statement that fails stays as written, with a
       warning.
     - A file that fails verification is no longer refused as a whole: the
-      statements that fail, found by bisection, are left as written, the
-      rest is formatted, and perlier warns about each, as
-      `[warn] FILE:LINE: left as written: REASON`. Inside a package, class
-      or sub, only the failing statement of its body is left as written.
-      The file is refused as before if that does not pass either, or if
-      finding them takes too many verifications. Once formatted, such a
-      file is cached with its statements, and --check repeats the warnings
-      without bisecting again; caches of earlier versions are ignored.
+      statements that fail, found by bisection, are left as written, the rest
+      is formatted, and perlier warns about each, as
+      `[warn] FILE:LINE: left as written: REASON`. Inside a package, class or
+      sub, only the failing statement of its body is left as written. The file
+      is refused as before if that does not pass either, or if finding them
+      takes too many verifications, or if formatting the result once more, as
+      the next run would, changes it. Once formatted, such a file is cached
+      with its statements, and --check repeats the warnings without bisecting
+      again; caches of earlier versions are ignored.
     - Object::Pad classes were refused when compiled for verification: the
       address of a class's META differs from run to run.
     - `for my ($k, $v) (%h) {...}` (perl 5.36) is formatted like a loop

@@ -249,6 +249,7 @@ sub format_source($self, $bytes, $file = undef, %opt) {
   my $try = $self->_try($source, []);
   if (defined $try->{why} && !Perlier::Verify->about_original($try->{why})) {
     $try = $self->_keep($source, $try);
+    $try = $self->_again($try, $file) if !$opt{_again} && !$source->{range};
   }
   my %res = (
     input => $bytes,
@@ -272,6 +273,15 @@ sub format_source($self, $bytes, $file = undef, %opt) {
   );
 }
 
+# What was left as written is found anew by the next run, which must come
+# to the same statements and change nothing
+sub _again($self, $try, $file) {
+  return $try if defined $try->{why} || !@{$try->{kept} // []};
+  my $again = $self->format_source($try->{output}, $file, _again => 1);
+  return $try if $again->status eq 'unchanged';
+  return { %$try, why => 'not idempotent', second => $again->output };
+}
+
 # The result with the units of @$kept (see _units) left as written, and
 # why it fails, if it does
 sub _try($self, $source, $kept) {
@@ -281,11 +291,12 @@ sub _try($self, $source, $kept) {
   my %try = (output => $out_bytes, verbatim => $verbatim, kept => $kept);
   return \%try if $out_bytes eq $bytes || !$self->{verify};
 
-  # Code left as written is often code the grammar misreads, and may come
-  # out differently the next time; so may a range, formatted in place:
-  # worth checking whatever the options. The same statements stay as
-  # written in the result, as they fail again.
-  if ($self->{check_stable} || @$kept || $range) {
+  # A range, formatted in place, may come out differently the next time:
+  # worth checking whatever the options. The next run's range is not known;
+  # this one's statements are, at the same places in the result, and those
+  # left as written stay so, as they fail again. (Without a range, _again
+  # makes the next run itself.)
+  if ($self->{check_stable} || $range) {
     my $root = $self->parse($out)->root_node;
     my ($same_range, $same_kept) = _same($root, $range, $kept);
     return { %try, why => 'not idempotent' } if !$same_kept;
