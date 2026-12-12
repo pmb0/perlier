@@ -13,10 +13,28 @@
 An opinionated code formatter for Perl, in the spirit of
 [Prettier](https://prettier.io). However the code was laid out before, the
 result is the same: nothing to discuss in code review, no `.perltidyrc` to
-agree on.
+agree on. The one exception is Prettier's too: a hash you break after its
+opening brace or parenthesis keeps one key per line.
 
-perlier never changes what your code does. It writes a file only after
-checking that perl compiles the result to the same program.
+```diff
+-my %user=(name=>$u->name,"roles"=>[map {$_->name} $u->roles],
+-    active=>$u->last_login>$cutoff);
+-if($user{active}){notify($u,"Welcome back")}else{ archive( $u ) }
++my %user = (
++  name => $u->name,
++  roles => [map { $_->name } $u->roles],
++  active => $u->last_login > $cutoff,
++);
++if ($user{active}) {
++  notify($u, "Welcome back");
++} else {
++  archive($u);
++}
+```
+
+perlier never changes what your code does: it writes a file only when it
+can prove that the result is the same program. See
+[how](#how-perlier-keeps-your-code-working).
 
 ## Install
 
@@ -29,24 +47,22 @@ cpanm Perlier
 ## Use
 
 ```sh
-perlier --write lib t        # format files and directories in place
-perlier --check lib t        # list unformatted files, exit 1 if any
-perlier lib/My/App.pm        # print the formatted file
-perlier --stdin-filepath lib/My/App.pm < code   # editors: code as that file
+# format files and directories in place
+perlier --write lib t
+# list unformatted files, exit 1 if any
+perlier --check lib t
+# print the formatted file
+perlier lib/My/App.pm
+# editors: format stdin as that file
+perlier --stdin-filepath lib/My/App.pm < code
 ```
 
-perlier checks every result. When only layout changed, its tokens show
-that; otherwise perlier compiles your code like `perl -c` does, with `lib`
-and `t/lib` on the path, and compares the op trees; `-I dir` adds to the
-path. A module's own root is found from its package name too:
-`Foo/Bar.pm` with `package Foo::Bar` puts `.` on the path. That needs the modules your code uses: when you set `PERL5LIB` for
-perlier, add to it rather than replace it. Strings, regexes, heredocs and
-POD are never touched.
-
-perlier remembers which file contents are formatted already, by their
-digest, in the user's cache directory (`--cache-location` to move it,
-`--no-cache` to turn it off): a second run over unchanged files takes a
-fraction of a second, also after a fresh clone or a branch switch.
+Files are formatted in parallel, one process per CPU core. perlier
+remembers which file contents are formatted already, by their digest, in
+the user's cache directory (`--cache-location` to move it, `--no-cache` to
+turn it off), so unchanged files cost next to nothing, also after a fresh
+clone or a branch switch. In a project of 530 files, `--write` takes
+1.7 s, and a second `--check` 0.12 s.
 
 As with Prettier, `# perlier-ignore` keeps the next statement as written,
 and files listed in `.perlierignore` or `.gitignore` are skipped:
@@ -57,10 +73,36 @@ t/fixtures/
 /t/stacktrace.t
 ```
 
+## How perlier keeps your code working
+
+Only perl parses Perl completely; any other tool, perlier's grammar
+included, can misread it, and a formatter that misreads code breaks it
+without a word. So perlier proves every change before it writes it:
+
+- When the tokens and the syntax tree stay the same, and whitespace
+  changed only where perl does not read it, only layout changed.
+- Otherwise perlier compiles the original and the result as `perl -c`
+  does, and compares their op trees with B::Deparse.
+
+Compiling needs the modules your code uses. `lib` and `t/lib` are on the
+path, and so is the directory a module's package name points to:
+`Foo/Bar.pm` with `package Foo::Bar` puts `.` there. `-I dir` and
+`includePaths` add more. When you set `PERL5LIB` for perlier, add to it
+rather than replace it.
+
+A file perlier cannot prove stays as it is, and perlier says why and
+exits 2: say, the original does not compile because a module is missing.
+An unformatted file is better than a broken one. Strings, regexes,
+heredocs and POD are never touched, and comments keep their text.
+
 ## Options
 
-perlier reads Prettier's options from `.prettierrc`, and from `.perlierrc`
-for settings that apply to Perl only:
+perlier has Prettier's options and no more: each option is one more thing
+to argue about, and the point of a formatter is to end that. Where
+Prettier decides a layout question, perlier decides it the same way.
+
+perlier reads the options from `.prettierrc`, and from `.perlierrc` for
+settings that apply to Perl only:
 
 ```yaml
 printWidth: 80        # line width
@@ -79,23 +121,18 @@ to the file, where the modules your code uses are, as with `-I`:
 includePaths: [local/lib/perl5, xt/lib]
 ```
 
-## Compared with perltidy
+## Examples
 
-perltidy with its default settings, then perlier.
-
-<!-- comparison:start -->
+<!-- examples:start -->
 ### A callback stays on the call's line
 
-perltidy:
+written:
 
 ```perl
-$app->hook(
-    before_dispatch => sub ($c) {
-        my $user = $c->current_user;
-        $c->stash( user => $user );
-        $c->app->log->debug( "user " . $user->id );
-    }
-);
+$app->hook( before_dispatch=>sub($c){
+  my $user=$c->current_user;
+  $c->stash(user=>$user);
+  $c->app->log->debug("user ".$user->id)});
 ```
 
 perlier:
@@ -110,7 +147,7 @@ $app->hook(before_dispatch => sub ($c) {
 
 ### No column alignment: a new key does not touch the other lines
 
-perltidy:
+written:
 
 ```perl
 my %config = (
@@ -119,8 +156,8 @@ my %config = (
     max_connections => 20,
     timeout         => $ENV{DB_TIMEOUT} // 30,
 );
-my $user   = $users->find($id)                      // return;
-my $orders = $user->orders->search( { open => 1 } ) // [];
+my $user    = $users->find($id)                    // return;
+my $orders  = $user->orders->search({ open => 1 }) // [];
 ```
 
 perlier:
@@ -138,17 +175,12 @@ my $orders = $user->orders->search({ open => 1 }) // [];
 
 ### Nested calls break from the outside in, with trailing commas
 
-perltidy:
+written:
 
 ```perl
-my $mail = Email::Simple->create(
-    header => [
-        To      => $user->email,
-        From    => 'shop@example.com',
-        Subject => "Order $order_id"
-    ],
-    body => $text
-);
+my $mail = Email::Simple->create(header=>[To=>$user->email,
+    From=>'shop@example.com', Subject=>"Order $order_id"],
+    body=>$text);
 ```
 
 perlier:
@@ -164,16 +196,13 @@ my $mail = Email::Simple->create(
 );
 ```
 
-### Chained ternaries
+### Chained ternaries indent each level, as in Prettier
 
-perltidy:
+written:
 
 ```perl
-my $label =
-    $stock == 0 ? 'sold out'
-  : $stock < 5  ? 'only a few left'
-  : $stock < 50 ? 'in stock'
-  :               'plenty';
+my $label = $stock==0 ? 'sold out' : $stock<5 ? 'only a few left'
+    : $stock<50 ? 'in stock' : 'plenty';
 ```
 
 perlier:
@@ -191,13 +220,12 @@ my $label =
 
 ### Blocks are always broken, long conditions break inside the parentheses
 
-perltidy:
+written:
 
 ```perl
-if    ( $order->is_paid ) { $order->ship }
-elsif ($order->is_pending
-    && $order->created_at < $yesterday
-    && !$order->customer->is_vip )
+if($order->is_paid){$order->ship}
+elsif ($order->is_pending && $order->created_at < $yesterday
+       && !$order->customer->is_vip)
 {
     $order->cancel;
 }
@@ -222,11 +250,12 @@ if ($order->is_paid) {
 
 ### Named subs are always broken, short anonymous ones may stay on one line
 
-perltidy:
+written:
 
 ```perl
-sub name ($self) { return $self->{name} }
-my @adults = grep { $_->age >= 18 } @people;
+sub name($self){return $self->{name}}
+my @adults = grep {$_->age>=18}
+    @people;
 ```
 
 perlier:
@@ -240,11 +269,10 @@ my @adults = grep { $_->age >= 18 } @people;
 
 ### Long boolean and // chains break after each operator
 
-perltidy:
+written:
 
 ```perl
-return 1
-  if $user->is_admin
+return 1 if $user->is_admin
   || $post->author_id == $user->id && !$post->is_locked
   || $user->has_role('moderator');
 ```
@@ -260,12 +288,13 @@ return 1
 
 ### Comments and blank lines stay where they are
 
-perltidy:
+written:
 
 ```perl
 my @plugins = (
-    'Auth',    # must come first
+    'Auth',      # must come first
     'Session',
+
 
     # optional
     'Cache', 'Metrics',
@@ -287,13 +316,12 @@ my @plugins = (
 
 ### map / grep / sort pipelines get one stage per line
 
-perltidy:
+written:
 
 ```perl
-my @names =
-  map  { $_->name }
-  sort { $a->last_login <=> $b->last_login }
-  grep { $_->is_active && !$_->is_bot } $team->members;
+my @names = map { $_->name }
+    sort { $a->last_login <=> $b->last_login }
+    grep { $_->is_active && !$_->is_bot } $team->members;
 ```
 
 perlier:
@@ -305,7 +333,163 @@ my @names = map { $_->name }
   $team->members;
 ```
 
-<!-- comparison:end -->
+### A hash broken after its opening parenthesis keeps one key per line, as in Prettier
+
+written:
+
+```perl
+my %defaults = (
+  color => 'blue', size => 'M');
+my %short = (color => 'blue',
+  size => 'M');
+```
+
+perlier:
+
+```perl
+my %defaults = (
+  color => 'blue',
+  size => 'M',
+);
+my %short = (color => 'blue', size => 'M');
+```
+
+<!-- examples:end -->
+
+## Why not perltidy?
+
+perltidy has formatted Perl for more than 25 years. perlier is not a
+better perltidy, it aims elsewhere:
+
+- **One layout, no settings.** perltidy has more than 400 options and
+  follows the input in many places, so the same code written two ways
+  stays two ways. perlier makes it one.
+- **Prettier's layout.** Calls hug their last argument, blocks are
+  always broken, nothing is aligned. About 20 perltidy options get
+  close, but callbacks, ternaries and one-line blocks stay perltidy's.
+- **Checked, not trusted.** perltidy does not check its result; its
+  documentation shows options that turn valid code into a syntax error.
+  perlier [proves every change](#how-perlier-keeps-your-code-working)
+  before it writes it.
+
+<details>
+<summary>The same code, written two ways</summary>
+
+<!-- perltidy:start -->
+written:
+
+```perl
+if ($user->is_active) { notify($user, "Welcome") }
+my $order = $shop->order(user => $user, items => \@items);
+```
+
+perltidy:
+
+```perl
+if ( $user->is_active ) { notify( $user, "Welcome" ) }
+my $order = $shop->order( user => $user, items => \@items );
+```
+
+written:
+
+```perl
+if ($user->is_active) {
+    notify($user, "Welcome");
+}
+my $order = $shop->order(
+    user  => $user,
+    items => \@items,
+);
+```
+
+perltidy:
+
+```perl
+if ( $user->is_active ) {
+    notify( $user, "Welcome" );
+}
+my $order = $shop->order(
+    user  => $user,
+    items => \@items,
+);
+```
+
+perlier, for both:
+
+```perl
+if ($user->is_active) {
+  notify($user, "Welcome");
+}
+my $order = $shop->order(user => $user, items => \@items);
+```
+
+<!-- perltidy:end -->
+
+</details>
+
+## In CI and editors
+
+In CI, `perlier --check` fails the job when a file is not formatted. Keep
+perlier's cache between runs, and unchanged files cost next to nothing.
+
+<details>
+<summary>GitHub Actions</summary>
+
+```yaml
+- run: cpanm --notest Perlier
+- uses: actions/cache@v4
+  with:
+    path: ~/.cache/perlier
+    key: perlier-${{ github.sha }}
+    restore-keys: perlier-
+- run: perlier --check lib t
+```
+
+`~/.cache/perlier` is where Linux runners keep it.
+
+</details>
+
+<details>
+<summary>GitLab CI</summary>
+
+```yaml
+perlier:
+  image: perl:5.40
+  cache:
+    key: perlier
+    paths: [.perlier-cache/]
+  script:
+    - cpanm --notest Perlier
+    - perlier --check --cache-location .perlier-cache lib t
+```
+
+GitLab caches only paths inside the project, hence `--cache-location`.
+
+</details>
+
+Editors pipe the buffer through `perlier --stdin-filepath PATH`, which
+formats it with the options and ignore files of PATH. With
+[conform.nvim](https://github.com/stevearc/conform.nvim):
+
+```lua
+require("conform").setup({
+  formatters = {
+    perlier = {
+      command = "perlier",
+      args = { "--stdin-filepath", "$FILENAME" },
+    },
+  },
+  formatters_by_ft = { perl = { "perlier" } },
+})
+```
+
+With [apheleia](https://github.com/radian-software/apheleia) in Emacs:
+
+```elisp
+(push '(perlier . ("perlier" "--stdin-filepath" filepath))
+      apheleia-formatters)
+(setf (alist-get 'cperl-mode apheleia-mode-alist) 'perlier)
+```
 
 ## Adopting perlier
 
@@ -325,7 +509,7 @@ With [pre-commit](https://pre-commit.com), in `.pre-commit-config.yaml`:
 ```yaml
 repos:
   - repo: https://github.com/pmb0/perlier
-    rev: 1.0.1
+    rev: 1.2.0
     hooks:
       - id: perlier
 ```
@@ -335,7 +519,8 @@ repos:
 ```perl
 use Perlier;
 
-my $result = Perlier->for_file($path)->format_source($bytes, $path);
+my $perlier = Perlier->for_file($path);
+my $result = $perlier->format_source($bytes, $path);
 print $result->output if !$result->is_refused;
 ```
 

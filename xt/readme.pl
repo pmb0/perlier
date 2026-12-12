@@ -1,7 +1,8 @@
 #!/usr/bin/env perl
-# Regenerates the examples section of README.md from examples/*.pl: each
-# example after perltidy (defaults) and after perlier. Fails if other Perl
-# in the README is not formatted.
+# Regenerates the generated sections of README.md: each of examples/*.pl as
+# written and after perlier, and the same code written two ways
+# (examples/perltidy/*.pl) after perltidy (defaults) and after perlier.
+# Fails if other Perl in the README is not formatted.
 #   perl xt/readme.pl           rewrite README.md
 #   perl xt/readme.pl --check   exit 1 if README.md is out of date
 use v5.26;
@@ -19,15 +20,18 @@ my $check = @ARGV && $ARGV[0] eq '--check';
 
 my $perlier = Perlier->new(verify => 0);
 my $text = slurp($readme);
-my ($start, $end) = ('<!-- comparison:start -->', '<!-- comparison:end -->');
-die "README.md lacks the $start/$end markers\n"
-  if $text !~ /\Q$start\E.*\Q$end\E/s;
-
-my $section = "$start\n" . comparison() . "$end";
-(my $new = $text) =~ s/\Q$start\E.*\Q$end\E/$section/s;
+my %section = (examples => examples(), perltidy => perltidy());
+my $new = $text;
+my $prose = $text;
+for my $name (sort keys %section) {
+  my ($start, $end) = ("<!-- $name:start -->", "<!-- $name:end -->");
+  die "README.md lacks the $start/$end markers\n"
+    if $text !~ /\Q$start\E.*\Q$end\E/s;
+  $new =~ s/\Q$start\E.*\Q$end\E/$start\n$section{$name}$end/s;
+  $prose =~ s/\Q$start\E.*\Q$end\E//s;
+}
 
 # The README's own Perl must be what perlier makes of it
-(my $prose = $text) =~ s/\Q$start\E.*\Q$end\E//s;
 for my $code ($prose =~ /^```perl\n(.*?)^```/msg) {
   my ($formatted) = $perlier->format_text($code);
   die "README.md has Perl that perlier formats differently:\n$code"
@@ -43,23 +47,36 @@ if ($check) {
 open my $fh, '>:raw', $readme or die "$readme: $!";
 print {$fh} $new;
 
-# Per example: its title, then perltidy (defaults) and perlier one above
-# the other: side by side, two 60-column code blocks overflow GitHub's
-# 838 pixels
-sub comparison () {
+# Per example: its title, then the code as written and after perlier, one
+# above the other: side by side, two 60-column code blocks overflow
+# GitHub's 838 pixels
+sub examples () {
   my $out = '';
   for my $file (sort glob "$root/examples/*.pl") {
     my $src = slurp($file);
     my ($title) = $src =~ /^#: (.*)$/m;
     $src =~ s/^#:.*\n//mg;
-    my $tidy = run(['perltidy', '-npro', '-st', '-se'], $src);
     my ($formatted) = $perlier->format_text($src);
     $out .=
-      "### $title\n\n" .
-      block('perltidy', $tidy) .
-      block('perlier', $formatted);
+      "### $title\n\n" . block('written', $src) . block('perlier', $formatted);
   }
   return $out;
+}
+
+# One piece of code written two ways: perltidy keeps them apart, perlier
+# makes them one
+sub perltidy () {
+  my ($out, %perlier) = ('');
+  for my $file (sort glob "$root/examples/perltidy/*.pl") {
+    my $src = slurp($file);
+    my $tidy = run(['perltidy', '-npro', '-st', '-se'], $src);
+    ($perlier{$file}) = $perlier->format_text($src);
+    $out .= block('written', $src) . block('perltidy', $tidy);
+  }
+  my ($one, @more) = values %perlier;
+  die "examples/perltidy/: perlier formats them differently\n"
+    if grep { $_ ne $one } @more;
+  return $out . block('perlier, for both', $one);
 }
 
 sub block ($label, $code) {
