@@ -16,6 +16,10 @@ on:
         description: TRIAL release (a developer release CPAN does not index as the latest)
         type: boolean
         default: false
+      dry_run:
+        description: Dry run (checks the version, the CI, the PAUSE login and the deploy key; uploads and pushes nothing)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -127,7 +131,23 @@ jobs:
           umask 077
           printf 'user %s\npassword %s\n' "$PAUSE_USERNAME" "$PAUSE_PASSWORD" > ~/.pause
 
+      # Wrong credentials fail here, before anything is uploaded or pushed
+      - name: PAUSE login
+        env:
+          PAUSE_USERNAME: ${{ secrets.PAUSE_USERNAME }}
+          PAUSE_PASSWORD: ${{ secrets.PAUSE_PASSWORD }}
+        run: |
+          (umask 077 && printf 'machine pause.perl.org login %s password %s\n' "$PAUSE_USERNAME" "$PAUSE_PASSWORD" > ~/.pause-netrc)
+          status=$(curl -sS -o /dev/null -w '%{http_code}' --netrc-file ~/.pause-netrc https://pause.perl.org/pause/authenquery)
+          rm -f ~/.pause-netrc
+          if [[ $status != 200 ]]; then
+            echo "::error::PAUSE login failed (HTTP $status): check PAUSE_USERNAME and PAUSE_PASSWORD in the environment cpan"
+            exit 1
+          fi
+          echo "PAUSE login works"
+
       - name: Release
+        if: ${{ !inputs.dry_run }}
         env:
           TRIAL: ${{ inputs.trial }}
         run: |
@@ -152,4 +172,4 @@ jobs:
 
       - name: Remove the credentials
         if: always()
-        run: rm -f ~/.pause ~/.ssh/release_key
+        run: rm -f ~/.pause ~/.pause-netrc ~/.ssh/release_key
