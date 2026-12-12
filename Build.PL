@@ -24,6 +24,8 @@ my %args = (
 
     requires => {
         'IPC::Run3' => '0',
+        'JSON::PP' => '0',
+        'YAML::PP' => '0.039',
         'perl' => 'v5.26.0',
         'version' => '0.9909',
     },
@@ -38,7 +40,6 @@ my %args = (
     },
 
     test_requires => {
-        'JSON::PP' => '0',
         'Test2::V0' => '0',
     },
 

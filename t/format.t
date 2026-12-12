@@ -6,7 +6,7 @@ no warnings qw(experimental::signatures); # Test2::V0 turns all warnings on
 
 use Perlier;
 
-my $perlier = Perlier->new(width => 40, verify => 0);
+my $perlier = Perlier->new(print_width => 40, verify => 0);
 
 # [name, input, expected]: each expected output must also be stable.
 my @cases = (
@@ -30,6 +30,15 @@ my @cases = (
     my $h = {a => [1,2]};
     IN
     my $h = { a => [1, 2] };
+    OUT
+
+  ['bless: the hash expands, the class follows its brace', <<~'IN', <<~'OUT'],
+    my $self = bless { name => $name, items => [] }, $class;
+    IN
+    my $self = bless {
+      name => $name,
+      items => [],
+    }, $class;
     OUT
 
   ['last sub argument hugged', <<~'IN', <<~'OUT'],
@@ -433,6 +442,43 @@ subtest 'a statement the grammar cannot parse is left as written' => sub {
   my ($got, $verbatim) = $perlier->format_text($in);
   is $got, "my \$p = _JITTER * (2 * rand() - 1);\nmy \@x = (1, 2);\n";
   is $verbatim, [['parse error', 1, 1]];
+};
+
+subtest "Prettier's options" => sub {
+  my $in = "my \$h = { a => [1, 2], b => { c => 3 } };\nif (\$x) { f(\$h) }\n";
+  my %out = map {
+    my ($name, %opt) = @$_;
+    (
+      $name => (Perlier->new(print_width => 20, verify => 0, %opt)->format_text(
+        $in,
+      ))[0],
+    );
+  } (
+    ['default'],
+    ['tab_width 4', tab_width => 4],
+    ['use_tabs', use_tabs => 1, tab_width => 4],
+    [
+      'no trailing comma, no bracket spacing',
+      trailing_comma => 'none',
+      bracket_spacing => 0,
+    ],
+    ['crlf', end_of_line => 'crlf'],
+  );
+  is(\%out, {
+    'default' => "my \$h = {\n  a => [1, 2],\n  b => { c => 3 },\n};\nif (\$x) {\n  f(\$h);\n}\n",
+    'tab_width 4' => "my \$h = {\n    a => [1, 2],\n    b => { c => 3 },\n};\nif (\$x) {\n    f(\$h);\n}\n",
+    'use_tabs' => "my \$h = {\n\ta => [1, 2],\n\tb => { c => 3 },\n};\nif (\$x) {\n\tf(\$h);\n}\n",
+    'no trailing comma, no bracket spacing' => "my \$h = {\n  a => [1, 2],\n  b => {c => 3}\n};\nif (\$x) {\n  f(\$h);\n}\n",
+    'crlf' => "my \$h = {\r\n  a => [1, 2],\r\n  b => { c => 3 },\r\n};\r\nif (\$x) {\r\n  f(\$h);\r\n}\r\n",
+  });
+  my ($auto) = Perlier->new(end_of_line => 'auto', verify => 0)->format_text(
+    "f(1);\r\n# c\r\n",
+  );
+  is($auto, "f(1);\r\n# c\r\n", 'auto keeps the line ending of the first line');
+  like(
+    dies { Perlier->new(trailing_comma => 'some') },
+      qr/^trailingComma: one of: all, es5, none/,
+  );
 };
 
 done_testing;

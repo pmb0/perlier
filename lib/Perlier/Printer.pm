@@ -14,8 +14,13 @@ our @EXPORT_OK = qw(print_doc);
 
 use constant { FLAT => 0, BREAK => 1 };
 
+# Options: width, tab_width (one indentation level, and a tab's width),
+# use_tabs (indent with tabs)
 sub print_doc ($doc, %opt) {
   my $width = $opt{width} // 80;
+  my $step = $opt{tab_width} // 2;
+  my $margin =
+    $opt{use_tabs} ? sub ($n) { "\t" x ($n / $step) } : sub ($n) { ' ' x $n };
   _propagate_breaks($doc);
 
   my @out;
@@ -37,7 +42,7 @@ sub print_doc ($doc, %opt) {
     }
     my $t = $d->{t};
     if ($t eq 'indent') {
-      push @cmds, [$ind + 2, $mode, $d->{c}];
+      push @cmds, [$ind + $step, $mode, $d->{c}];
     } elsif ($t eq 'group') {
       my $m =
         $mode == FLAT && !$d->{brk}
@@ -96,7 +101,7 @@ sub print_doc ($doc, %opt) {
         push @out, "\n";
         $pos = 0;
       } else {
-        push @out, "\n" . (' ' x $ind);
+        push @out, "\n" . $margin->($ind);
         $pos = $ind;
       }
     } elsif ($t eq 'break_parent') {

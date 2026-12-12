@@ -3,9 +3,9 @@
 [![CI](https://github.com/pmb0/perlier/actions/workflows/ci.yml/badge.svg)](https://github.com/pmb0/perlier/actions/workflows/ci.yml)
 
 An opinionated code formatter for Perl, in the spirit of
-[Prettier](https://prettier.io). No `.perltidyrc` to agree on: one style,
-2-space indentation, 80 columns. However the code was laid out before, the
-result is the same.
+[Prettier](https://prettier.io). However the code was laid out before, the
+result is the same: nothing to discuss in code review, no `.perltidyrc` to
+agree on.
 
 perlier never changes what your code does. It writes a file only after
 checking that perl compiles the result to the same program.
@@ -29,27 +29,24 @@ perlier lib/My/App.pm        # print the formatted file
 To check the result, perlier compiles your code like `perl -c` does, with
 `lib` and `t/lib` on the path; `-I dir` adds more. `# perlier-ignore` keeps
 the next statement as written. Strings, regexes, heredocs and POD are never
-touched. `--width N` changes the line width.
+touched.
 
-### pre-commit hook
+## Options
 
-With [pre-commit](https://pre-commit.com), in `.pre-commit-config.yaml`:
+perlier reads Prettier's options from `.prettierrc`, and from `.perlierrc`
+for settings that apply to Perl only:
 
 ```yaml
-repos:
-  - repo: https://github.com/pmb0/perlier
-    rev: 1.0.0
-    hooks:
-      - id: perlier
+printWidth: 80        # line width
+tabWidth: 2           # spaces per indentation level
+useTabs: false        # indent with tabs
+trailingComma: all    # all or none
+bracketSpacing: true  # { a => 1 } or {a => 1}
+endOfLine: lf         # lf, crlf or auto
 ```
 
-Or as a plain git hook, `.git/hooks/pre-commit` (executable):
-
-```sh
-#!/bin/sh
-files=$(git diff --cached --name-only --diff-filter=ACM -- '*.pm' '*.pl' '*.t')
-[ -z "$files" ] || exec perlier --check $files
-```
+These are the defaults. Prettier's `overrides` work too; options for other
+languages are ignored.
 
 ## Compared with perltidy
 
@@ -278,6 +275,40 @@ my @names = map { $_->name }
 ```
 
 <!-- comparison:end -->
+
+## Adopting perlier
+
+Format everything in one commit and keep it out of `git blame`:
+
+```sh
+perlier --write lib t script
+git commit -am 'Format with perlier'
+git rev-parse HEAD >> .git-blame-ignore-revs
+git config blame.ignoreRevsFile .git-blame-ignore-revs
+```
+
+Commit `.git-blame-ignore-revs` too; GitHub honours it without the config.
+
+With [pre-commit](https://pre-commit.com), in `.pre-commit-config.yaml`:
+
+```yaml
+repos:
+  - repo: https://github.com/pmb0/perlier
+    rev: 1.0.0
+    hooks:
+      - id: perlier
+```
+
+## From Perl
+
+```perl
+use Perlier;
+
+my $result = Perlier->for_file($path)->format_source($bytes, $path);
+print $result->output if !$result->is_refused;
+```
+
+See [Perlier](https://metacpan.org/pod/Perlier) for the details.
 
 ## License
 

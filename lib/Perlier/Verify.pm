@@ -60,7 +60,9 @@ sub _opaque_parts ($root) {
     $parts{errors}++ if $t eq 'ERROR' || $n->is_missing;
     $parts{line_tokens}++ if $t eq '__LINE__' && !$n->is_named;
     if (exists $parts{$t} && ref $parts{$t}) {
-      push @{$parts{$t}}, $n->text;
+      # Line endings are endOfLine's to choose; deparse checks those that
+      # matter, in heredocs
+      push @{$parts{$t}}, $n->text =~ s/\r(?=\n|\z)//gr;
       next;
     }
     unshift @todo, $n->child_nodes;

@@ -61,8 +61,19 @@ my %PRECEDENCE = (
 
 my %STATEMENTS = map { $_ => 1 } qw(source_file block);
 
+# trailing_comma, bracket_spacing: Prettier's options of those names
 sub new ($class, %opt) {
-  return bless { src => $opt{src}, verbatim => [] }, $class;
+  return bless {
+    src => $opt{src},
+    trailing_comma => $opt{trailing_comma} // !!1,
+    bracket_spacing => $opt{bracket_spacing} // !!1,
+    verbatim => [],
+  }, $class;
+}
+
+# __END__ or __DATA__ and what follows, as printed: perl reads it as data
+sub data_section ($self) {
+  return $self->{data_section};
 }
 
 # Regions left as written, for the report: [reason, first row, last row].
@@ -406,6 +417,7 @@ sub statements ($self, $n) {
       # __END__ / __DATA__: everything after it is data.
       my $rest = substr $self->{src}, $k->start_char;
       $rest =~ s/\n\z//;
+      $self->{data_section} = $rest;
       push @{$self->{verbatim}}, [
         '__END__',
         $k->start_row + 1,
@@ -677,7 +689,8 @@ sub list_doc ($self, $open, $close, $nodes, %opt) {
     @dangling || grep { @{$_->{leading}} || @{$_->{trailing}} } @items;
   # After `map {...} @x` too: reparsed, the comma ends map's list, which
   # means the same and prints the same (a bare list drops its own).
-  my $trailing = $opt{trailing_comma} ? if_break(',') : '';
+  my $trailing =
+    $opt{trailing_comma} && $self->{trailing_comma} ? if_break(',') : '';
   my $pad = $opt{spaced} ? line() : softline();
 
   my @docs = map { $self->item_doc($_) } @items;
@@ -738,6 +751,14 @@ sub bare_list_doc ($self, $head, $nodes) {
       %opt,
     );
   };
+  if (_hugs_first(@items)) {
+    my @tail = map { (', ', $_) } @docs[1 .. $#docs];
+    return conditional_group(
+      [$head, ' ', $docs[0], @tail],
+      [$head, ' ', group($self->item_doc($items[0], !!1), break => !!1), @tail],
+      $broken->(break => !!1),
+    );
+  }
   return $broken->() if !_huggable_item($items[-1]);
   return $broken->() if grep { will_break($_) } @docs[0 .. $#docs - 1];
   my @init = map { ($_, ', ') } @docs[0 .. $#docs - 1];
@@ -746,6 +767,21 @@ sub bare_list_doc ($self, $head, $nodes) {
     [$head, ' ', @init, group($self->item_doc($items[-1], !!1), break => !!1)],
     $broken->(break => !!1),
   );
+}
+
+my %SHORT = map { $_ => 1 } qw(
+  scalar bareword number string_literal interpolated_string_literal
+  func0op_call_expression
+);
+
+# bless {...}, $class: the first item expands, the short rest follows its
+# closing brace, like Prettier's setTimeout(function () {...}, 500)
+sub _hugs_first (@items) {
+  return @items > 1 &&
+    @{$items[0]{parts}} == 1 &&
+    _huggable_item($items[0]) &&
+    !grep { @{$_->{parts}} > 1 || !$SHORT{$_->{parts}[0]->type} } @items[1 ..
+      $#items];
 }
 
 # map {...} LIST, grep, sort, first {...} LIST, print {$fh} LIST: whether
@@ -804,7 +840,7 @@ sub inside ($n, $open, $close) {
 sub delimited ($self, $n, %opt) {
   my ($open, $close, %style) =
     $n->type eq 'anonymous_hash_expression'
-      ? ('{', '}', spaced => 1)
+      ? ('{', '}', spaced => $self->{bracket_spacing})
       : ('[', ']');
   my @kids = kids($n);
   my $prefix = '';

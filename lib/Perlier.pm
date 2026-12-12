@@ -9,19 +9,28 @@ our $VERSION = version->declare('0.1.0');
 
 use Encode ();
 
+use Perlier::Config;
 use Perlier::Formatter;
 use Perlier::Printer qw(print_doc);
 use Perlier::Tree;
 use Perlier::Verify;
 
-sub new ($class, %opt) {
-  my $self = bless {
-    width => $opt{width} // 80,
-    inc => $opt{inc} // [],
-    verify => $opt{verify} // !!1,
-  },
-    $class;
-  return $self;
+sub new ($class, %arg) {
+  my ($inc, $verify) = delete @arg{qw(inc verify)};
+  return bless {
+    options => { %Perlier::Config::DEFAULTS, Perlier::Config::checked(%arg) },
+    inc => $inc // [],
+    verify => $verify // !!1,
+  }, $class;
+}
+
+# With the options of the configuration files above $file; %arg wins
+sub for_file ($class, $file, %arg) {
+  return $class->new(%{Perlier::Config::for_file($file)}, %arg);
+}
+
+sub options ($self) {
+  return { %{$self->{options}} };
 }
 
 sub parse ($self, $text) {
@@ -30,9 +39,35 @@ sub parse ($self, $text) {
 
 # Text in, text out (decoded characters), no checks.
 sub format_text ($self, $text) {
-  my $f = Perlier::Formatter->new(src => $text);
+  my $o = $self->{options};
+  my $f = Perlier::Formatter->new(
+    src => $text,
+    trailing_comma => $o->{trailing_comma} ne 'none',
+    bracket_spacing => $o->{bracket_spacing},
+  );
   my $doc = $f->format_tree($self->parse($text)->root_node);
-  return (print_doc($doc, width => $self->{width}), [$f->verbatim_regions]);
+  my $out = print_doc(
+    $doc,
+    width => $o->{print_width},
+    tab_width => $o->{tab_width},
+    use_tabs => $o->{use_tabs},
+  );
+  # The data section is the program's input, not code: its bytes stay
+  my $data = length($f->data_section // '');
+  my $code = substr $out, 0, length($out) - ($data ? $data + 1 : 0);
+  my $tail = substr $out, length $code;
+  $out = _line_endings($code, $text, $o->{end_of_line}) . $tail;
+  return ($out, [$f->verbatim_regions]);
+}
+
+# The printer ends lines with \n; code kept as written may bring \r\n.
+# Heredocs and strings over several lines change with them: verification
+# then refuses the file.
+sub _line_endings ($out, $text, $eol) {
+  $eol = $text =~ /\A[^\n]*\r\n/ ? 'crlf' : 'lf' if $eol eq 'auto';
+  $out =~ s/\r\n/\n/g;
+  $out =~ s/\n/\r\n/g if $eol eq 'crlf';
+  return $out;
 }
 
 # Bytes in, a Perlier::Result out. The formatted text is only offered when
@@ -125,37 +160,59 @@ Perlier - an opinionated formatter for Perl, in the spirit of Prettier
 
 =head1 SYNOPSIS
 
-  perlier --write lib/My/Module.pm
+  perlier --write lib t
 
   use Perlier;
-  my $result = Perlier->new->format_source($bytes);
+  my $result = Perlier->for_file($path)->format_source($bytes, $path);
   print $result->output if !$result->is_refused;
 
 =head1 DESCRIPTION
 
-One style, no options except the line width (default 80, indentation 2):
-the same code always comes out the same, however it was laid out. Layout
-decisions follow Prettier. Each result is verified: the original and the
-formatted code must compile to the same op tree (L<B::Deparse>), keep every
-comment, POD and heredoc, and format to themselves again. A file that fails
-is left alone.
+Layout follows Prettier: the same code always comes out the same, however it
+was laid out. Each result is verified: the original and the formatted code
+must compile to the same op tree (L<B::Deparse>), keep every comment, POD and
+heredoc, and format to themselves again. A file that fails is left alone.
 
 See L<perlier> for the command line, and the README at
 L<https://github.com/pmb0/perlier> for examples.
+
+=head1 OPTIONS
+
+Prettier's options that mean something for Perl, with Prettier's defaults:
+
+  print_width     80        printWidth
+  tab_width       2         tabWidth
+  use_tabs        false     useTabs
+  trailing_comma  'all'     trailingComma: all, es5 (= all) or none
+  bracket_spacing true      bracketSpacing: { a => 1 } or {a => 1}
+  end_of_line     'lf'      endOfLine: lf, crlf or auto
+
+They are read from the nearest F<.prettierrc> above a file, and the nearest
+F<.perlierrc> on top of it (JSON or YAML, also with the extensions
+F<.json>, F<.yaml> and F<.yml>), with Prettier's C<overrides>. Other options
+are ignored.
 
 =head1 METHODS
 
 =head2 new
 
-  my $perlier = Perlier->new(width => 80, inc => \@dirs, verify => 1);
+  my $perlier = Perlier->new(%options, inc => \@dirs, verify => 1);
 
-C<inc>: library paths for compiling the code to verify it.
+C<%options>: see L</OPTIONS>. C<inc>: library paths for compiling the code
+to verify it. C<verify>: whether to verify (default true).
+
+=head2 for_file
+
+  my $perlier = Perlier->for_file($path, %arguments);
+
+Like C<new>, with the options of the configuration files for C<$path>;
+C<%arguments> win.
 
 =head2 format_source
 
-  my $result = $perlier->format_source($bytes, $file);
+  my $result = $perlier->format_source($bytes, $path);
 
-C<$file> (optional) is the path the code was read from: verification
+C<$path> (optional) is the file the code was read from: verification
 compiles the code as if it ran from there (C<$0>, C<__FILE__>, L<FindBin>).
 Returns a result with C<status> (C<formatted>, C<unchanged> or C<refused>),
 C<output> (bytes) and, if refused, C<reason>.
