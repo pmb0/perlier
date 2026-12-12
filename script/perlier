@@ -73,14 +73,15 @@ sub usage($code) {
                                formatted.
       -w, --write              Edit files in place.
 
-    Format options (they win over the configuration files):
+    Format options:
 
       --print-width <int>      The line length where perlier tries to wrap.
-                               Defaults to 80.
+                               Defaults to PERLIER_PRINT_WIDTH, else
+                               max_line_length in .editorconfig, else 80.
 
     Config options:
 
-      --no-config              Do not read .prettierrc and .perlierrc.
+      --no-config              Do not read .editorconfig.
       --ignore-path <path>     A file with patterns of files to ignore, in
                                .gitignore's syntax. Multiple values are accepted.
                                Defaults to .gitignore and .perlierignore.
@@ -98,7 +99,7 @@ sub usage($code) {
       --cache-location <dir>   Where to remember which files are formatted.
                                Defaults to {cache_dir}.
       --stdin-filepath <path>  Format stdin as the file at <path>: with its
-                               configuration, ignore files and name.
+                               .editorconfig, ignore files and name.
       --range-start <int>      Format only the statements from this character
                                offset on. Defaults to 0.
       --range-end <int>        Format only the statements up to this character
@@ -121,26 +122,25 @@ sub usage($code) {
 # Like prove -l: the project's own modules
 push @inc, grep { -d } 'lib', 't/lib';
 my $cache = cache();
-my %setup; # per configuration, not per file
+my %setup; # per line width, not per file
 
-# How to format $file: a Perlier for its options and library paths, and the
-# cache's name for its layout
+# How to format $file: a Perlier for its line width, and the cache's name
+# for its layout
 sub setup_for($file) {
-  my $config = $opt{config} ? Perlier::Config::for_file($file) : {};
+  my $config = $opt{config}
+    ? Perlier::Config::for_file($file)
+    : Perlier::Config::from_env();
   my %o = (%$config, %format);
-  my @dirs = (@inc, @{delete $o{inc} // []});
-  my $key = join "\0", (map { "$_=$o{$_}" } sort keys %o), @dirs;
-  return $setup{$key} //= do {
+  return $setup{$o{print_width} // ''} //= do {
     # Formatting the result again, to see it stays, costs as much as the
     # formatting: worth it where a report is the point, as in CI
     my $perlier = Perlier->new(
       %o,
-      inc => \@dirs,
+      inc => \@inc,
       check_stable => !!($opt{check} || $opt{list}),
     );
     {
       perlier => $perlier,
-      inc => \@dirs,
       profile => $cache && $cache->profile_id($perlier->options),
     };
   };
@@ -177,6 +177,7 @@ if (defined(my $path = $opt{stdin_filepath})) {
     exit 0;
   }
   my $setup = eval { setup_for($path) } || die "$path: $@";
+  warn_legacy($path);
   my $r = check_bytes($path, $setup, $bytes);
   print STDERR $r->{err};
   print $r->{out};
@@ -191,6 +192,20 @@ my @jobs = map {
   grep { !$ignore->ignores($_) }
   map { -d $_ ? perl_files($_) : $_ }
   @ARGV;
+warn_legacy(map { $_->{file} } @jobs);
+
+# Once per run: one file above them all would warn for each
+sub warn_legacy(@files) {
+  return if !$opt{config};
+  for my $file (@files) {
+    my $config = Perlier::Config::legacy_config($file) // next;
+    print STDERR
+      "[warn] $config: perlier no longer reads this file; the ",
+      'line width comes from max_line_length in .editorconfig, or ',
+      "--print-width\n";
+    return;
+  }
+}
 
 # Reports as Prettier's: progress on stdout, problems on stderr. Paths and
 # code are printed as the bytes they are.
@@ -202,12 +217,7 @@ my $unformatted = 0;
 my $print = sub ($job, $r) {
   if (my $fixed = $r->{fixed_point}) {
     my $setup = $job->{setup};
-    $cache->add(
-      $setup->{profile},
-      $fixed->{digest},
-      $setup->{inc},
-      @{$fixed->{kept}},
-    );
+    $cache->add($setup->{profile}, $fixed->{digest}, \@inc, @{$fixed->{kept}});
   }
   print STDERR $r->{err} if length $r->{err};
   print $r->{out} if length $r->{out};
@@ -264,8 +274,7 @@ sub known($job) {
       <$fh>;
     } // return undef;
   my $kept =
-    $cache->known($profile, $cache->digest($bytes), $job->{setup}{inc}) //
-    return undef;
+    $cache->known($profile, $cache->digest($bytes), \@inc) // return undef;
   return {
     err => kept_warnings($file, @$kept),
     exit => 0,
@@ -520,7 +529,7 @@ CI keeps between runs. C<--no-cache> neither reads nor writes it.
 =item --stdin-filepath PATH
 
 Format the code on stdin as if it were the file PATH, which need not
-exist: with PATH's configuration and ignore files, and compiled as PATH to
+exist: with PATH's F<.editorconfig> and ignore files, and compiled as PATH to
 verify it. For editors. An ignored PATH prints the code as it is.
 
 =item --range-start N, --range-end N
@@ -551,12 +560,15 @@ C<package Foo::Bar> under F<.>.
 
 =item --no-config
 
-Ignore F<.prettierrc> and F<.perlierrc>.
+Ignore F<.editorconfig>.
 
 =item --print-width N
 
-The line width (see L<Perlier/OPTIONS>), winning over the configuration
-files.
+The line width, perlier's one setting. Without it, perlier takes the
+environment variable C<PERLIER_PRINT_WIDTH>, else C<max_line_length> from
+F<.editorconfig> (see L<Perlier/OPTIONS>), else 80. F<.prettierrc> and
+F<.perlierrc> are not read; if one sets an option perlier used to read,
+perlier says so once.
 
 =item --ignore-path FILE
 

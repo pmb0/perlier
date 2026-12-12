@@ -12,12 +12,15 @@ use Perlier::Config;
 
 use Cwd ();
 
-# A new directory tree per subtest; resolved, as perlier reports it
+delete $ENV{PERLIER_PRINT_WIDTH};
+
+# A new directory tree per subtest; resolved, as perlier reports it. Its
+# own .editorconfig is the root: none above it counts.
 my $root;
-sub fresh() {
+sub fresh($top = "root = true\n") {
   $root = Cwd::abs_path(tempdir(CLEANUP => 1));
+  put('.editorconfig', $top);
 }
-fresh();
 
 sub put($path, $text) {
   my $file = "$root/$path";
@@ -28,115 +31,193 @@ sub put($path, $text) {
   return $file;
 }
 
-put('.prettierrc', <<~'YAML');
-  # shared with the JavaScript of the project
-  printWidth: 90
-  semi: false
-  overrides:
-    - files: "*.t"
-      options:
-        printWidth: 70
-    - files: ["script/**", "bin/*"]
-      excludeFiles: "bin/keep"
-      options:
-        printWidth: 100
-  YAML
-put('lib/.perlierrc.json', '{ "printWidth": 120 }');
-put($_, '')
-  for qw(x.pl t/a.t lib/A.pm lib/A/B.pm script/sub/run bin/run bin/keep);
+sub widths(@files) {
+  return {
+    map {
+      put($_, '');
+      ($_ => Perlier::Config::editorconfig_width("$root/$_"));
+    } @files,
+  };
+}
 
-is(
-  {
-    map { $_ => Perlier::Config::for_file("$root/$_") } qw(
-      x.pl t/a.t lib/A.pm lib/A/B.pm script/sub/run bin/run bin/keep
-    ),
-  },
-  {
-    'x.pl' => { print_width => 90 },
-    't/a.t' => { print_width => 70 },
-    'lib/A.pm' => { print_width => 120 },
-    'lib/A/B.pm' => { print_width => 120 },
-    'script/sub/run' => { print_width => 100 },
-    'bin/run' => { print_width => 100 },
-    'bin/keep' => { print_width => 90 },
-  },
-  '.perlierrc on top of .prettierrc, each the nearest; overrides by glob',
-);
+subtest 'max_line_length of the sections that match, the later winning' => sub {
+  fresh(<<~'INI');
+    # shared with the other languages
+    root = true
 
-is(
-  Perlier::Config::for_file("$root/lib/../t/a.t"),
-  { print_width => 70 },
-  'the directory a file is really in counts, not the path to it',
-);
+    [*]
+    indent_style = space
+    max_line_length = 100
 
-subtest 'globs as minimatch reads them' => sub {
-  fresh();
-  put('g/.perlierrc', <<~'YAML');
-    overrides:
-      - files: "[ab].pm"
-        options: { printWidth: 3 }
-      - files: "{x,y}/*.t"
-        options: { printWidth: 5 }
-      - files: "\\[z].pm"
-        options: { printWidth: 7 }
-    YAML
-  put($_, '') for qw(g/a.pm g/c.pm g/x/1.t g/[z].pm);
+    [*.{pm,pl,t}]
+    max_line_length = 90
+
+    [lib/**.pm]
+    max_line_length = 120
+
+    [/script/*]
+    max_line_length = 70
+
+    [Makefile]
+    max_line_length = off
+    INI
   is(
-    [
-      map { Perlier::Config::for_file("$root/g/$_") } qw(
-        a.pm c.pm x/1.t [z].pm
-      ),
-    ],
-    [{ print_width => 3 }, {}, { print_width => 5 }, { print_width => 7 }],
-  );
-  put(
-    'u/.perlierrc',
-    "overrides:\n  - files: '{a,b'\n    options: { printWidth: 3 }\n",
-  );
-  put('u/a', '');
-  like(
-    dies { Perlier::Config::for_file("$root/u/a") },
-    qr/unbalanced braces in '\{a,b'/,
-  );
-};
-
-subtest 'includePaths: directories for verifying, relative to the file' => sub {
-  fresh();
-  put('p/.perlierrc', "includePaths: [vendor/lib, /opt/x]\n");
-  put('p/t/x.t', '');
-  put('q/.perlierrc', "includePaths: vendor\n");
-  put('q/x.pl', '');
-  is(Perlier::Config::for_file("$root/p/t/x.t"), {
-    inc => ["$root/p/vendor/lib", '/opt/x'],
-  });
-  like(
-    dies { Perlier::Config::for_file("$root/q/x.pl") },
-    qr/includePaths: not a list of directories/,
+    widths(qw(
+      x.js x.pl t/a.t lib/A.pm lib/A/B.pm t/lib/C.pm script/run script/sub/run
+      Makefile sub/Makefile
+    )),
+    {
+      'x.js' => 100,
+      'x.pl' => 90,
+      't/a.t' => 90,
+      'lib/A.pm' => 120,
+      'lib/A/B.pm' => 120,
+      't/lib/C.pm' => 90,
+      'script/run' => 70,
+      'script/sub/run' => 100,
+      Makefile => undef,
+      'sub/Makefile' => undef,
+    },
+    'a glob without a slash matches at any depth; off means the default',
   );
 };
 
-subtest 'a configuration that changes is read again' => sub {
+subtest 'the nearest file first, up to root = true' => sub {
+  fresh("[*]\nmax_line_length = 60\n");
+  put('p/.editorconfig', "root = true\n[*.pm]\nmax_line_length = 100\n");
+  put('p/a/.editorconfig', "[*.pm]\nmax_line_length = 90\n");
+  put('p/a/b/.editorconfig', "[*.t]\nmax_line_length = 80\n");
+  put('p/a/b/c/.editorconfig', "[*]\nmax_line_length = off\n");
+  put('p/a/b/c/d/.editorconfig', "[*]\nindent_size = 4\n");
+  is(
+    widths(qw(
+      p/A.pm p/x.pl p/a/b/A.pm p/a/b/x.t p/a/b/c/A.pm p/a/b/c/d/A.pm q/A.pm
+    )),
+    {
+      'p/A.pm' => 100,
+      'p/x.pl' => undef,
+      'p/a/b/A.pm' => 90,
+      'p/a/b/x.t' => 80,
+      'p/a/b/c/A.pm' => undef,
+      'p/a/b/c/d/A.pm' => undef,
+      'q/A.pm' => 60,
+    },
+    'a closer off wins over a farther width; nothing above a root counts',
+  );
+  is(
+    Perlier::Config::editorconfig_width("$root/p/a/../A.pm"),
+    100,
+    'the directory a file is really in counts, not the path to it',
+  );
+};
+
+subtest 'what EditorConfig would not read is skipped' => sub {
+  fresh(<<~"INI");
+    \x{EF}\x{BB}\x{BF}ROOT = TRUE
+    [*]
+    MAX_LINE_LENGTH = 100\r
+    ; a comment
+    [*.pm]
+    max_line_length = wide
+    [*.pl]
+    max_line_length = 0
+    [{a,b.t]
+    max_line_length = 50
+    [*.t]
+    max_line_length=OFF
+    INI
+  is(
+    widths(qw(A.pm x.pl a.t)),
+    { 'A.pm' => 100, 'x.pl' => 100, 'a.t' => undef },
+    'case, a byte order mark and \r\n do not matter; bad values and globs are skipped',
+  );
+};
+
+subtest 'PERLIER_PRINT_WIDTH wins over .editorconfig; arguments over both' => sub {
+  fresh("root = true\n[*]\nmax_line_length = 100\n");
+  put('x.pl', '');
+  my $file = "$root/x.pl";
+  my @got = (Perlier::Config::for_file($file));
+  {
+    local $ENV{PERLIER_PRINT_WIDTH} = 60;
+    push @got,
+      Perlier::Config::for_file($file),
+      Perlier->for_file($file)->options,
+      Perlier->for_file($file, print_width => 50)->options;
+  }
+  {
+    local $ENV{PERLIER_PRINT_WIDTH} = '';
+    push @got, Perlier::Config::for_file($file);
+  }
+  is(\@got, [
+    { print_width => 100 },
+    { print_width => 60 },
+    { print_width => 60 },
+    { print_width => 50 },
+    { print_width => 100 },
+  ]);
+  local $ENV{PERLIER_PRINT_WIDTH} = 'wide';
+  like(
+    dies { Perlier::Config::for_file($file) },
+    qr/^PERLIER_PRINT_WIDTH: not a positive integer/,
+  );
+};
+
+subtest 'nothing set: the default' => sub {
   fresh();
-  put('c/.perlierrc', "printWidth: 4\n");
-  put('c/x.pl', '');
-  my $first = Perlier::Config::for_file("$root/c/x.pl");
-  put('c/.perlierrc', "printWidth: 8\n");
-  my $second = Perlier::Config::for_file("$root/c/x.pl");
+  is(Perlier->for_file("$root/x.pl")->options, { print_width => 80 });
+};
+
+subtest 'a changed .editorconfig is read again' => sub {
+  fresh("root = true\n[*]\nmax_line_length = 100\n");
+  put('a/x.pl', '');
+  my $first = Perlier::Config::editorconfig_width("$root/a/x.pl");
+  put('.editorconfig', "root = true\n[*]\nmax_line_length = 1000\n");
+  put('a/.editorconfig', "[*]\nmax_line_length = 90\n");
+  my $second = Perlier::Config::editorconfig_width("$root/a/x.pl");
   Perlier::Config::clear_cache();
   is(
-    [$first, $second, Perlier::Config::for_file("$root/c/x.pl")],
-    [{ print_width => 4 }, { print_width => 8 }, { print_width => 8 }],
+    [$first, $second, Perlier::Config::editorconfig_width("$root/a/x.pl")],
+    [100, 1000, 90],
     'changed files at once, new ones after clear_cache',
   );
 };
 
-subtest 'invalid values name the file and the option' => sub {
+subtest '.prettierrc and .perlierrc: not read, only found' => sub {
   fresh();
-  my $file = put('bad/.perlierrc', '{ "printWidth": 0 }');
-  like(
-    dies { Perlier::Config::for_file("$root/bad/x.pl") },
-    qr/^\Q$file\E: printWidth: not a positive integer/,
+  put('js/.prettierrc', "semi: false\n");
+  put('js/sub/.prettierrc.json', '{"singleQuote": true}');
+  put('old/.perlierrc', "includePaths: [vendor]\n");
+  put('old/new/.prettierrc.yaml', "tabWidth: 4\n");
+  put('old/other/x', '');
+  is(
+    {
+      map { $_ => Perlier::Config::legacy_config("$root/$_/x.pl") } qw(
+        js/sub old old/new old/other
+      ),
+    },
+    {
+      'js/sub' => undef,
+      old => "$root/old/.perlierrc",
+      'old/new' => "$root/old/new/.prettierrc.yaml",
+      'old/other' => "$root/old/.perlierrc",
+    },
+    'the nearest that sets what perlier used to read',
+  );
+  is(
+    Perlier::Config::for_file("$root/old/new/x.pl"),
+    {},
+    'and what it sets does not count',
   );
 };
+
+is(
+  [map { dies { Perlier->new(%$_) } } { tab_width => 4 }, { print_width => 0 }],
+  [
+    match(qr/^unknown option 'tab_width'/),
+    match(qr/^print_width: not a positive integer/),
+  ],
+  'Perlier->new takes only the width',
+);
 
 done_testing;

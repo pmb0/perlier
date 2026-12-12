@@ -1495,17 +1495,6 @@ subtest 'one layout: the width is the only option' => sub {
     [$out, $crlf, "f(1);\r\n# c\r\n", "f(1);\nif (\$x) {\n  g(1);\n}\n"],
     'two spaces, never tabs; lines end as the first one does',
   );
-  is(
-    [
-      map { dies { Perlier->new(%$_) } }
-        { tab_width => 4 },
-        { print_width => 0 },
-    ],
-    [
-      match(qr/^unknown option 'tab_width'/),
-      match(qr/^print_width: not a positive integer/),
-    ],
-  );
 };
 
 subtest 'fast verification: tokens, tree and safe whitespace' => sub {

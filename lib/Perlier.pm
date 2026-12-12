@@ -28,7 +28,7 @@ sub new($class, %arg) {
   }, $class;
 }
 
-# With the options of the configuration files above $file; %arg wins
+# With the line width for $file (see Perlier::Config); %arg wins
 sub for_file($class, $file, %arg) {
   return $class->new(%{Perlier::Config::for_file($file)}, %arg);
 }
@@ -709,11 +709,12 @@ indentation level, never tabs; a list that breaks ends with a comma;
 braces are padded, C<{ a =E<gt> 1 }>; lines end as the file's first line
 does.
 
-It is read from the nearest F<.prettierrc> above a file, and the nearest
-F<.perlierrc> on top of it (JSON or YAML, also with the extensions
-F<.json>, F<.yaml> and F<.yml>), with Prettier's C<overrides>. Other options
-are ignored, except perlier's own C<includePaths>: directories relative to
-the configuration file, added to C<inc>.
+C<for_file> takes it from the environment variable
+C<PERLIER_PRINT_WIDTH>, else from C<max_line_length> in F<.editorconfig>,
+as editors read it: the F<.editorconfig> nearest to the file first, up to
+one with C<root = true>, and in each the last section whose glob matches
+the file. C<off> means the default. F<.prettierrc> and F<.perlierrc> are
+not read.
 
 =head1 METHODS
 
@@ -729,7 +730,7 @@ whether a verified result must also format to itself (default true).
 
   my $perlier = Perlier->for_file($path, %arguments);
 
-Like C<new>, with the options of the configuration files for C<$path>;
+Like C<new>, with the line width for C<$path> (see L</OPTIONS>);
 C<%arguments> win.
 
 =head2 format_source

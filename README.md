@@ -94,8 +94,8 @@ writes it:
 
 Compiling needs the modules your code uses. `lib` and `t/lib` are on the
 path, and so is the directory a module's package name points to:
-`Foo/Bar.pm` with `package Foo::Bar` puts `.` there. `-I dir` and
-`includePaths` add more. When you set `PERL5LIB` for perlier, add to it
+`Foo/Bar.pm` with `package Foo::Bar` puts `.` there. `-I dir` adds
+more. When you set `PERL5LIB` for perlier, add to it
 rather than replace it.
 
 A statement perlier cannot prove stays as written, the rest of the file
@@ -118,24 +118,11 @@ data and stays byte for byte, as do `format` pictures.
 
 ## Options
 
-perlier has Prettier's options and no more: each option is one more thing
-to argue about, and the point of a formatter is to end that. Where
-Prettier decides a layout question, perlier decides it the same way.
-
-perlier reads the line width from `.prettierrc`, and from `.perlierrc`
-for settings that apply to Perl only:
-
-```yaml
-printWidth: 80        # line width
-```
-
-This is the default. Prettier's `overrides` work too; options for other
-languages are ignored. One more is perlier's own: the directories, relative
-to the file, where the modules your code uses are, as with `-I`:
-
-```yaml
-includePaths: [local/lib/perl5, xt/lib]
-```
+perlier has one setting, the line width: `max_line_length` in
+`.editorconfig`, the environment variable `PERLIER_PRINT_WIDTH`, or
+`--print-width`, 80 by default. A formatter that wraps lines needs a
+width; any other option would bring back the debates a formatter is
+meant to end ([Prettier's rationale](https://prettier.io/docs/option-philosophy)).
 
 As in Prettier, `--range-start` and `--range-end` format only the
 statements a range touches, for editors: offsets count characters, and
@@ -385,10 +372,10 @@ my %short = (color => 'blue', size => 'M');
 perltidy has formatted Perl for more than 25 years. perlier is not a
 better perltidy, it aims elsewhere:
 
-- **One layout, few options.** perltidy has more than 400 options, with
+- **One layout, one option.** perltidy has more than 400 options, with
   names such as `-kgb`, `-wtc` or `-xci`, and follows the input in many
   places, so the same code written two ways stays two ways. perlier makes
-  it one, with Prettier's seven options under Prettier's names.
+  it one, with one option: the line width.
 - **Switch once.** Format the whole project in one commit and list it in
   `.git-blame-ignore-revs` (`git config blame.ignoreRevsFile
   .git-blame-ignore-revs`; GitHub reads it too): blame skips it, and no
@@ -497,7 +484,7 @@ GitLab caches only paths inside the project, hence `--cache-location`.
 </details>
 
 Editors pipe the buffer through `perlier --stdin-filepath PATH`, which
-formats it with the options and ignore files of PATH.
+formats it with the line width and ignore files of PATH.
 
 <details>
 <summary>VS Code</summary>

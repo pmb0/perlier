@@ -15,6 +15,7 @@ use Perlier::Cache ();
 my $dir = tempdir(CLEANUP => 1);
 # Runs here remember nothing in the user's cache
 $ENV{XDG_CACHE_HOME} = tempdir(CLEANUP => 1);
+delete $ENV{PERLIER_PRINT_WIDTH};
 for my $f (qw(
   lib/A.pm lib/B/C.pm t/a.t bin/run.pl app.psgi README.md .git/hook.pl
   blib/lib/A.pm local/lib/X.pm
@@ -93,8 +94,8 @@ is(
 
 {
   # As an editor calls it: configuration and ignore files of the path
-  open my $fh, '>', "$dir/bin/.perlierrc" or die;
-  print {$fh} "printWidth: 10\n";
+  open my $fh, '>', "$dir/bin/.editorconfig" or die;
+  print {$fh} "[*.pl]\nmax_line_length = 10\n";
   my $script = File::Spec->rel2abs('script/perlier');
   my $cwd = Cwd::getcwd();
   chdir $dir or die;
@@ -107,6 +108,70 @@ is(
     [$out, $status, $kept],
     ["f(\n  aaaa,\n  bbbbb,\n);\n", 0, $code],
     '--stdin-filepath: as if the code were that file; an ignored one stays',
+  );
+}
+
+{
+  # The line width: --print-width, else PERLIER_PRINT_WIDTH, else
+  # .editorconfig, else 80
+  my $d = Cwd::abs_path(tempdir(CLEANUP => 1));
+  my $put = sub ($path, $text) {
+    make_path("$d/$path" =~ s{/[^/]+\z}{}r);
+    open my $fh, '>', "$d/$path" or die;
+    print {$fh} $text;
+  };
+  $put->('.editorconfig', "root = true\n[*]\nmax_line_length = 30\n");
+  my $code =
+    "my \$x = f(aaaa, bbbbbbbbbb, cccccccccc) + g(dddddddddd, eeeeeeeeee);\n";
+  my $run = sub (@args) {
+    run3 [$^X, 'script/perlier', '--stdin-filepath', "$d/x.pl", @args],
+      \$code,
+      \my $out;
+    return $out;
+  };
+  my @got = ($run->(), $run->('--print-width', 40));
+  {
+    local $ENV{PERLIER_PRINT_WIDTH} = 20;
+    push @got, $run->(), $run->('--print-width', 40), $run->('--no-config');
+  }
+  push @got, $run->('--no-config');
+  # Each width lays the code out differently
+  my %at = map {
+    (
+      $_ => (Perlier->new(print_width => $_, verify => 0)->format_text(
+        $code,
+      ))[0],
+    );
+  } 20, 30, 40, 80;
+  is(
+    [@got, scalar keys %{{ reverse %at }}],
+    [@at{30, 40, 20, 40, 20, 80}, 4],
+    'command line, environment, .editorconfig, default; --no-config ' .
+      'skips .editorconfig',
+  );
+
+  # .prettierrc and .perlierrc that set what perlier used to read: one
+  # warning per run, however many files they cover
+  $put->('old/.perlierrc', "tabWidth: 4\n");
+  $put->('old/sub/.prettierrc', "printWidth: 100\n");
+  $put->('js/.prettierrc', "semi: false\n");
+  $put->($_, "f(1);\n") for qw(old/a.pl old/sub/b.pl js/c.pl);
+  my $warning =
+    "[warn] $d/old/sub/.prettierrc: perlier no longer reads this file; " .
+    'the line width comes from max_line_length in .editorconfig, or ' .
+    "--print-width\n";
+  my $report = sub (@args) {
+    run3 [$^X, 'script/perlier', @args], \"f(1);\n", \my $out, \my $err;
+    return [$err, $? >> 8];
+  };
+  is(
+    [
+      $report->('--check', "$d/old/sub/b.pl", "$d/old/a.pl", "$d/js/c.pl"),
+      $report->('--stdin-filepath', "$d/old/sub/b.pl"),
+      $report->('--check', "$d/js/c.pl"),
+      $report->('--check', '--no-config', "$d/old"),
+    ],
+    [[$warning, 0], [$warning, 0], ['', 0], ['', 0]],
   );
 }
 

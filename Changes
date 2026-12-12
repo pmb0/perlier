@@ -2,6 +2,16 @@ Revision history for Perlier
 
 {{$NEXT}}
 
+    - .prettierrc and .perlierrc are no longer read, in any form, nor
+      their overrides and perlier's includePaths. The line width, the one
+      setting left, comes from --print-width, else the environment
+      variable PERLIER_PRINT_WIDTH, else max_line_length in .editorconfig
+      (the nearest file first, up to root = true, the last matching
+      section winning; off means the default), else 80. A .prettierrc or
+      .perlierrc above a formatted file that sets one of the old options
+      gets one warning per run. --no-config now skips .editorconfig.
+      Modules outside lib, t/lib and the directory a package name points
+      to come from -I or PERL5LIB. YAML::PP is no longer needed.
     - The layout options tabWidth, useTabs, trailingComma, bracketSpacing
       and endOfLine are gone, as are --tab-width, --use-tabs,
       --trailing-comma, --no-bracket-spacing, --end-of-line and the
