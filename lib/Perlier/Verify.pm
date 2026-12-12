@@ -39,8 +39,12 @@ sub differences ($self, $text, $out, $bytes, $out_bytes) {
   }
 
   my ($ok_a, $dep_a) = $self->deparse($bytes);
-  return "original does not compile, cannot verify: " . (split /\n/, $dep_a)[0]
-    if !$ok_a;
+  if (!$ok_a) {
+    my $why = (split /\n/, $dep_a)[0];
+    return $self->compiles($bytes)
+      ? "B::Deparse fails on the original, cannot verify: $why"
+      : "original does not compile, cannot verify: $why";
+  }
   my ($ok_b, $dep_b) = $self->deparse($out_bytes);
   return 'formatted code does not compile' if !$ok_b;
   return 'op tree differs' if $dep_a ne $dep_b;
@@ -76,6 +80,12 @@ sub _opaque_parts ($root) {
 # subs B::Deparse picks by file agree. That name is the file's own path, and
 # $0 too, so code that finds its way from there (FindBin, use lib
 # dirname(__FILE__)) compiles as when run.
+sub compiles ($self, $bytes) {
+  my @cmd = ($^X, (map { "-I$_" } @{$self->{inc}}), '-c', '-');
+  run3 \@cmd, \$bytes, \my $out, \my $err;
+  return $? == 0;
+}
+
 sub deparse ($self, $bytes) {
   # B::Deparse lists stubs in hash order: make it the same for both runs
   local $ENV{PERL_HASH_SEED} = 0;
@@ -89,7 +99,10 @@ sub deparse ($self, $bytes) {
         ($file =~ /["\n]/ ? "\n" : qq{\n#line 1 "$file"\n});
   my @cmd = ($^X, (map { "-I$_" } @{$self->{inc}}), '-MO=Deparse,-p', '-');
   run3 \@cmd, \"$prelude$bytes", \my $dep, \my $err;
-  return $? == 0 ? (!!1, $dep) : (!!0, $err);
+  return (!!0, $err) if $?;
+  # `use re 'debug'` keeps the address of its regex engine in %^H
+  $dep =~ s/(\$\^H\{'regcomp'\} = )'\d+'/$1'ADDRESS'/g;
+  return (!!1, $dep);
 }
 
 1;

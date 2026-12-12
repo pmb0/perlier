@@ -19,7 +19,8 @@ use Perlier::Doc qw(:all);
 # node with a comment as a direct child is printed generically, which
 # keeps the comment where it was relative to its neighbours.
 my %COMMENT_AWARE = map { $_ => 1 } qw(
-  source_file block function_call_expression method_call_expression
+  source_file block block_statement function_call_expression
+  method_call_expression
   anonymous_array_expression anonymous_hash_expression
   parenthesized_expression signature binary_expression
   lowprec_logical_expression equality_expression relational_expression
@@ -355,12 +356,13 @@ sub _heredoc_balance ($n) {
 
 # Statement lists of a file or block: one statement per line, at most one
 # blank line kept between them, comments attached to the line they were on.
-sub statements ($self, $n) {
+sub statements ($self, $n, %opt) {
   my @kids = kids($n);
   if ($n->type ne 'source_file') {
     shift @kids if @kids && is_tok($kids[0], '{');
     pop @kids if @kids && $kids[-1]->type eq '}';
   }
+  shift @kids if $opt{skip_first_comment};
   my @items; # { doc, first, last, kind }
   my $ignore_next = !!0;
   my $i = 0;
@@ -542,23 +544,39 @@ sub block ($self, $n, $mode, %opt) {
   my $open = @inner > 1 && is_tok($inner[0], ';') ? '{;' : '{';
   shift @inner if $open eq '{;';
   my @stmts = grep { $_->is_named } @inner;
+  my $hash =
+    @stmts == 1 &&
+    $stmts[0]->type eq 'block_statement' &&
+    _maybe_hash($stmts[0]);
   my $one =
     @stmts == 1 &&
-    $stmts[0]->type eq 'expression_statement' &&
+    ($stmts[0]->type eq 'expression_statement' || $hash) &&
     !grep { $_->type eq 'comment' } @inner;
   if ($mode ne 'always' && $one && !$opt{break}) {
     my $semi = grep { is_tok($_, ';') } @inner;
     # sub { { a => 1 } }: a semicolon after the hash would read as a block's
     $mode = 'flat_keep'
-      if (kids($stmts[0]))[0]->type eq 'anonymous_hash_expression';
+      if $hash || (kids($stmts[0]))[0]->type eq 'anonymous_hash_expression';
     my $stmt = $self->fmt($stmts[0]);
     my $end = $mode eq 'flat_keep' ? ($semi ? ';' : '') : if_break(';', '');
     return group([$open, indent([line(), $stmt, $end]), line(), '}']);
   }
   die { unformattable => 'block starting with ;' } if $open eq '{;';
-  my $body = $self->statements($n);
+  # A comment on the line of `{` stays there: `## no critic` applies to the
+  # line it is on
+  my ($brace) = grep { is_tok($_, '{') } @kids;
+  my $first = $inner[0];
+  my $brace_comment =
+    $brace &&
+    $first->type eq 'comment' &&
+    $first->start_row == $brace->start_row;
+  my @head = ('{');
+  push @head, line_suffix(' ' . $first->text) if $brace_comment;
+  return group([@head, hardline(), '}'], break => !!1)
+    if $brace_comment && @inner == 1;
+  my $body = $self->statements($n, skip_first_comment => $brace_comment);
   return group(
-    ['{', indent([hardline(), $body]), hardline(), '}'],
+    [@head, indent([hardline(), $body]), hardline(), '}'],
     break => !!1,
   );
 }
@@ -567,8 +585,25 @@ $PRINTER{block} = sub ($self, $n) { $self->block($n, 'always') };
 # In a dereference, `{ EXPR }` may be what perl takes for an anonymous hash
 # (`%{ { __PACKAGE__->fields } }`): a semicolon would break it.
 $PRINTER{block_statement} = sub ($self, $n) {
-  return $self->block($n, _in_deref_block($n) ? 'flat_keep' : 'always');
+  return $self->block(
+    $n,
+    _in_deref_block($n) || _maybe_hash($n) ? 'flat_keep' : 'always',
+  );
 };
+
+my %HASH_LIKE = map { $_ => 1 } qw(list_expression hash hash_deref_expression);
+
+# `{ $_->%{qw(a b)}, c => 1 }` in map: the grammar reads a block, perl may
+# read a hash. Without any semicolon both read the same, so none is added.
+sub _maybe_hash ($n) {
+  my @inner = grep { $_->is_named } kids($n);
+  return !!0
+    if grep({ is_tok($_, ';') } kids($n)) ||
+      @inner != 1 ||
+      $inner[0]->type ne 'expression_statement';
+  my ($expr) = grep { $_->is_named } kids($inner[0]);
+  return !!($expr && $HASH_LIKE{$expr->type});
+}
 
 sub _in_deref_block ($n) {
   my $block = $n->parent;

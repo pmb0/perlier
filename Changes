@@ -2,6 +2,15 @@ Revision history for Perlier
 
 {{$NEXT}}
 
+    - A comment after { stays on that line, so `## no critic` keeps
+      applying to it.
+    - A bare block with comments inside is laid out like any block; it
+      collapsed onto few lines before.
+    - map { { ... } }: no semicolon goes into what perl may read as a hash.
+    - use re 'debug' no longer gets a file refused.
+    - A file B::Deparse cannot read is refused with that reason, not as
+      code that does not compile.
+
     - Files listed in .perlierignore or .gitignore are skipped, as Prettier
       does with .prettierignore; --ignore-path names other files.
 

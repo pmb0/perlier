@@ -46,40 +46,31 @@ is([$out, $again, $checked], [
 ]);
 
 {
-# .gitignore and .perlierignore of the working directory
-open my $fh, '>', "$dir/.perlierignore" or
-  die; print {$fh} "/lib/B/\n"; open $fh, '>', "$dir/.gitignore" or
-  die; print {$fh} "*.psgi\n"; my $script = File::Spec->rel2abs(
-  'script/perlier',
-); my $cwd = Cwd::getcwd(); chdir $dir or die; run3 [
-  $^X,
-  $script,
-  '--check',
-  '.',
-  'lib/B/C.pm',
-],
-  undef,
-  \my $out,
-  \my $err; run3 [
-  $^X,
-  $script,
-  '--check',
-  '--ignore-path',
-  '.perlierignore',
-  'app.psgi',
-],
-  undef,
-  \my $only_git,
-  \my $err2; chdir $cwd or die; is(
-  [$err, $err2],
-  [
-    "[warn] ./bin/run.pl\n[warn] ./t/a.t\n" .
-      "[warn] Code style issues found in 2 files. Run perlier --write to fix.\n",
-    "[warn] app.psgi\n" .
-      "[warn] Code style issues found in the above file. Run perlier --write to fix.\n",
-  ],
-  'ignored files are skipped, also when named',
-); }
+  # .gitignore and .perlierignore of the working directory
+  open my $fh, '>', "$dir/.perlierignore" or die;
+  print {$fh} "/lib/B/\n";
+  open $fh, '>', "$dir/.gitignore" or die;
+  print {$fh} "*.psgi\n";
+  my $script = File::Spec->rel2abs('script/perlier');
+  my $cwd = Cwd::getcwd();
+  chdir $dir or die;
+  run3 [$^X, $script, '--check', '.', 'lib/B/C.pm'], undef, \my $out, \my $err;
+  run3 [$^X, $script, '--check', '--ignore-path', '.perlierignore', 'app.psgi'],
+    undef,
+    \my $only_git,
+    \my $err2;
+  chdir $cwd or die;
+  is(
+    [$err, $err2],
+    [
+      "[warn] ./bin/run.pl\n[warn] ./t/a.t\n" .
+        "[warn] Code style issues found in 2 files. Run perlier --write to fix.\n",
+      "[warn] app.psgi\n" .
+        "[warn] Code style issues found in the above file. Run perlier --write to fix.\n",
+    ],
+    'ignored files are skipped, also when named',
+  );
+}
 
 run3 [$^X, 'script/perlier', '--version'], undef, \my $version;
 is($version, "$Perlier::VERSION\n", '--version');

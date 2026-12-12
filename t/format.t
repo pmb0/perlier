@@ -137,6 +137,40 @@ my @cases = (
     my $y = 2;
     OUT
 
+  ['a bare block with a comment line', <<~'IN', <<~'OUT'],
+    {
+      my $x;
+      # c
+      my $y;
+    }
+    IN
+    {
+      my $x;
+      # c
+      my $y;
+    }
+    OUT
+
+  ['a comment after { stays on its line', <<~'IN', <<~'OUT'],
+    sub f {    ## no critic (RequireArgUnpacking)
+      return @_;
+    }
+    sub g { # nothing yet
+    }
+    IN
+    sub f { ## no critic (RequireArgUnpacking)
+      return @_;
+    }
+    sub g { # nothing yet
+    }
+    OUT
+
+  ['map { { ... } }: perl may read a hash, so no semicolon goes in', <<~'IN', <<~'OUT'],
+    my @x = map { { $_->%*, c => 1 } } @l;
+    IN
+    my @x = map { { $_->%*, c => 1 } } @l;
+    OUT
+
   ['comments inside a list', <<~'IN', <<~'OUT'],
     my @l = (
       1, # one
