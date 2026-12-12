@@ -14,7 +14,8 @@ An opinionated code formatter for Perl, in the spirit of
 [Prettier](https://prettier.io). However the code was laid out before, the
 result is the same: nothing to discuss in code review, no `.perltidyrc` to
 agree on. The one exception is Prettier's too: a hash you break after its
-opening brace or parenthesis keeps one key per line.
+opening brace or parenthesis keeps one key per line; a call's arguments
+do not.
 
 ```diff
 -my %user=(name=>$u->name,"roles"=>[map {$_->name} $u->roles],
@@ -123,15 +124,6 @@ environment variable `PERLIER_PRINT_WIDTH`, else `max_line_length` in
 `.editorconfig`, else 80. A formatter that wraps lines needs a
 width; any other option would bring back the debates a formatter is
 meant to end ([Prettier's rationale](https://prettier.io/docs/option-philosophy)).
-
-As in Prettier, `--range-start` and `--range-end` format only the
-statements a range touches, for editors: offsets count characters, and
-the rest of the file stays byte for byte. Where a range starts, its
-indentation stays as written, tabs included (as wide as `tab_width` in
-`.editorconfig`, else a numeric `indent_size`, else 2); levels inside it
-are two spaces. Given more than once, as pairs,
-they format several ranges in one run. From Perl, it is the `range`
-option of `format_source`: `range => [[$start, $end], ...]`.
 
 ## Examples
 
@@ -377,8 +369,7 @@ out the same, however it was written. And it proves every change, while
 perltidy's documentation shows options that turn valid code into a
 syntax error.
 
-To switch, format the project in one commit and list it in
-`.git-blame-ignore-revs`, so that `git blame` skips it.
+Switching takes one commit: see [Adopting perlier](#adopting-perlier).
 
 <details>
 <summary>The same code, written two ways</summary>
@@ -476,7 +467,10 @@ GitLab caches only paths inside the project, hence `--cache-location`.
 </details>
 
 Editors pipe the buffer through `perlier --stdin-filepath PATH`, which
-formats it with the line width and ignore files of PATH.
+formats it with the line width and ignore files of PATH. As in Prettier,
+`--range-start` and `--range-end` format only the statements a range
+touches, so an editor can format just the lines you changed; the rest of
+the file stays byte for byte.
 
 <details>
 <summary>VS Code</summary>
