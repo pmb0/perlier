@@ -38,6 +38,13 @@ Revision history for Perlier
       Numbers keep their quotes: '1' and 1 differ in a list.
     - As Prettier: a key whose value is an operator chain that does not
       fit breaks after =>, before the chain itself breaks.
+    - `print <<E` with its `;` below the terminator lost the heredoc: the
+      `;` joined the terminator line (refused, never written). Such a
+      statement is kept as written.
+    - Spaces at the end of a comment no longer make perlier refuse the
+      file; they go, as in Prettier.
+    - A refusal names the compile error, not deprecation warnings that
+      loaded modules print before it.
     - Bare v-strings such as 1.0.0 stay as written: they became 1.0 . 0,
       a different value. `print $fh -1` keeps its filehandle instead of
       being refused.

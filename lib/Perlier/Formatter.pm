@@ -496,10 +496,25 @@ sub statements ($self, $n, %opt) {
         $last = $kids[$i++];
         $pending-- if $last->type eq 'heredoc_content';
       }
+      # Its `;` below the terminator, which the grammar puts after the body
+      $last = $kids[$i++] if $i < @kids && is_tok($kids[$i], ';');
       push @items, {
         doc => [$self->verbatim($k, $last, 'heredoc')],
         first => $k,
         last => $last,
+        kind => 'stmt',
+        semi => !!1,
+      };
+      $ignore_next = !!0;
+      next;
+    }
+    # A statement that goes on after a body, as `print <<E` with its `;`
+    # below the terminator: moved, the rest would join the terminator line
+    if ($bodies) {
+      push @items, {
+        doc => [$self->verbatim($k, $k, 'heredoc')],
+        first => $k,
+        last => $k,
         kind => 'stmt',
         semi => !!1,
       };

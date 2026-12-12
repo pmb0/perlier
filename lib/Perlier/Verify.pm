@@ -21,6 +21,10 @@ no warnings qw(experimental::signatures);
 use File::Spec;
 use Config ();
 use IPC::Run3 qw(run3);
+use List::Util ();
+
+# Lines of warnings, plain or from a logger, before a compile error
+my $WARNING = qr/\b(?:is deprecated|is experimental)\b|\A\[[^\]]*\] /;
 
 sub new ($class, %opt) {
   return bless { %opt }, $class;
@@ -46,8 +50,11 @@ sub differences ($self, $text, $out, $bytes, $out_bytes) {
   s/\b__LINE__\b/0/g for $bytes, $out_bytes;
   my ($ok_a, $dep_a) = $self->deparse($bytes);
   if (!$ok_a) {
+    # The error, not the warnings of the modules loaded before it
+    my @lines = grep { /\S/ } split /\n/, $dep_a;
+    my $error = List::Util::first { $lines[$_] !~ $WARNING } 0 .. $#lines;
     my $why = join ' ',
-      grep { defined($_) && /\S/ } (split /\n/, $dep_a)[0 .. 2];
+      grep { defined } @lines[($error // 0) .. ($error // 0) + 2];
     # Which directories perl searched is longer than useful
     $why =~ s/ \(\@INC (?:entries checked|contains):.*?\)(?= at )//;
     return $self->compiles($bytes)
@@ -205,8 +212,10 @@ sub _opaque_parts ($root) {
     $parts{errors}++ if $t eq 'ERROR' || $n->is_missing;
     if (exists $parts{$t} && ref $parts{$t}) {
       # Line endings are endOfLine's to choose; deparse checks those that
-      # matter, in heredocs
-      push @{$parts{$t}}, $n->text =~ s/\r(?=\n|\z)//gr;
+      # matter, in heredocs. Spaces ending a comment go, as in Prettier.
+      my $text = $n->text =~ s/\r(?=\n|\z)//gr;
+      $text =~ s/[ \t]+\z// if $t eq 'comment';
+      push @{$parts{$t}}, $text;
       next;
     }
     unshift @todo, $n->child_nodes;

@@ -589,6 +589,20 @@ my @cases = (
     1;
     OUT
 
+  ['a statement that goes on after a heredoc body stays as written', <<~'IN', <<~'OUT'],
+    print <<"E"
+     a
+    E
+        ;
+    exit  1;
+    IN
+    print <<"E"
+     a
+    E
+        ;
+    exit 1;
+    OUT
+
   ['quotes go from names before =>, as Prettier does', <<~'IN', <<~'OUT'],
     my %h = ('foo' => 1, "bar" => 2, 'a-b' => 3, '1' => 4, "$v" => 5);
     IN
@@ -769,6 +783,19 @@ subtest verification => sub {
     $missing->reason,
     qr/\Aoriginal does not compile, cannot verify: Can't locate No\/Such\/Module\.pm in \@INC \(you may need .*\) at /,
     'and is reported without the directories searched',
+  );
+  like(
+    $verified->format_source(
+      "BEGIN { warn qq{Smartmatch is deprecated at X line 1.\\n} }\n" .
+        "use No::Such::Module;\nmy \$y = \$x-1;\n",
+    )->reason,
+    qr/\Aoriginal does not compile, cannot verify: Can't locate No/,
+    'the reason is the error, not a warning before it',
+  );
+  is(
+    $verified->format_source("f(1);   # c  \n")->status,
+    'formatted',
+    'spaces that end a comment may go',
   );
 };
 
