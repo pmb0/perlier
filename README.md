@@ -1,6 +1,9 @@
 # perlier
 
 [![CI](https://github.com/pmb0/perlier/actions/workflows/ci.yml/badge.svg)](https://github.com/pmb0/perlier/actions/workflows/ci.yml)
+[![CPAN](https://img.shields.io/cpan/v/Perlier?label=CPAN)](https://metacpan.org/dist/Perlier)
+[![Perl](https://img.shields.io/badge/perl-5.26%2B-39457E)](#install)
+[![License](https://img.shields.io/cpan/l/Perlier)](LICENSE)
 
 An opinionated code formatter for Perl, in the spirit of
 [Prettier](https://prettier.io). However the code was laid out before, the
