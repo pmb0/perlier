@@ -266,7 +266,7 @@ my @adults = grep {$_->age>=18}
 perlier:
 
 ```perl
-sub name ($self) {
+sub name($self) {
   return $self->{name};
 }
 my @adults = grep { $_->age >= 18 } @people;

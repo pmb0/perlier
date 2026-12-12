@@ -2,6 +2,10 @@ Revision history for Perlier
 
 {{$NEXT}}
 
+    - As Prettier: the signature or prototype of a named sub or method
+      follows its name, `sub add($x, $y)`, `sub f($$)`; an anonymous sub
+      keeps the space, `sub ($x)`. A declaration without a body, `sub
+      f($$);`, no longer gets a space before its semicolon.
     - A double-quoted string that interpolates and escapes nothing gets
       single quotes, as Perl::Critic asks: "abc" becomes 'abc'. The fast
       verification compares such strings by value, so files that only

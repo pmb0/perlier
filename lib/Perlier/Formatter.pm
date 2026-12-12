@@ -1925,18 +1925,23 @@ $PRINTER{expression_statement} = sub ($self, $n) {
 # Signature (or prototype) and attributes after `sub`/`sub NAME`.
 sub _sub_parts ($self, $n, $mode, %opt) {
   my @out;
+  my $gap = ' ';
   for my $k (kids($n)) {
     my $t = $k->type;
     if    ($t eq 'block')     { push @out, ' ', $self->block($k, $mode, %opt) }
     elsif ($t eq 'signature') {
       # A hugged sub keeps its signature on the line, like Prettier's
       # parameters of a hugged function: if it does not fit, nothing is hugged.
-      push @out, ' ', $opt{break} ? flat_doc($self->fmt($k)) : $self->fmt($k);
+      push @out, $gap, $opt{break} ? flat_doc($self->fmt($k)) : $self->fmt($k);
     }
     elsif (!@out && !$k->is_named) { push @out, $k->text }    # sub, method
     elsif (is_tok($k, ':'))   { push @out, ' :' }
+    elsif (is_tok($k, ';'))   { push @out, ';' }    # sub f($$);
     elsif ($t eq 'attrlist')  { push @out, $k->text }
-    else                      { push @out, ' ', $self->fmt($k) }
+    else                      { push @out, $gap, $self->fmt($k) }
+    # As Prettier's function add(x) and function (x): the parameters of a
+    # named sub follow its name, those of an anonymous one a space
+    $gap = $t eq 'bareword' ? '' : ' ';
   }
   return \@out;
 }

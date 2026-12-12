@@ -649,10 +649,26 @@ my @cases = (
     }
     class Foo :isa(Bar) {
       field $x :param = 1;
-      method m ($y) {
+      method m($y) {
         $y;
       }
     }
+    OUT
+
+  ['parameters follow the name of a sub, a space after an anonymous sub', <<~'IN', <<~'OUT'],
+    sub add ($x, $y) { $x + $y }
+    sub f ($$);
+    my sub g :lvalue ($z) { $z }
+    my $h = sub($x) { $x };
+    IN
+    sub add($x, $y) {
+      $x + $y;
+    }
+    sub f($$);
+    my sub g :lvalue ($z) {
+      $z;
+    }
+    my $h = sub ($x) { $x };
     OUT
 
   ['a list trailing comma is dropped where the enclosing list adds one', <<~'IN', <<~'OUT'],
