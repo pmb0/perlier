@@ -2,12 +2,12 @@ Revision history for Perlier
 
 {{$NEXT}}
 
-    - --range-start and --range-end, as in Prettier, and the range option
-      of format_source and format_text: only the statements a range of
-      characters touches are formatted, at their line's indentation; the
-      rest of the file stays byte for byte. Both may be given more than
-      once, as pairs, for several ranges in one run. The result is verified
-      as a whole, and a statement that fails stays as written, with a
+    - --range-start and --range-end, as in Prettier, and the range option of
+      format_source and format_text: only the statements a range of characters
+      touches are formatted, at their line's indentation, its tabs or spaces
+      as written; the rest of the file stays byte for byte. Both may be given
+      more than once, as pairs, for several ranges in one run. The result is
+      verified as a whole, and a statement that fails stays as written, with a
       warning.
     - A file that fails verification is no longer refused as a whole: the
       statements that fail, found by bisection, are left as written, the rest

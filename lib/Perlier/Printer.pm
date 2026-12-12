@@ -16,14 +16,22 @@ our @EXPORT_OK = qw(print_doc);
 use constant { FLAT => 0, BREAK => 1 };
 
 # Options: width, tab_width (one indentation level, and a tab's width),
-# use_tabs (indent with tabs), indent (of the doc's lines), column (where
-# its first line starts; the indent by default)
+# use_tabs (indent with tabs), indent (of the doc's lines, in columns),
+# lead (the whitespace that makes that indent, as written; else it is made
+# as any other), column (where its first line starts; the indent by
+# default)
 sub print_doc($doc, %opt) {
   my $width = $opt{width} // 80;
   my $step = $opt{tab_width} // 2;
-  my $margin = $opt{use_tabs}
+  my $levels = $opt{use_tabs}
     ? sub ($n) { "\t" x ($n / $step) }
     : sub ($n) { ' ' x $n };
+  my $base = $opt{indent} // 0;
+  my $margin = defined $opt{lead}
+    ? sub ($n) {
+      $n < $base ? $levels->($n) : $opt{lead} . $levels->($n - $base);
+    }
+    : $levels;
   _propagate_breaks($doc);
 
   my @out;

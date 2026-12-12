@@ -536,7 +536,8 @@ the file) touches, as Prettier's options of those names; the rest of the
 file stays byte for byte. Offsets count characters (Unicode
 code points) of the decoded file. A range is widened to whole statements
 of the innermost block that holds it, and each is printed at the
-indentation of the line it starts on. The result is verified as a whole;
+indentation of the line it starts on, whose whitespace stays as written,
+tabs or spaces. The result is verified as a whole;
 a statement that cannot be proven stays as written, with a warning.
 
 Both may be given more than once, as pairs: the n-th C<--range-start>

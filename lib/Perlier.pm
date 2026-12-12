@@ -97,7 +97,8 @@ sub _format($self, $text, $root, $keep) {
 
 # Formats only the statements of @$units (see _range) in place: each run
 # of them in one list, from where the first starts to where the last ends,
-# at the indentation of the line it starts on. The rest of the text stays
+# at the indentation of the line it starts on, made of that line's
+# whitespace as written. The rest of the text stays
 # as it is, and so do its line endings.
 sub _format_range($self, $text, $root, $units, $keep) {
   my @runs;
@@ -140,6 +141,7 @@ sub _format_range($self, $text, $root, $units, $keep) {
     my $printed = $self->_print(
       $doc,
       indent => $self->_columns($lead),
+      lead => $lead,
       column => $self->_columns($before),
     );
     push @edits, [$start, $span->{end}, _line_endings($printed, $text, 'auto')];
@@ -765,7 +767,8 @@ ranges are a list of such pairs, C<< range => [[$start, $end], ...] >>, all
 into the text as given; the statements any of them touches are
 formatted, those of overlapping ranges together. A range is
 widened to whole statements of the innermost block that holds it, each
-printed at the indentation of the line it starts on; the rest of the text
+printed at the indentation of the line it starts on, with that line's
+whitespace as written, tabs or spaces; the rest of the text
 stays byte for byte. The result is verified as a whole.
 
 =head2 format_text

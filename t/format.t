@@ -1807,6 +1807,23 @@ subtest 'a range: only the statements it touches' => sub {
     'perlier-ignore holds in a range, a heredoc keeps its \r\n, ' .
       'a position next to a range touches what it touches alone',
   );
+
+  # The indentation a run starts at stays as written; levels inside it are
+  # made as configured
+  my $tabbed =
+    "sub f {\n\tmy \$y  =  [1,2];\n\tif (\$y) { g( \$y ); h() }\n}\n";
+  my $odd = "sub f {\n   if (\$y) { g( \$y ); h() }\n}\n";
+  is(
+    [
+      $at->($tabbed, [10, 30]),
+      (Perlier->new(use_tabs => 1)->format_text($odd, range => [12, 12]))[0],
+    ],
+    [
+      "sub f {\n\tmy \$y = [1, 2];\n\tif (\$y) {\n\t  g(\$y);\n\t  h();\n\t}\n}\n",
+      "sub f {\n   if (\$y) {\n   \tg(\$y);\n   \th();\n   }\n}\n",
+    ],
+    'tabs before a run stay tabs, spaces stay spaces',
+  );
   is(
     ($perlier->format_text("my \$s=\"ä\";\nmy  \$x=1;\n", range => [
       11,
