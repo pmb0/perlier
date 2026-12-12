@@ -377,6 +377,16 @@ sub _heredoc_positions ($root) {
   return \%at;
 }
 
+sub _holds_own_body ($stmt) {
+  my @todo = $stmt->child_nodes;
+  while (my $x = shift @todo) {
+    return !!1 if $x->type eq 'heredoc_content';
+    # A block's bodies belong to its statements
+    push @todo, $x->child_nodes if $x->type !~ /^(?:block|indirect_object)$/;
+  }
+  return !!0;
+}
+
 sub _heredoc_balance ($self, $n) {
   my ($from, $to) = ($n->start_char, $n->end_char);
   return map {
@@ -516,8 +526,9 @@ sub statements ($self, $n, %opt) {
       next;
     }
     # A statement that goes on after a body, as `print <<E` with its `;`
-    # below the terminator: moved, the rest would join the terminator line
-    if ($bodies) {
+    # below the terminator: moved, the rest would join the terminator line.
+    # Bodies in statements of a block inside are those statements' own.
+    if ($bodies && _holds_own_body($k)) {
       push @items, {
         doc => [$self->verbatim($k, $k, 'heredoc')],
         first => $k,
@@ -759,11 +770,17 @@ my %CHAIN = map { $_ => 1 } qw(
 );
 
 # As Prettier's quoteProps "as-needed": => quotes a name on its left, so
-# quotes around one go. Not around numbers: '1' is a string, 1 is not, which
-# a list shows, as in JSON. __END__ and __DATA__ would end the code to the
-# grammar.
+# quotes around one go. Only in hashes, as Prettier only in objects: the
+# first argument of a call, `it 'works' => sub {...}`, is a string. Not
+# around numbers: '1' is a string, 1 is not, which a list shows, as in
+# JSON. __END__ and __DATA__ would end the code to the grammar.
 sub _bare_key ($n) {
   return undef if $n->type !~ /\A(?:interpolated_)?string_literal\z/;
+  my $list = $n->parent;
+  my $holder = $list && $list->type eq 'list_expression' && $list->parent;
+  return undef
+    if !$holder ||
+      $holder->type !~ /\A(?:anonymous_hash|parenthesized)_expression\z/;
   my ($open, $content, $close) = $n->child_nodes;
   return undef
     if !$close ||
@@ -859,16 +876,11 @@ sub list_doc ($self, $open, $close, $nodes, %opt) {
   my $sp = $opt{spaced} ? ' ' : '';
   my @init = map { ($_, ', ') } @docs[0 .. $#docs - 1];
   my $hugged = $self->item_doc($items[-1], !!1);
-  # As Prettier's printArguments: a last item that must break, breaks the
-  # groups around too, which the alternatives would hide from them
-  return [
-    will_break($docs[-1]) ? break_parent() : (),
-    conditional_group(
-      [$open, $sp, @init, $docs[-1], $sp, $close],
-      [$open, $sp, @init, group($hugged, break => !!1), $sp, $close],
-      group([$open, indent([$pad, @body]), $pad, $close], break => !!1),
-    ),
-  ];
+  return conditional_group(
+    [$open, $sp, @init, $docs[-1], $sp, $close],
+    [$open, $sp, @init, group($hugged, break => !!1), $sp, $close],
+    group([$open, indent([$pad, @body]), $pad, $close], break => !!1),
+  );
 }
 
 # A list without delimiters after its head (`die`, `use Module`, `map
@@ -884,6 +896,9 @@ sub bare_list_doc ($self, $head, $nodes, %opt) {
       grep { @{$_->{leading}} || @{$_->{trailing}} } @items;
   return $head if !@items;
   my @docs = map { $self->item_doc($_) } @items;
+  # As Prettier's printArguments: an item before the last that must break
+  # puts all items below the head
+  my $forced = grep { will_break($_) } @docs[0 .. $#docs - 1];
   my $broken = sub (%opt) {
     my ($first, @rest) = @docs;
     return [$head, ' ', $first] if !@rest;
@@ -899,6 +914,11 @@ sub bare_list_doc ($self, $head, $nodes, %opt) {
     );
     return $beside
       if $SHORT{$items[0]{parts}[0]->type} || @{$items[0]{parts}} > 1;
+    my $below = group(
+      [$head, indent([line(), join_docs([',', line()], @docs)])],
+      break => !!1,
+    );
+    return $below if $forced;
     # A first item that would break leaves the rest hanging below its
     # closing line: then all items go below the head
     return conditional_group(
@@ -912,10 +932,7 @@ sub bare_list_doc ($self, $head, $nodes, %opt) {
           break => !!1,
         ),
       ],
-      group(
-        [$head, indent([line(), join_docs([',', line()], @docs)])],
-        break => !!1,
-      ),
+      $below,
     );
   };
   # map {...} LIST with a block that breaks: the flat alternatives below
@@ -985,19 +1002,11 @@ sub bare_list_doc ($self, $head, $nodes, %opt) {
   return $broken->() if !_hugs_last(@items);
   return $broken->() if grep { will_break($_) } @docs[0 .. $#docs - 1];
   my @init = map { ($_, ', ') } @docs[0 .. $#docs - 1];
-  return [
-    will_break($docs[-1]) ? break_parent() : (),
-    conditional_group(
-      [$head, ' ', @init, $docs[-1]],
-      [
-        $head,
-        ' ',
-        @init,
-        group($self->item_doc($items[-1], !!1), break => !!1),
-      ],
-      $broken->(break => !!1),
-    ),
-  ];
+  return conditional_group(
+    [$head, ' ', @init, $docs[-1]],
+    [$head, ' ', @init, group($self->item_doc($items[-1], !!1), break => !!1)],
+    $broken->(break => !!1),
+  );
 }
 
 # bless {...}, $class: the first item expands, the short rest follows its
@@ -1049,8 +1058,11 @@ sub _is_stage ($n) {
 # A stage's head (keyword and block or object) and the list it applies to.
 sub _stage ($self, $n) {
   my ($kw, $object, @rest) = kids($n);
+  # `stderr_of {...}`, `print {$fh}`: the grammar reads the braces after a
+  # name as an indirect object, which holds statements in the first
   my $doc =
-    $object->type eq 'block'
+    $object->type eq 'block' ||
+      grep({ $_->type =~ /_statement$/ } kids($object))
       ? $self->block($object, 'flat_keep')
       : $self->generic($object);
   return ([$self->generic_or_text($kw), ' ', $doc], \@rest);
@@ -1071,7 +1083,9 @@ sub stages ($self, $n) {
     # per line, like the list of a chain of stages
     my $l = $self->list_items(@$rest);
     return $self->bare_list_doc($head, $rest)
-      if @{$l->{items}} < 2 || @{$l->{dangling}} || grep { @{$_->{leading}} || @{$_->{trailing}} } @{$l->{items}};
+      if @{$l->{items}} < 2 ||
+        @{$l->{dangling}} ||
+        grep { @{$_->{leading}} || @{$_->{trailing}} } @{$l->{items}};
     my @docs = map { $self->item_doc($_) } @{$l->{items}};
     return conditional_group(
       [$head, ' ', join_docs(', ', @docs)],
@@ -1496,7 +1510,7 @@ sub postfix ($self, $n) {
   # when it was written broken
   return conditional_group(
     [$expr, ' ', $modifier],
-    [$expr, indent([hardline(), $modifier])],
+    [$expr, group(indent([hardline(), $modifier]))],
     [$expr, ' ', $modifier],
   );
 }

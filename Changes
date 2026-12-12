@@ -49,16 +49,24 @@ Revision history for Perlier
     - `EXPR if COND` whose list at the end breaks for its length puts the
       modifier after the closing line, `} if COND`, as it did already when
       the list broke for other reasons.
+    - A list, call or method chain that must break, as one holding such a
+      hash, breaks what holds it too, as Prettier's breakParent does; an
+      item before the last that must break puts all items below the
+      head. Both kept a second run from changing the first's result.
+    - A block after a name, stderr_of { ... }, breaks like any other
+      block instead of keeping its braces around broken contents.
     - The first -name key in braces, {-abc => 1}, no longer becomes
       { - abc => 1 }.
     - The operands of a chain below its key align, as after =.
-    - As Prettier's quoteProps "as-needed": 'name' => becomes name =>.
-      Numbers keep their quotes: '1' and 1 differ in a list.
+    - As Prettier's quoteProps "as-needed": 'name' => becomes name => in
+      hashes. Numbers keep their quotes: '1' and 1 differ in a list. Call
+      arguments too, as in it 'works' => sub {...}.
     - As Prettier: a key whose value is an operator chain that does not
       fit breaks after =>, before the chain itself breaks.
     - `print <<E` with its `;` below the terminator lost the heredoc: the
       `;` joined the terminator line (refused, never written). Such a
-      statement is kept as written.
+      statement is kept as written; statements around it, and blocks
+      that hold it, are formatted.
     - Spaces at the end of a comment no longer make perlier refuse the
       file; they go, as in Prettier.
     - A refusal names the compile error, not deprecation warnings that

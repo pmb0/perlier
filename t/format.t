@@ -720,6 +720,58 @@ my @cases = (
     } if !$c->{trace};
     OUT
 
+  ['an item that must break, before the last, puts all below the head', <<~'IN', <<~'OUT'],
+    is_deeply [f({
+      a => 1 })], [g(1), g(2)], 'n';
+    IN
+    is_deeply
+      [
+        f({
+          a => 1,
+        }),
+      ],
+      [g(1), g(2)],
+      'n';
+    OUT
+
+  ['a block after a name breaks like any block', <<~'IN', <<~'OUT'],
+    my $e = stderr_of { X->new(o => {@o})->run for 1 .. 2 };
+    IN
+    my $e = stderr_of {
+      X->new(o => { @o })->run for 1 .. 2
+    };
+    OUT
+
+  ['heredocs in nested blocks leave the blocks around formatted', <<~'IN', <<~'OUT'],
+    describe 'x' => sub {
+      my %h = (a   =>  1);
+      it 'y' => sub {
+        my $p = <<"E";
+    x
+    E
+        return   $p;
+      };
+    };
+    IN
+    describe 'x' => sub {
+      my %h = (a => 1);
+      it 'y' => sub {
+        my $p = <<"E";
+    x
+    E
+        return $p;
+      };
+    };
+    OUT
+
+  ['quotes go from keys of hashes only, not from arguments', <<~'IN', <<~'OUT'],
+    my %h = ('a' => 1);
+    f('a' => 1);
+    IN
+    my %h = (a => 1);
+    f('a' => 1);
+    OUT
+
   ['other modifiers too long for the line move below', <<~'IN', <<~'OUT'],
     $self->first->second_name_xyz if $flag_on;
     $x = 'a longer string here' . $o->n if $c;
@@ -864,9 +916,11 @@ subtest verification => sub {
   my $missing;
   is(
     # `$x-1` to `$x - 1`: spacing perl reads, so the code is compiled
-    warnings { $missing = $verified->format_source(
-      "use No::Such::Module;\nmy \$y = \$x-1;\n",
-    ); },
+    warnings {
+      $missing = $verified->format_source(
+        "use No::Such::Module;\nmy \$y = \$x-1;\n",
+      );
+    },
     [],
     'a short compile error warns about nothing',
   );

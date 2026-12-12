@@ -198,8 +198,12 @@ sub _propagate_breaks ($doc) {
         $brk = $d->{brk};
       } elsif ($t eq 'cgroup') {
         # Never marked broken from inside: the alternatives exist precisely
-        # to choose among layouts whose parts break.
-        $walk->($_) for @{$d->{states}};
+        # to choose among layouts whose parts break. But what holds it
+        # breaks when even the first alternative must, as Prettier's
+        # arguments and member chains add a breakParent then.
+        my ($first, @rest) = @{$d->{states}};
+        $brk = $walk->($first);
+        $walk->($_) for @rest;
       } elsif ($t eq 'if_break') {
         my $b = $walk->($d->{brk});
         my $f = $walk->($d->{flat});
