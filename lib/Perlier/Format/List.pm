@@ -11,8 +11,8 @@ no warnings qw(experimental::signatures);
 
 use Exporter 'import';
 our @EXPORT_OK = qw(
-  huggable_item block_like_braces ONE_PER_LINE ALL_BROKEN HUG_LAST HUG_FIRST
-  LEAD_BLOCK AFTER_CLOSING_LINE PLAIN
+  huggable_item block_like_braces ONE_PER_LINE HUG_LAST HUG_FIRST LEAD_BLOCK
+  AFTER_CLOSING_LINE PLAIN
 );
 
 use Perlier::Doc qw(:all);
@@ -274,7 +274,18 @@ sub list_doc($self, $open, $close, $nodes, %opt) {
   my $pad = $spaced ? line() : softline();
 
   my @docs = map { $self->item_doc($_) } @items;
-  my @body;
+  # A literal over several lines before the last item would leave the
+  # items after it hanging on its last line, as Prettier's literal lines
+  # break the list around them
+  my $multiline = grep { holds_multiline_literal($_) } @items[0 .. $#items - 1];
+  # What breaks the list itself, as any forced break: also its parents see
+  # it, as they see a hardline. Written broken, the list stays so, like
+  # ruff's magic trailing comma.
+  my @own = map { $_ ? break_parent() : () }
+    $opt{written_broken},
+    $opt{expanded},
+    $multiline;
+  my @body = @own;
   for my $i (0 .. $#items) {
     push @body, softline() if $i && $items[$i]{blank};
     push @body, map { [$_, hardline()] } @{$items[$i]{leading}};
@@ -285,20 +296,13 @@ sub list_doc($self, $open, $close, $nodes, %opt) {
     push @body, line() if $i < $#items;
   }
   push @body, map { [hardline(), $_] } @dangling;
-  # A literal over several lines before the last item would leave the
-  # items after it hanging on its last line, as Prettier's literal lines
-  # break the list around them
-  my $multiline = grep { holds_multiline_literal($_) } @items[0 .. $#items - 1];
   my $tactic = $self->list_tactic(
     $l,
     \@docs,
     may_hug => $opt{may_hug},
-    forced => $opt{expanded} || $opt{written_broken} || $multiline,
+    forced => will_break(\@own),
   );
-  my $broken = group(
-    [$open, indent([$pad, @body]), $pad, $close],
-    break => $tactic eq ALL_BROKEN,
-  );
+  my $broken = group([$open, indent([$pad, @body]), $pad, $close]);
   return $broken if $tactic ne HUG_LAST;
 
   my $sp = $spaced ? ' ' : '';
@@ -309,10 +313,12 @@ sub list_doc($self, $open, $close, $nodes, %opt) {
     variants => [
       [$open, $sp, @init, group($hugged, break => !!1), $sp, $close],
     ],
-    expanded => group(
-      [$open, indent([$pad, @body]), $pad, $close],
-      break => !!1,
-    ),
+    expanded => group([
+      $open,
+      indent([$pad, break_parent(), @body]),
+      $pad,
+      $close,
+    ]),
   );
 }
 
