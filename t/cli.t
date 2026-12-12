@@ -121,20 +121,21 @@ is(
     print {$fh} $text;
   };
   $put->('.editorconfig', "root = true\n[*]\nmax_line_length = 30\n");
+  $put->('plain/.editorconfig', "root = true\n");
   my $code =
     "my \$x = f(aaaa, bbbbbbbbbb, cccccccccc) + g(dddddddddd, eeeeeeeeee);\n";
-  my $run = sub (@args) {
-    run3 [$^X, 'script/perlier', '--stdin-filepath', "$d/x.pl", @args],
+  my $run = sub ($file, @args) {
+    run3 [$^X, 'script/perlier', '--stdin-filepath', "$d/$file", @args],
       \$code,
       \my $out;
     return $out;
   };
-  my @got = ($run->(), $run->('--print-width', 40));
+  my @got = ($run->('x.pl'), $run->('x.pl', '--print-width', 40));
   {
     local $ENV{PERLIER_PRINT_WIDTH} = 20;
-    push @got, $run->(), $run->('--print-width', 40), $run->('--no-config');
+    push @got, $run->('x.pl'), $run->('x.pl', '--print-width', 40);
   }
-  push @got, $run->('--no-config');
+  push @got, $run->('plain/x.pl');
   # Each width lays the code out differently
   my %at = map {
     (
@@ -145,9 +146,8 @@ is(
   } 20, 30, 40, 80;
   is(
     [@got, scalar keys %{{ reverse %at }}],
-    [@at{30, 40, 20, 40, 20, 80}, 4],
-    'command line, environment, .editorconfig, default; --no-config ' .
-      'skips .editorconfig',
+    [@at{30, 40, 20, 40, 80}, 4],
+    'command line, environment, .editorconfig, default',
   );
 
   # A tab a range keeps is as wide as .editorconfig has it: 24 columns with

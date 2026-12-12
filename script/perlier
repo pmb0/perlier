@@ -22,7 +22,6 @@ GetOptions(
   'range-start=i' => \my @range_starts,
   'range-end=i' => \my @range_ends,
   'write|w' => \$opt{write},
-  'config!' => \($opt{config} = 1),
   'cache!' => \($opt{cache} = 1),
   'cache-location=s' => \$opt{cache_location},
   'ignore-path=s' => \my @ignore_paths,
@@ -81,7 +80,6 @@ sub usage($code) {
 
     Config options:
 
-      --no-config              Do not read .editorconfig.
       --ignore-path <path>     A file with patterns of files to ignore, in
                                .gitignore's syntax. Multiple values are accepted.
                                Defaults to .gitignore and .perlierignore.
@@ -129,9 +127,7 @@ my %setup; # per line width, not per file
 sub setup_for($file) {
   my %o = defined $format{print_width}
     ? %format
-    : $opt{config}
-      ? %{Perlier::Config::for_file($file)}
-      : %{Perlier::Config::from_env()};
+    : %{Perlier::Config::for_file($file)};
   return $setup{$o{print_width} // ''} //= do {
     # Formatting the result again, to see it stays, costs as much as the
     # formatting: worth it where a report is the point, as in CI
@@ -153,9 +149,7 @@ sub job_for($file) {
       file => $file,
       setup => setup_for($file),
       # Only the whitespace a range keeps has tabs to measure
-      tab_width => $range && $opt{config}
-        ? Perlier::Config::tab_width($file)
-        : undef,
+      tab_width => $range ? Perlier::Config::tab_width($file) : undef,
     };
   };
   return $job || die "$file: $@";
@@ -561,10 +555,6 @@ Library path for compiling the code to verify it. F<lib> and F<t/lib> of
 the current directory are always searched, and so is the directory a
 module lies under by its package name: F<Foo/Bar.pm> with
 C<package Foo::Bar> under F<.>.
-
-=item --no-config
-
-Ignore F<.editorconfig>.
 
 =item --print-width N
 
