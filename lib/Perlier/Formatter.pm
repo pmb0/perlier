@@ -14,20 +14,15 @@ no warnings qw(experimental::signatures);
 # heredocs, some comments) keeps the original text of its statement.
 
 use Perlier::Doc qw(:all);
-use Perlier::Format::Node qw(kids is_tok last_row inside);
+use Perlier::Format::Node qw(kids is_tok inside);
 use Perlier::Format::Literal qw(%VERBATIM);
-use Perlier::Format::Call qw(is_call short_receiver);
-use Perlier::Format::Generic;
 use Perlier::Format::Statements qw(heredoc_positions);
-use Perlier::Format::Binary qw(return_value return_commented returned_by);
-use Perlier::Format::List;
-use Perlier::Format::BareList;
 
 # The rules for kinds of nodes, by topic; their methods are the formatter's
-use parent -norequire, qw(
+use parent qw(
   Perlier::Format::Statements Perlier::Format::Generic Perlier::Format::Literal
   Perlier::Format::Call Perlier::Format::Binary Perlier::Format::List
-  Perlier::Format::BareList
+  Perlier::Format::BareList Perlier::Format::Postfix
 );
 
 # Printers that place comments among their children themselves. Any other
@@ -99,6 +94,7 @@ my %PRINTER = (
   Perlier::Format::Binary::printers(),
   Perlier::Format::List::printers(),
   Perlier::Format::BareList::printers(),
+  Perlier::Format::Postfix::printers(),
 );
 
 # Alternative layouts format the same node again (a hugged last item, a
@@ -133,83 +129,6 @@ sub _fmt($self, $n) {
 sub has_printer($type) {
   return !!($PRINTER{$type} || $VERBATIM{$type});
 }
-
-# EXPR if COND: the modifier moves to the next line when it does not fit.
-sub postfix($self, $n) {
-  my @all = kids($n);
-  my @kids = grep { $_->type ne 'comment' } @all;
-  return $self->generic($n) if @kids != 3;
-  my ($e, $kw, $c) = @kids;
-  my $expr = $self->fmt($e);
-  # `$x = $y  ## no critic (...)` before `if`: the comment stays on the
-  # expression's line, where Perl::Critic applies it; the modifier follows
-  my @comments = grep { $_->type eq 'comment' } @all;
-  if (@comments) {
-    die { unformattable => 'comment after the modifier' }
-      if grep { $_->start_char > $kw->start_char } @comments;
-    my @after = map {
-      $_->start_row == last_row($e)
-        ? line_suffix(' ' . $_->text)
-        : indent([hardline(), $_->text])
-    } @comments;
-    return [
-      $expr,
-      @after,
-      break_parent(),
-      indent([hardline(), $kw->text, ' ', $self->fmt($c)]),
-    ];
-  }
-  # f($_) for LIST: the list breaks like one after a name
-  my $modifier =
-    $kw->text =~ /^for(?:each)?$/
-      ? $self->bare_list_doc($kw->text, [$c])
-      : [$kw->text, ' ', $self->fmt($c)];
-  return group([$expr, indent([line(), $modifier])]) if !_ends_in_list($e);
-  my $below = [$expr, group(indent([hardline(), $modifier]))];
-  # A modifier that must break goes below, as when it breaks for its length
-  return conditional_group($below, [$expr, ' ', $modifier])
-    if will_break($modifier);
-  # foo(sub {\n ...\n}) if COND: the modifier follows the closing line, also
-  # when the list breaks for its length. After anything else it goes below.
-  return conditional_group([$expr, ' ', $modifier], $below, [
-    $expr,
-    ' ',
-    $modifier,
-  ]);
-}
-
-# The statement ends in a list or block: itself, assigned, returned or as
-# the last argument of a name. Not when an operator chain or a method chain
-# too long for one line breaks before: there the modifier would hide at the
-# end of the last line.
-sub _ends_in_list($n) {
-  while (
-    $n->type =~
-    /^(?:assignment|return|ambiguous_function_call|list)_expression$/
-  ) {
-    # return (...)
-    return !!1
-      if $n->type eq 'return_expression' &&
-        (return_commented($n) || grep { returned_by($_) } return_value($n));
-    $n = (kids($n))[-1];
-  }
-  my $t = $n->type;
-  return !!1
-    if is_call($n) ||
-      $t eq 'quoted_word_list' ||
-      $t =~
-        /^(?:anonymous_(?:hash|array|subroutine)|coderef_call|parenthesized|do|eval)_expression$/;
-  return !!0 if $t ne 'method_call_expression' || !is_tok((kids($n))[-1], ')');
-  my $calls = 0;
-  for (; $n->type eq 'method_call_expression'; $n = (kids($n))[0]) {
-    $calls++;
-  }
-  return $calls <= (short_receiver($n) ? 3 : 2);
-}
-
-$PRINTER{postfix_conditional_expression} = \&postfix;
-$PRINTER{postfix_loop_expression} = \&postfix;
-$PRINTER{postfix_for_expression} = \&postfix;
 
 # --- declarations and control flow -----------------------------------------
 
