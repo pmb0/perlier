@@ -24,13 +24,16 @@ sub usage ($code) {
       --write    rewrite files in place
       --width    line width (default 80)
       -I dir     library path for compiling the code to verify it
+                 (lib and t/lib are always searched)
     A directory stands for its .pm, .pl, .t and .psgi files.
     A change perlier cannot prove equivalent is refused (exit 2).
     USAGE
   exit $code;
 }
 
-my $perlier = Perlier->new(width => $opt{width}, inc => $opt{inc});
+# Like prove -l: the project's own modules
+my @inc = (@{ $opt{inc} }, grep { -d } 'lib', 't/lib');
+my $perlier = Perlier->new(width => $opt{width}, inc => \@inc);
 my $exit = 0;
 for my $file (map { -d $_ ? perl_files($_) : $_ } @ARGV) {
   my $bytes = do {
@@ -38,7 +41,7 @@ for my $file (map { -d $_ ? perl_files($_) : $_ } @ARGV) {
     local $/;
     <$fh>;
   };
-  my $res = $perlier->format_source($bytes);
+  my $res = $perlier->format_source($bytes, $file);
   if ($res->is_refused) {
     warn "$file: refused: " . $res->reason . "\n";
     $exit = 2;
@@ -109,9 +112,14 @@ Line width, default 80.
 
 =item -I dir
 
-Library path for compiling the code to verify it.
+Library path for compiling the code to verify it. F<lib> and F<t/lib> of
+the current directory are always searched.
 
 =back
+
+A directory stands for the F<.pm>, F<.pl>, F<.t> and F<.psgi> files in it,
+except in hidden directories and in F<blib>, F<local>, F<_build> and
+F<node_modules>.
 
 A file whose result perlier cannot prove equivalent is left alone, and
 perlier exits 2.

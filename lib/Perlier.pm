@@ -30,7 +30,8 @@ sub format_text ($self, $text) {
 
 # Bytes in, a Perlier::Result out. The formatted text is only offered when
 # it compiles to the same program, keeps every comment, and is stable.
-sub format_source ($self, $bytes) {
+# $file, if given, is where the code lives: it is compiled as if from there.
+sub format_source ($self, $bytes, $file = undef) {
   my ($text, $encoding) = _decode($bytes);
   my ($out, $verbatim) = $self->format_text($text);
   my $out_bytes = Encode::encode($encoding, $out);
@@ -43,7 +44,7 @@ sub format_source ($self, $bytes) {
   return Perlier::Result->new(%res, status => 'refused', reason => 'not idempotent', second => $again)
     if $again ne $out;
 
-  my $v = Perlier::Verify->new(perlier => $self, inc => $self->{inc});
+  my $v = Perlier::Verify->new(perlier => $self, inc => $self->{inc}, file => $file);
   if (my $why = $v->differences($text, $out, $bytes, $out_bytes)) {
     return Perlier::Result->new(%res, status => 'refused', reason => $why);
   }
@@ -116,8 +117,10 @@ C<inc>: library paths for compiling the code to verify it.
 
 =head2 format_source
 
-  my $result = $perlier->format_source($bytes);
+  my $result = $perlier->format_source($bytes, $file);
 
+C<$file> (optional) is the path the code was read from: verification
+compiles the code as if it ran from there (C<$0>, C<__FILE__>, L<FindBin>).
 Returns a result with C<status> (C<formatted>, C<unchanged> or C<refused>),
 C<output> (bytes) and, if refused, C<reason>.
 

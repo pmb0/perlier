@@ -10,6 +10,7 @@ use v5.36;
 #   3. the formatted version parses without new errors.
 # Compiling runs BEGIN blocks and `use`, exactly like `perl -c`.
 
+use File::Spec;
 use IPC::Run3 qw(run3);
 
 sub new ($class, %opt) { return bless {%opt}, $class }
@@ -53,14 +54,20 @@ sub _opaque_parts ($root) {
   return \%parts;
 }
 
-# Compiled from stdin, so both versions have the same file name: __FILE__
-# and the subs B::Deparse picks by file then agree.
+# Both versions are compiled from stdin under one name, so __FILE__ and the
+# subs B::Deparse picks by file agree. That name is the file's own path, and
+# $0 too, so code that finds its way from there (FindBin, use lib
+# dirname(__FILE__)) compiles as when run.
 sub deparse ($self, $bytes) {
   # B::Deparse lists stubs in hash order: make it the same for both runs
   local $ENV{PERL_HASH_SEED} = 0;
   local $ENV{PERL_PERTURB_KEYS} = 0;
+  my $file = defined $self->{file} ? File::Spec->rel2abs($self->{file}) : undef;
+  local $ENV{PERLIER_FILE} = $file // '';
+  my $prelude = !defined $file ? ''
+    : 'BEGIN { $0 = $ENV{PERLIER_FILE} }' . ($file =~ /["\n]/ ? "\n" : qq{\n#line 1 "$file"\n});
   my @cmd = ($^X, (map { "-I$_" } @{ $self->{inc} }), '-MO=Deparse,-p', '-');
-  run3 \@cmd, \$bytes, \my $dep, \my $err;
+  run3 \@cmd, \"$prelude$bytes", \my $dep, \my $err;
   return $? == 0 ? (!!1, $dep) : (!!0, $err);
 }
 
