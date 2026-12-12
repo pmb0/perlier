@@ -255,6 +255,43 @@ my @cases = (
     OUT
 
   [
+    'so does one with a semicolon, which the grammar reads as a block',
+    <<~'IN',
+      like dies {
+        $m->call(1);
+      }, qr/short/;
+      like dies {
+        $m->call(1);
+      }, qr/a long regular expression/, 'name';
+      like dies { $m->call(1); }, qr/short/;
+      IN
+    <<~'OUT',
+      like dies {
+        $m->call(1);
+      }, qr/short/;
+      like dies {
+        $m->call(1);
+      },
+        qr/a long regular expression/,
+        'name';
+      like dies { $m->call(1); }, qr/short/;
+      OUT
+  ],
+
+  [
+    'a block of statements leads the list, not below its head',
+    <<~'IN',
+      like dies { $m->call(1); $m->call(2) }, qr/x/;
+      IN
+    <<~'OUT',
+      like dies {
+        $m->call(1);
+        $m->call(2);
+      }, qr/x/;
+      OUT
+  ],
+
+  [
     'in parentheses, what follows dies {...} lines up with it',
     <<~'IN',
       like(dies { f($x) }, qr/a long regular expression/);

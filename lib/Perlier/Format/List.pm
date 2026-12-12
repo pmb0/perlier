@@ -11,8 +11,8 @@ no warnings qw(experimental::signatures);
 
 use Exporter 'import';
 our @EXPORT_OK = qw(
-  huggable_item block_like_braces ONE_PER_LINE HUG_LAST HUG_FIRST LEAD_BLOCK
-  AFTER_CLOSING_LINE PLAIN
+  huggable_item block_like_braces written_broken ONE_PER_LINE HUG_LAST HUG_FIRST
+  LEAD_BLOCK AFTER_CLOSING_LINE PLAIN
 );
 
 use Perlier::Doc qw(:all);
@@ -20,7 +20,7 @@ use Perlier::Format::Node qw(kids is_tok last_row inside);
 use Perlier::Format::Literal qw(
   multiline_literal holds_multiline_literal qw_parts
 );
-use Perlier::Format::Call qw(%SHORT is_call);
+use Perlier::Format::Call qw(%SHORT is_call lone_block_call);
 use Perlier::Format::Binary qw(%CHAIN);
 
 my %PRINTER;
@@ -198,6 +198,7 @@ sub expanded($self, $n) {
   return $self->anon_sub($n, expanded => 1)
     if $t eq 'anonymous_subroutine_expression';
   return $self->word_list($n, expanded => 1) if $t eq 'quoted_word_list';
+  return ($self->stage_head($n, expanded => 1))[0] if lone_block_call($n);
   return $self->delimited($n, expanded => 1);
 }
 
@@ -253,13 +254,11 @@ sub _hugs_last($self, @items) {
 # The grammar reads `like dies {...}, qr//` as dies({...}, qr//), but qr//
 # is like's: dies {...} is one argument there, which Prettier would not hug
 sub _leads_with_block(@items) {
+  return !!0 if @items < 2 || @{$items[0]{parts}} != 1;
   my $first = $items[0]{parts}[0];
-  return (
-    @items > 1 &&
-    @{$items[0]{parts}} == 1 &&
-    $first->type eq 'anonymous_hash_expression' &&
-    block_like_braces([inside($first, '{', '}')])
-  );
+  return !!lone_block_call($first)
+    if $first->type ne 'anonymous_hash_expression';
+  return block_like_braces([inside($first, '{', '}')]);
 }
 
 # bless {...}, $class: the first item expands, the short rest follows its
@@ -443,7 +442,7 @@ sub delimited($self, $n, %opt) {
       $close,
       \@inner,
       trailing_comma => !$block_like,
-      written_broken => $open eq '{' && _written_broken($kids[0], \@inner),
+      written_broken => $open eq '{' && written_broken($kids[0], \@inner),
       may_hug => $words,
       may_fill => $open eq '[',
       expanded => $opt{expanded},
@@ -454,7 +453,7 @@ sub delimited($self, $n, %opt) {
 # As Prettier's objects: a hash written with a line break after its opening
 # delimiter stays broken, so that one key per line, kept for small diffs,
 # is not undone when the keys would fit on one line
-sub _written_broken($open, $inner) {
+sub written_broken($open, $inner) {
   return @$inner && $inner->[0]->start_row > $open->start_row;
 }
 
@@ -485,7 +484,7 @@ $PRINTER{parenthesized_expression} = sub ($self, $n) {
     trailing_comma => $is_list,
     may_hug => 1,
     may_fill => 1,
-    written_broken => $pairs && _written_broken((kids($n))[0], \@inner),
+    written_broken => $pairs && written_broken((kids($n))[0], \@inner),
   );
 };
 

@@ -32,6 +32,12 @@ Revision history for Perlier
       stays on the line of the closing brace, `do { $x++ } while (` with a
       block on one line, instead of going below the block where the
       condition then fits.
+    - A block with semicolons at the start of a list without parentheses,
+      as in `like dies {\n$m->call(1);\n}, qr/.../;`, lays out as one
+      without: written broken it stays so, the rest after its closing
+      line. A block of one statement went on one line where it fit; one of
+      several put the head alone on its line, the block and the rest
+      below it.
     - Statements with heredocs are formatted like any other: spacing,
       quotes, line breaks. Each body follows the line that holds its
       `<<`, byte for byte, also when breaking moves `<<` to another line;

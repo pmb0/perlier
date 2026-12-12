@@ -11,7 +11,7 @@ no warnings qw(experimental::signatures);
 use Exporter 'import';
 our @EXPORT_OK = qw(
   %SHORT %TAKES_FILEHANDLE is_call simple_argument short_chain chain_calls
-  is_stage feeds_on_stage breaks_in_brackets
+  is_stage lone_block_call feeds_on_stage breaks_in_brackets
 );
 
 use Perlier::Doc qw(:all);
@@ -266,6 +266,16 @@ sub is_stage($n) {
   return $kids[1]->type eq 'indirect_object' && !_modulus($n)
     if $t eq 'ambiguous_function_call_expression';
   return !!0;
+}
+
+# dies {...}: a name and the block the grammar reads as its indirect
+# object, nothing after. The block, else undef.
+sub lone_block_call($n) {
+  return undef
+    if $n->type ne 'ambiguous_function_call_expression' || !is_stage($n);
+  my (undef, $block, @rest) = kids($n);
+  return undef if @rest || !grep { $_->type =~ /_statement\z/ } kids($block);
+  return $block;
 }
 
 my %BRACKETED = map { $_ => 1 } qw(

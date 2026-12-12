@@ -10,10 +10,11 @@ no warnings qw(experimental::signatures);
 # the formatter's.
 
 use Perlier::Doc qw(:all);
-use Perlier::Format::Node qw(kids inside);
-use Perlier::Format::Call qw(%SHORT is_stage);
+use Perlier::Format::Node qw(kids inside is_tok);
+use Perlier::Format::Call qw(%SHORT is_stage lone_block_call);
 use Perlier::Format::List qw(
-  huggable_item ONE_PER_LINE HUG_LAST HUG_FIRST LEAD_BLOCK AFTER_CLOSING_LINE
+  huggable_item written_broken ONE_PER_LINE HUG_LAST HUG_FIRST LEAD_BLOCK
+  AFTER_CLOSING_LINE
 );
 
 my %PRINTER;
@@ -30,6 +31,9 @@ sub bare_list_doc($self, $head, $nodes) {
     if @{$l->{dangling}};
   return $head if !@items;
   my @docs = map { $self->item_doc($_) } @items;
+  # like dies {\n...;\n}, qr//: as a hash written broken, the block
+  $docs[0] = group($self->item_doc($items[0], !!1), break => !!1)
+    if _block_written_broken($items[0]);
   my $tactic = $self->list_tactic($l, \@docs, head => $head);
   return $self->_commented_bare_list($head, \@items, \@docs)
     if $tactic eq ONE_PER_LINE;
@@ -176,6 +180,13 @@ sub _lead_block($self, $head, $items, $docs) {
   );
 }
 
+sub _block_written_broken($item) {
+  my $block = @{$item->{parts}} == 1 && lone_block_call($item->{parts}[0]);
+  return $block && written_broken((grep { is_tok($_, '{') } kids($block)), [
+    inside($block, '{', '}'),
+  ]);
+}
+
 my %IN_LIST = map { $_ => 1 } qw(
   function_call_expression method_call_expression list_expression
   parenthesized_expression anonymous_array_expression
@@ -184,6 +195,8 @@ my %IN_LIST = map { $_ => 1 } qw(
 # like(dies {...}, qr//): the items after the block are, to the reader,
 # items of the list around the call, so they line up with it
 sub _continues_enclosing_list($first) {
+  # like dies {...}, qr//: the items are like's own
+  return !!0 if lone_block_call($first->{parts}[0]);
   my $call = $first->{parts}[0]->parent;
   $call = $call->parent if $call && $call->type eq 'list_expression';
   return !!0 if !$call || $call->type ne 'ambiguous_function_call_expression';
@@ -192,14 +205,15 @@ sub _continues_enclosing_list($first) {
 }
 
 # A stage's head (keyword and block or object) and the list it applies to.
-sub _stage($self, $n) {
+# expanded: the block broken.
+sub stage_head($self, $n, %opt) {
   my ($kw, $object, @rest) = kids($n);
   # `stderr_of {...}`, `print {$fh}`: the grammar reads the braces after a
   # name as an indirect object, which holds statements in the first
   my $doc =
     $object->type eq 'block' ||
       grep({ $_->type =~ /_statement$/ } kids($object))
-      ? $self->block($object, 'flat_keep')
+      ? $self->block($object, 'flat_keep', %opt)
       : $self->generic($object);
   return ([$self->generic_or_text($kw), ' ', $doc], \@rest);
 }
@@ -207,10 +221,10 @@ sub _stage($self, $n) {
 # Stages applied to one another (sum0 map {...} grep {...} @x) read like a
 # call chain and break like one: one stage per line.
 sub stages($self, $n) {
-  my ($head, $rest) = $self->_stage($n);
+  my ($head, $rest) = $self->stage_head($n);
   my @heads = ($head);
   while (@$rest == 1 && is_stage($rest->[0])) {
-    (my $h, $rest) = $self->_stage($rest->[0]);
+    (my $h, $rest) = $self->stage_head($rest->[0]);
     push @heads, $h;
   }
   if (@heads == 1) {
