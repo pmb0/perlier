@@ -1079,6 +1079,7 @@ sub generic_or_text ($self, $n) {
 
 my %IN_LIST = map { $_ => 1 } qw(
   function_call_expression method_call_expression list_expression
+  parenthesized_expression
   anonymous_array_expression
 );
 

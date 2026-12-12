@@ -155,6 +155,16 @@ my @cases = (
     );
     OUT
 
+  ['also in a parenthesized list', <<~'IN', <<~'OUT'],
+    my @a = (dies { f($x) }, 'a longer string here', 3);
+    IN
+    my @a = (
+      dies { f($x) },
+      'a longer string here',
+      3
+    );
+    OUT
+
   ['pairs and dereferences are simple arguments in a chain', <<~'IN', <<~'OUT'],
     $flags->a(k => 1)->b($r->@*)->c($h{x});
     IN
