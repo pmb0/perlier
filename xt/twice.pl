@@ -27,7 +27,8 @@ for my $dir (@dirs) {
   local @ENV{keys %env} = values %env;
   run3([@perlier, '--write', $copy], undef, \my $out, \my $err);
   run3([@perlier, '--check', $copy], undef, \my $check, \my $check_err);
-  my @changed = $check =~ /^\[warn\] (?!Code style)(.*)$/mg;
+  # --check names the files it would change on stderr
+  my @changed = $check_err =~ /^\[warn\] (?!Code style)(.*)$/mg;
   my @refused = $err =~ /^\[error\] (.*)$/mg;
   s/^\Q$copy\E\/// for @changed, @refused;
   say "$dir: ",
