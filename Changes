@@ -2,6 +2,9 @@ Revision history for Perlier
 
 {{$NEXT}}
 
+    - Comments after commas on lines of their own, as in a signature
+      written one token per line, keep a line each: they were joined
+      onto the line of the item before them.
     - `return -1 || $x` stays as written: perlier printed `return - 1 || $x`,
       as the grammar reads `(return) - 1`; perl reads a negative value.
     - A statement modifier that breaks inside brackets or a block, as in

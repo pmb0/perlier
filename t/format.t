@@ -1168,6 +1168,33 @@ my @cases = (
       for f(sub { $_[0]->ok_enough });
     OUT
 
+  ['comments after commas on lines of their own are never merged', <<~'IN', <<~'OUT'],
+    sub t ( #c1
+      $a #c2
+      , #c3
+      , #c4
+      $b #c5
+      ) { $a }
+    my @x = (1, # one
+      , # two
+      2);
+    IN
+    sub t(
+      #c1
+      $a, #c2
+      #c3
+      #c4
+      $b, #c5
+    ) {
+      $a;
+    }
+    my @x = (
+      1, # one
+      # two
+      2,
+    );
+    OUT
+
   ['comments in a list without parentheses', <<~'IN', <<~'OUT'],
     print 1,
       # c

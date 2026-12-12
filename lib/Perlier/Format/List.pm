@@ -84,7 +84,13 @@ sub list_items($self, @nodes) {
       next;
     }
     if ($k->type eq 'comment') {
-      my $same_line = $last_tok && $k->start_row == last_row($last_tok);
+      # One trailing comment per item: a later one, after a comma on a line
+      # of its own, would join it on the item's line
+      my $after = !$cur && @items ? $items[-1] : $cur;
+      my $same_line =
+        $last_tok &&
+        $k->start_row == last_row($last_tok) &&
+        !($after && @{$after->{trailing}});
       if ($same_line && !$cur && @items) {
         push @{$items[-1]{trailing}}, $k->text;
       } elsif ($same_line && $cur && defined $cur->{parts}[-1]) {
