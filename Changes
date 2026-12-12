@@ -2,6 +2,8 @@ Revision history for Perlier
 
 {{$NEXT}}
 
+    - `return -1 || $x` stays as written: perlier printed `return - 1 || $x`,
+      as the grammar reads `(return) - 1`; perl reads a negative value.
     - A statement modifier that breaks inside brackets or a block, as in
       `EXPR if any {\n...\n} @x;` or `EXPR for f(sub {\n...\n});`,
       starts on the line of the expression when that line fits, as a

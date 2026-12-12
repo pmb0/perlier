@@ -107,6 +107,10 @@ sub _v_string($left, $dot, $right) {
   );
 }
 
+sub _bare_return($n) {
+  return $n->type eq 'return_expression' && !return_value($n);
+}
+
 # `print $fh -1` prints -1 to $fh: perl takes a variable followed by a sign
 # that hugs its operand for a filehandle. The grammar reads a difference,
 # which `$fh - 1` would be.
@@ -174,6 +178,11 @@ sub binary($self, $n) {
   my $op = $kids[1]->text;
   return $n->text if $op eq '.' && _v_string(@kids);
   return $n->text if _filehandle_and_sign($n, @kids);
+  # return -1: perl reads a signed value, the grammar (return) - 1
+  if ($op =~ /\A[-+]\z/ && _bare_return($kids[0])) {
+    my $right = $self->fmt($kids[2]);
+    return ['return ', $op, $kids[2]->text =~ /\A[-+]/ ? ' ' : '', $right];
+  }
   my $level = $PRECEDENCE{$op};
   return $self->generic($n) if !defined $level;
   return [$self->fmt($kids[0]), " $op ", $self->fmt($kids[2])]

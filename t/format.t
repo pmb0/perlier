@@ -552,6 +552,18 @@ my @cases = (
     });
     OUT
 
+  ['return of a signed value stays signed, which the grammar misreads', <<~'IN', <<~'OUT'],
+    return -1 || $x;
+    return - 1;
+    return -$y // 0;
+    return - -1;
+    IN
+    return -1 || $x;
+    return -1;
+    return -$y // 0;
+    return - -1;
+    OUT
+
   ['return of a list, a ternary or `or`: no parentheses', <<~'IN', <<~'OUT'],
     return $self->is_valid, $other->is_ready;
     return $self->is_valid ? $other->is_ready : 0;
