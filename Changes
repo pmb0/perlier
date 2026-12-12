@@ -25,6 +25,10 @@ Revision history for Perlier
     - A dereference of a call, as in `@{$x->items(f($y))->{list}}`, no longer
       loses its tight braces on the next run once perlier has added a
       trailing comma to the call: the comma counted as a level of nesting.
+    - `bless {...}, 'Class'` keeps its hash expanded, the class after the
+      closing brace, also where the class overflows that line, unless the
+      items then fit on lines of their own: it went below the head, where
+      it overflowed just as well.
     - Lists of numbers, in brackets or parentheses and the list of a
       `for` loop, fill their lines as Prettier's arrays of numbers do:
       when they break, as many numbers go on each line as fit, instead

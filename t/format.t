@@ -48,13 +48,26 @@ my @cases = (
     OUT
 
   [
-    'bless: no hash expanded when the class overflows its closing line',
+    'bless: no hash expanded when the rest fits on lines of its own',
+    <<~'IN',
+      my $s = bless { log => \&_log }, 'Some::Integration::Log4perl::C', $more;
+      IN
+    <<~'OUT',
+      my $s = bless { log => \&_log },
+        'Some::Integration::Log4perl::C',
+        $more;
+      OUT
+  ],
+
+  [
+    'bless: the hash expanded when the class overflows any line',
     <<~'IN',
       my $s = bless { log => \&_log }, 'Some::Integration::Log4perl::Appender';
       IN
     <<~'OUT',
-      my $s = bless { log => \&_log },
-        'Some::Integration::Log4perl::Appender';
+      my $s = bless {
+        log => \&_log,
+      }, 'Some::Integration::Log4perl::Appender';
       OUT
   ],
 

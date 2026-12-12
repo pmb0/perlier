@@ -35,22 +35,7 @@ sub bare_list_doc($self, $head, $nodes) {
     if $tactic eq ONE_PER_LINE;
   return _after_closing_line($head, @docs) if $tactic eq AFTER_CLOSING_LINE;
   return $self->_lead_block($head, \@items, \@docs) if $tactic eq LEAD_BLOCK;
-  if ($tactic eq HUG_FIRST) {
-    my @tail = map { (', ', $_) } @docs[1 .. $#docs];
-    return best_fitting(
-      flat => [$head, ' ', $docs[0], @tail],
-      variants => [
-        [
-          $head,
-          ' ',
-          group($self->item_doc($items[0], !!1), break => !!1),
-          @tail,
-        ],
-      ],
-      expanded => _plain_bare_list($head, \@items, \@docs, break => !!1),
-      whole => !!1,
-    );
-  }
+  return $self->_hug_first($head, \@items, \@docs) if $tactic eq HUG_FIRST;
   return _plain_bare_list($head, \@items, \@docs) if $tactic ne HUG_LAST;
   my @init = map { ($_, ', ') } @docs[0 .. $#docs - 1];
   return best_fitting(
@@ -64,6 +49,36 @@ sub bare_list_doc($self, $head, $nodes) {
       ],
     ],
     expanded => _plain_bare_list($head, \@items, \@docs, break => !!1),
+  );
+}
+
+# bless {...}, 'Class': the first item expands, the rest follows its
+# closing line. Where the rest overflows there, the items go on lines of
+# their own, but only if they then fit: else the hug stays.
+sub _hug_first($self, $head, $items, $docs) {
+  my ($first, @rest) = @$docs;
+  my $hug = [
+    $head,
+    ' ',
+    group($self->item_doc($items->[0], !!1), break => !!1),
+    map { (', ', $_) } @rest,
+  ];
+  # Hard lines, so that measuring the layout as a whole counts them
+  my $lines = sub (@items) {
+    return indent([hardline(), join_docs([',', hardline()], @items)]);
+  };
+  return best_fitting(
+    flat => [$head, ' ', join_docs(', ', @$docs)],
+    variants => [
+      $hug,
+      (will_break($first) ? () : [$head, ' ', $first, ',', $lines->(@rest)]),
+      [$head, $lines->(@$docs)],
+    ],
+    expanded => best_fitting(
+      variants => [$hug],
+      expanded => _plain_bare_list($head, $items, $docs),
+    ),
+    whole => !!1,
   );
 }
 
