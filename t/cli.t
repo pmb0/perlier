@@ -137,6 +137,31 @@ is(
   );
 }
 
+SKIP: {
+  # --write keeps the inode, so hardlinks and file watchers see the result;
+  # a shorter result leaves nothing of the old one behind
+  my $d = tempdir(CLEANUP => 1);
+  open my $fh, '>', "$d/a.pl" or die;
+  print {$fh} "my \$x      =      1;\n";
+  close $fh or die;
+  chmod 0640, "$d/a.pl" or die;
+  skip "no hardlinks here: $!", 1 if !eval { link "$d/a.pl", "$d/b.pl" };
+  my @before = (stat "$d/a.pl")[0, 1];
+  run3 [$^X, 'script/perlier', '-w', "$d/a.pl"], undef, \my $out;
+  my $formatted = "my \$x = 1;\n";
+  is(
+    [
+      $out,
+      [(stat "$d/a.pl")[0, 1]],
+      (stat "$d/a.pl")[2] & 07777,
+      slurp("$d/a.pl"),
+      slurp("$d/b.pl"),
+    ],
+    ["$d/a.pl\n", \@before, 0640, $formatted, $formatted],
+    '--write writes in place: inode, hardlink and permissions stay',
+  );
+}
+
 sub slurp ($file) {
   open my $fh, '<', $file or die "$file: $!";
   local $/;

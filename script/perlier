@@ -4,8 +4,8 @@ use warnings;
 use feature qw(signatures);
 no warnings qw(experimental::signatures);
 
-use Cwd ();
 use File::Find ();
+use IO::Handle ();
 use List::Util qw(min);
 use POSIX ();
 use Getopt::Long qw(:config bundling no_ignore_case);
@@ -396,18 +396,16 @@ sub cores () {
   return $n && $n =~ /\A(\d+)/ ? $1 : 1;
 }
 
-# Written next to the file and renamed over it, so a failure leaves it whole.
-# A symbolic link stays one: what changes is the file it points to, keeping
-# its permissions.
+# In place, as Prettier: the inode stays, so hardlinks, ownership, ACLs and
+# file watchers keep working, and a symbolic link writes its target.
+# Truncating last, not on open, leaves no moment with an empty file.
 sub replace ($file, $bytes) {
-  my $real = -l $file ? Cwd::abs_path($file) // die "$file: $!\n" : $file;
-  my $mode = (stat $real)[2] // die "$file: $!\n";
-  my $tmp = "$real.perlier-tmp";
-  open my $fh, '>:raw', $tmp or die "$file: $!\n";
-  print {$fh} $bytes;
+  open my $fh, "+<:raw", $file or die "$file: $!\n";
+  print {$fh} $bytes or die "$file: $!\n";
+  $fh->flush or die "$file: $!\n";
+  truncate $fh, length $bytes or die "$file: $!\n";
+  $fh->sync or die "$file: $!\n";
   close $fh or die "$file: $!\n";
-  chmod $mode & 07777, $tmp or die "$file: $!\n";
-  rename $tmp, $real or die "$file: $!\n";
 }
 
 sub perl_files ($dir) {
