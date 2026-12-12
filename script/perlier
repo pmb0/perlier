@@ -188,12 +188,19 @@ binmode $_, ':raw' for *STDOUT, *STDERR;
 say 'Checking formatting...' if $opt{check};
 my $exit = 0;
 my $unformatted = 0;
-my $report = sub ($job, $r) {
+my $print = sub ($job, $r) {
   $cache->add($job->{setup}{profile}, $r->{fixed_point}) if $r->{fixed_point};
   print STDERR $r->{err} if length $r->{err};
   print $r->{out} if length $r->{out};
   $unformatted++ if $r->{unformatted};
   $exit = $r->{exit} if $r->{exit} > $exit;
+};
+# Written in place once every file is verified: verifying one compiles the
+# modules it uses, which must not be read half written
+my @written;
+my $report = sub ($job, $r) {
+  return $print->($job, $r) if !defined $r->{write};
+  push @written, [$job, $r];
 };
 # What the cache knows needs no formatting; the rest goes to the workers
 my %known = map {
@@ -206,6 +213,15 @@ if ($workers > 1) {
   in_parallel($workers, \@todo, \%known, $report);
 } else {
   $report->($jobs[$_], $known{$_} // run_job($jobs[$_])) for 0 .. $#jobs;
+}
+for (@written) {
+  my ($job, $r) = @$_;
+  my $ok = eval {
+    replace($job->{file}, delete $r->{write});
+    1;
+  };
+  $r = { %$r, out => '', err => "[error] $@", exit => 2 } if !$ok;
+  $print->($job, $r);
 }
 $cache->save if $cache;
 if ($opt{check}) {
@@ -277,12 +293,7 @@ sub check_bytes ($file, $setup, $bytes) {
   }
   if ($opt{write}) {
     return { %r, out => "$file (unchanged)\n" } if !$res->changed;
-    my $ok = eval {
-      replace($file, $res->output);
-      1;
-    };
-    return { %r, err => "[error] $@", exit => 2 } if !$ok;
-    return { %r, out => "$file\n" };
+    return { %r, out => "$file\n", write => $res->output };
   }
   return { %r, out => $res->output };
 }

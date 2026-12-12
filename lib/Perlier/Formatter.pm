@@ -910,8 +910,8 @@ sub list_doc ($self, $open, $close, $nodes, %opt) {
   # A literal over several lines before the last item would leave the
   # items after it hanging on its last line, as Prettier's literal lines
   # break the list around them
-  my $multiline = grep { _holds_multiline_literal($_) } @items[0 ..
-    $#items - 1];
+  my $multiline =
+    grep { _holds_multiline_literal($_) } @items[0 .. $#items - 1];
   my $broken = group(
     [$open, indent([$pad, @body]), $pad, $close],
     break => !!$opt{break} || $multiline,
