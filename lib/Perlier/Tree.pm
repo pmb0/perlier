@@ -1,5 +1,8 @@
 package Perlier::Tree;
-use v5.36;
+use v5.26;
+use warnings;
+use feature qw(signatures);
+no warnings qw(experimental::signatures);
 
 our $VERSION = '0.1.0';
 

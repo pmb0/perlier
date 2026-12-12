@@ -1,5 +1,8 @@
-use v5.36;
+use v5.26;
+use warnings;
+use feature qw(signatures);
 use Test2::V0;
+no warnings qw(experimental::signatures); # Test2::V0 turns all warnings on
 
 use File::Path qw(make_path);
 use File::Temp qw(tempdir);

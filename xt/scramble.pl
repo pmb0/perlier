@@ -3,7 +3,10 @@
 # whitespace scrambled (random, and all on one line where possible); the
 # results must be identical. Prints the first differing lines per file.
 #   perl xt/scramble.pl [FILE...]
-use v5.36;
+use v5.26;
+use warnings;
+use feature qw(signatures);
+no warnings qw(experimental::signatures);
 use FindBin;
 use lib "$FindBin::RealBin/../lib",
   "$FindBin::RealBin/../blib/arch",

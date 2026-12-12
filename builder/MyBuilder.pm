@@ -1,5 +1,8 @@
 package builder::MyBuilder;
-use v5.36;
+use v5.26;
+use warnings;
+use feature qw(signatures);
+no warnings qw(experimental::signatures);
 use parent 'Module::Build';
 
 use File::Find ();

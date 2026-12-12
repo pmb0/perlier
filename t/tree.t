@@ -1,6 +1,9 @@
-use v5.36;
+use v5.26;
+use warnings;
+use feature qw(signatures);
 use utf8;
 use Test2::V0;
+no warnings qw(experimental::signatures); # Test2::V0 turns all warnings on
 
 use Perlier::Tree;
 

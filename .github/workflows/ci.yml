@@ -32,6 +32,24 @@ jobs:
       - name: Formatting examples in README.md are up to date
         run: perl xt/readme.pl --check
 
+  linux:
+    name: Tests on Linux, perl ${{ matrix.perl }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        # The oldest perl perlier supports, and the newest
+        perl: ['5.26', '5.42']
+    container: perl:${{ matrix.perl }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: cpanm --notest --quiet --installdeps .
+      - run: perl Build.PL && ./Build
+      - run: prove -br t
+
   dist:
     name: Distribution
     runs-on: macos-latest

@@ -1,5 +1,8 @@
 package Perlier::Verify;
-use v5.36;
+use v5.26;
+use warnings;
+use feature qw(signatures);
+no warnings qw(experimental::signatures);
 
 # Proves (as far as perl itself can tell) that formatting changed nothing
 # but layout:

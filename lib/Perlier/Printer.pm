@@ -1,5 +1,8 @@
 package Perlier::Printer;
-use v5.36;
+use v5.26;
+use warnings;
+use feature qw(signatures);
+no warnings qw(experimental::signatures);
 
 # Lays out a Perlier::Doc in the given width. Same algorithm as Prettier's
 # printDocToString: a group is printed flat if its flat form, together with

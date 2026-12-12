@@ -1,6 +1,9 @@
 #!/usr/bin/env perl
 # Debug aid: shows why a file is refused (deparse diff, or the second pass).
-use v5.36;
+use v5.26;
+use warnings;
+use feature qw(signatures);
+no warnings qw(experimental::signatures);
 use FindBin;
 use lib "$FindBin::RealBin/../lib", "$FindBin::RealBin/../blib/arch";
 use Perlier;

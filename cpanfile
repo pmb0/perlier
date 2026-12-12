@@ -1,4 +1,4 @@
-requires 'perl', '5.036';
+requires 'perl', '5.026';
 requires 'IPC::Run3';
 requires 'version', '0.9909';
 

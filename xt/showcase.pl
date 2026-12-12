@@ -4,7 +4,10 @@
 #   perl xt/showcase.pl                 corpus as written -> perlier now
 #   perl xt/showcase.pl --since REV     perlier at REV -> perlier now
 # Options: --max N (excerpts, default 15), --lines N (longest excerpt, 14).
-use v5.36;
+use v5.26;
+use warnings;
+use feature qw(signatures);
+no warnings qw(experimental::signatures);
 use FindBin;
 use File::Find;
 use File::Path qw(make_path);
@@ -72,7 +75,10 @@ sub checkout ($rev) {
 # Formats the corpus with the perlier in @$inc (unverified) into $out
 sub format_all ($inc, $out) {
   my $script = <<~'PERL';
-    use v5.36;
+    use v5.26;
+    use warnings;
+    use feature qw(signatures);
+    no warnings qw(experimental::signatures);
     use File::Path qw(make_path);
     use File::Basename qw(dirname);
     use Perlier;

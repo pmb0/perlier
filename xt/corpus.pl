@@ -1,7 +1,10 @@
 #!/usr/bin/env perl
 # Formats every file under corpus/ and reports per file: status, verbatim
 # regions, timing. Formatted results go to corpus-out/ for review.
-use v5.36;
+use v5.26;
+use warnings;
+use feature qw(signatures);
+no warnings qw(experimental::signatures);
 use FindBin;
 use lib "$FindBin::RealBin/../lib", "$FindBin::RealBin/../blib/arch";
 use File::Find;

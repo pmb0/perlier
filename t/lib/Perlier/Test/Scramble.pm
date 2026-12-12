@@ -1,5 +1,8 @@
 package Perlier::Test::Scramble;
-use v5.36;
+use v5.26;
+use warnings;
+use feature qw(signatures);
+no warnings qw(experimental::signatures);
 
 # Rewrites the whitespace between tokens of Perl source without changing
 # what the code means: perlier must print the result exactly like the

@@ -1,5 +1,8 @@
 package Perlier;
-use v5.36;
+use v5.26;
+use warnings;
+use feature qw(signatures);
+no warnings qw(experimental::signatures);
 
 use version;
 our $VERSION = version->declare('0.1.0');
@@ -73,7 +76,10 @@ sub _decode ($bytes) {
 }
 
 package Perlier::Result;
-use v5.36;
+use v5.26;
+use warnings;
+use feature qw(signatures);
+no warnings qw(experimental::signatures);
 
 use constant STATUS => { map { $_ => $_ } qw(formatted unchanged refused) };
 

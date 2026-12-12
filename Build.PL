@@ -24,7 +24,7 @@ my %args = (
 
     requires => {
         'IPC::Run3' => '0',
-        'perl' => 'v5.36.0',
+        'perl' => 'v5.26.0',
         'version' => '0.9909',
     },
 

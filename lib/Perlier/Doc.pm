@@ -1,5 +1,8 @@
 package Perlier::Doc;
-use v5.36;
+use v5.26;
+use warnings;
+use feature qw(signatures);
+no warnings qw(experimental::signatures);
 
 # The document IR (after Wadler's "prettier printer" and Lindig's strict
 # variant, in the shape Prettier uses): formatting rules only *describe*

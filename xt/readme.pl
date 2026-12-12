@@ -3,7 +3,10 @@
 # example after perltidy (defaults) and after perlier.
 #   perl xt/readme.pl           rewrite README.md
 #   perl xt/readme.pl --check   exit 1 if README.md is out of date
-use v5.36;
+use v5.26;
+use warnings;
+use feature qw(signatures);
+no warnings qw(experimental::signatures);
 use FindBin;
 use lib "$FindBin::RealBin/../lib", "$FindBin::RealBin/../blib/arch";
 use IPC::Run3 qw(run3);

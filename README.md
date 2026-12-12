@@ -12,7 +12,7 @@ checking that perl compiles the result to the same program.
 
 ## Install
 
-Linux or macOS, perl 5.36+, a C compiler:
+Linux or macOS, perl 5.26+, a C compiler:
 
 ```sh
 cpanm Perlier

@@ -1,5 +1,8 @@
 package Perlier::Formatter;
-use v5.36;
+use v5.26;
+use warnings;
+use feature qw(signatures);
+no warnings qw(experimental::signatures);
 
 # Turns a tree-sitter-perl syntax tree into a Perlier::Doc. Every rule
 # here only decides *where* a layout may break; whether it does is up to
