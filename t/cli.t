@@ -7,6 +7,7 @@ no warnings qw(experimental::signatures); # Test2::V0 turns all warnings on
 use File::Path qw(make_path);
 use File::Temp qw(tempdir);
 use IPC::Run3 qw(run3);
+use Perlier ();
 
 my $dir = tempdir(CLEANUP => 1);
 for my $f (qw(lib/A.pm lib/B/C.pm t/a.t bin/run.pl app.psgi README.md .git/hook.pl blib/lib/A.pm local/lib/X.pm)) {
@@ -41,5 +42,8 @@ is([$out, $again, $checked], [
   "$dir/lib/A.pm (unchanged)\n",
   "Checking formatting...\nAll matched files use perlier code style!\n",
 ]);
+
+run3 [$^X, 'script/perlier', '--version'], undef, \my $version;
+is($version, "$Perlier::VERSION\n", '--version');
 
 done_testing;

@@ -26,9 +26,15 @@ sub ACTION_code ($self) {
   File::Find::find(sub { push @vendor, $File::Find::name if -f }, 'vendor');
   my @objects = glob 'csrc/*.o';
   unlink @objects if @objects && !$self->up_to_date(\@vendor, \@objects);
-  # The XS checks its version against lib/Perlier/Tree.pm's when loaded
-  unlink glob 'lib/Perlier/Tree.{c,o}'
-    if !$self->up_to_date(['lib/Perlier/Tree.pm'], ['lib/Perlier/Tree.o']);
+  # XSLoader refuses an object compiled for another version than the
+  # module's, and a release changes it without rerunning Build.PL: forget
+  # the version Build.PL read
+  delete $self->{properties}{dist_version};
+  my $version = $self->dist_version;
+  if (($self->notes('xs_version') // '') ne $version) {
+    unlink glob 'lib/Perlier/Tree.{c,o}';
+    $self->notes(xs_version => $version);
+  }
   return $self->SUPER::ACTION_code;
 }
 

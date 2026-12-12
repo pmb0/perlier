@@ -16,6 +16,7 @@ GetOptions(
   'config!' => \($opt{config} = 1),
   'I=s' => \@inc,
   'help|h' => \$opt{help},
+  'version|v' => \$opt{version},
   'print-width=i' => \$format{print_width},
   'tab-width=i' => \$format{tab_width},
   'use-tabs!' => \$format{use_tabs},
@@ -25,6 +26,10 @@ GetOptions(
 ) or
   usage(2);
 usage(0) if $opt{help};
+if ($opt{version}) {
+  say $Perlier::VERSION;
+  exit 0;
+}
 usage(2) if !@ARGV || ($opt{check} && $opt{write});
 delete @format{grep { !defined $format{$_} } keys %format};
 
@@ -37,6 +42,7 @@ sub usage ($code) {
       -I dir               library path for compiling the code to verify it
                            (lib and t/lib are always searched)
       --no-config          ignore .prettierrc and .perlierrc
+      --version            print perlier's version
     Prettier's options, which win over the configuration files:
       --print-width N      line width (80)
       --tab-width N        spaces per indentation level (2)
@@ -174,6 +180,10 @@ Ignore F<.prettierrc> and F<.perlierrc>.
 
 Prettier's options (see L<Perlier/OPTIONS>), winning over the
 configuration files.
+
+=item --version, -v
+
+Print perlier's version.
 
 =back
 

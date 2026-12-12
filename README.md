@@ -302,7 +302,7 @@ With [pre-commit](https://pre-commit.com), in `.pre-commit-config.yaml`:
 ```yaml
 repos:
   - repo: https://github.com/pmb0/perlier
-    rev: 1.0.0
+    rev: 1.0.1
     hooks:
       - id: perlier
 ```
