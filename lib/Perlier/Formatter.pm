@@ -111,7 +111,7 @@ sub fmt ($self, $n) {
   }
   return $self->leaf_text($n) if $VERBATIM{$type} || !$n->child_count;
   # Some nodes own text outside their children (-bareword): keep whole.
-  return $self->leaf_text($n) if !$self->children_cover($n);
+  return $self->leaf_text($n) if !$n->children_cover;
   my $printer = $PRINTER{$type};
   if (
     $printer &&
@@ -143,15 +143,6 @@ sub last_row ($n) {
   # A node ending with its newline ends on the row before.
   my $row = $n->end_row;
   return $row > $n->start_row && $n->end_column == 0 ? $row - 1 : $row;
-}
-
-sub children_cover ($self, $n) {
-  my $at = $n->start_char;
-  for my $k ($n->child_nodes) {
-    return !!0 if substr($self->{src}, $at, $k->start_char - $at) =~ /\S/;
-    $at = $k->end_char;
-  }
-  return substr($self->{src}, $at, $n->end_char - $at) !~ /\S/;
 }
 
 # --- generic printing ------------------------------------------------------

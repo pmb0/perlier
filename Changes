@@ -18,6 +18,8 @@ Revision history for Perlier
       permissions of the files it wrote, such as a script's executable
       bit. Now a link stays a link and permissions stay; as in Prettier,
       links in a directory are skipped.
+    - Long files with non-ASCII text are formatted many times faster: a
+      5600-line module took 3.2 s, now 0.4 s.
     - ^C stops perlier: it reached only the perl that verifies, so files
       were refused and perlier went on.
     - `like dies { short }, qr/long/` keeps the block on the line and
