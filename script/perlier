@@ -43,32 +43,57 @@ delete @format{grep { !defined $format{$_} } keys %format};
 
 sub usage ($code) {
   print {$code ? *STDERR : *STDOUT} <<~'USAGE';
-    usage: perlier [--check | --list-different | --write] [options] FILE|DIR...
-           perlier [options] --stdin-filepath PATH < CODE
-      (default)            print the formatted file to stdout
-      -c, --check          report files that are not formatted; exit 1 if any
-      -l, --list-different print only the names of files not formatted
-      -w, --write          rewrite files in place
-      --stdin-filepath PATH
-                           format stdin as the file PATH: its configuration,
-                           ignore files and name for verifying
-      -I dir               library path for compiling the code to verify it
-                           (lib and t/lib are always searched)
-      --no-config          ignore .prettierrc and .perlierrc
-      --ignore-path FILE   files to skip, in .gitignore's syntax; repeatable
-                           (.gitignore and .perlierignore)
-      -j, --jobs N         files formatted at once (one per core)
-      -v, --version        print perlier's version
-      -h, --help           print this
-    Prettier's options, which win over the configuration files:
-      --print-width N      line width (80)
-      --tab-width N        spaces per indentation level (2)
-      --use-tabs           indent with tabs
-      --trailing-comma X   all, es5 (= all) or none (all)
-      --no-bracket-spacing {a => 1} instead of { a => 1 }
-      --end-of-line X      lf, crlf or auto (lf)
-    A directory stands for its .pm, .pl, .t and .psgi files.
-    A change perlier cannot prove equivalent is refused (exit 2).
+    Usage: perlier [options] [file/dir ...]
+
+    By default, the formatted file is written to stdout. A directory stands
+    for its .pm, .pl, .t and .psgi files.
+
+    Output options:
+
+      -c, --check              Check if the given files are formatted; list those
+                               that are not, exit 1 if any.
+      -l, --list-different     Print only the names of the files that are not
+                               formatted.
+      -w, --write              Edit files in place.
+
+    Format options (they win over the configuration files):
+
+      --print-width <int>      The line length where perlier tries to wrap.
+                               Defaults to 80.
+      --tab-width <int>        Number of spaces per indentation level.
+                               Defaults to 2.
+      --use-tabs               Indent with tabs instead of spaces.
+      --trailing-comma <all|es5|none>
+                               Print trailing commas when multi-line.
+                               Defaults to all; es5 is the same.
+      --no-bracket-spacing     Print {a => 1} instead of { a => 1 }.
+      --end-of-line <lf|crlf|auto>
+                               Which end of line characters to apply.
+                               Defaults to lf.
+
+    Config options:
+
+      --no-config              Do not read .prettierrc and .perlierrc.
+      --ignore-path <path>     A file with patterns of files to ignore, in
+                               .gitignore's syntax. Multiple values are accepted.
+                               Defaults to .gitignore and .perlierignore.
+
+    Verification options:
+
+      -I <dir>                 A library path for compiling the code, to verify
+                               it. lib and t/lib are always searched.
+
+    Other options:
+
+      --stdin-filepath <path>  Format stdin as the file at <path>: with its
+                               configuration, ignore files and name.
+      -j, --jobs <int>         How many files are formatted at once.
+                               Defaults to the number of CPU cores.
+      -v, --version            Print perlier's version.
+      -h, --help               Show this help.
+
+    A change that perlier cannot prove equivalent is refused, and the file
+    stays as it is (exit 2).
     USAGE
   exit $code;
 }
