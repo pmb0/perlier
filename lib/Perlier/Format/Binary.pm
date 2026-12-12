@@ -12,7 +12,7 @@ use Exporter 'import';
 our @EXPORT_OK = qw(%CHAIN return_value return_commented returned_by);
 
 use Perlier::Doc qw(:all);
-use Perlier::Format::Node qw(kids is_tok last_row inside do_loop_condition);
+use Perlier::Format::Node qw(kids is_tok last_row inside modifier_condition);
 use Perlier::Format::Literal qw(multiline_literal starts_multiline_literal);
 use Perlier::Format::Call qw(
   %TAKES_FILEHANDLE is_call is_stage feeds_on_stage breaks_in_brackets
@@ -164,11 +164,11 @@ sub _chain_kind($n) {
 }
 
 # What holds a condition in parentheses: if (...), while (...) {...},
-# do {...} while (...)
+# EXPR if (...), do {...} while (...)
 sub _condition($parent) {
   return (
     $parent->type =~ /^(?:conditional_statement|elsif|loop_statement)$/ ||
-    do_loop_condition($parent)
+    modifier_condition($parent)
   );
 }
 
@@ -178,7 +178,7 @@ sub _lone_operator($n) {
   return !!0 if grep { $_->type eq 'comment' } kids($n);
   my $kind = _chain_kind($n);
   my $parent = $n->parent;
-  return !!0 if $kind eq 'logical' && $parent && do_loop_condition($parent);
+  return !!0 if $kind eq 'logical' && $parent && modifier_condition($parent);
   $parent = $parent->parent
     while $parent && $parent->type eq 'parenthesized_expression';
   return !!0 if $kind eq 'logical' && $parent && _condition($parent);

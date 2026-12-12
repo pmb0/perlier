@@ -9,7 +9,7 @@ no warnings qw(experimental::signatures);
 
 use Exporter 'import';
 our @EXPORT_OK = qw(
-  key kids is_tok last_row written lines inside do_loop_condition
+  key kids is_tok last_row written lines inside modifier_condition
 );
 
 # What names a node across formatters of the same source
@@ -59,18 +59,18 @@ sub inside($n, $open, $close) {
   return @kids[$from + 1 .. $to - 1];
 }
 
-# The parenthesized condition of do {...} while (COND), a loop's as that of
-# while (COND) {...}
-sub do_loop_condition($n) {
-  my $loop = $n->parent;
+# The parenthesized condition of a statement modifier, EXPR if (COND) or
+# do {...} while (COND), laid out as that of if (COND) {...}
+sub modifier_condition($n) {
+  my $stmt = $n->parent;
   return !!0
     if $n->type ne 'parenthesized_expression' ||
-      !$loop ||
-      $loop->type ne 'postfix_loop_expression';
-  my ($body) = grep { $_->type ne 'comment' } kids($loop);
+      !$stmt ||
+      $stmt->type !~ /^postfix_(?:conditional|loop)_expression$/;
+  my ($body) = grep { $_->type ne 'comment' } kids($stmt);
   my @inner = inside($n, '(', ')');
   return (
-    $body->type eq 'do_expression' &&
+    $body->start_char != $n->start_char &&
     @inner == 1 &&
     $inner[0]->type ne 'comment'
   );

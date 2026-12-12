@@ -10,7 +10,7 @@ no warnings qw(experimental::signatures);
 # methods are the formatter's.
 
 use Perlier::Doc qw(:all);
-use Perlier::Format::Node qw(kids is_tok last_row inside do_loop_condition);
+use Perlier::Format::Node qw(kids is_tok last_row inside modifier_condition);
 use Perlier::Format::Call qw(
   is_call short_chain chain_calls breaks_in_brackets
 );
@@ -44,11 +44,11 @@ sub postfix($self, $n) {
     ];
   }
   # f($_) for LIST: the list breaks like one after a name
-  my $do_while = do_loop_condition($c);
+  my $in_parens = modifier_condition($c);
   my $modifier =
     $kw->text =~ /^for(?:each)?$/
       ? $self->bare_list_doc($kw->text, [$c])
-      : $do_while
+      : $in_parens
         ? [$kw->text, ' ', $self->condition(inside($c, '(', ')'))]
         : [$kw->text, ' ', $self->fmt($c)];
   my $one_line = !will_break($expr);
@@ -59,8 +59,8 @@ sub postfix($self, $n) {
       : ()),
     # EXPR if any {\n...\n} @x, EXPR for f(sub {\n...\n}): the modifier
     # starts on the expression's line and breaks in its brackets, as a
-    # hugged last argument; do {...} while (\n...\n) as while (\n...\n) {
-    ($one_line && ($do_while || breaks_in_brackets($c))
+    # hugged last argument; EXPR if (\n...\n) as if (\n...\n) {
+    ($one_line && ($in_parens || breaks_in_brackets($c))
       ? [$expr, ' ', group($modifier, break => !!1)]
       : ()),
   );

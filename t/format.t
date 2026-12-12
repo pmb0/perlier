@@ -403,6 +403,25 @@ my @cases = (
       OUT
   ],
 
+  ['EXPR if (COND) breaks its condition as if (COND)', <<~'IN', <<~'OUT'],
+    $x++ while ($alpha_value && $beta_value_too && $gamma);
+    f($x) unless ($alpha_value && $beta_value_too && $gamma_value);
+    f($x) if ($alpha_value && $beta_value_too);
+    IN
+    $x++ while (
+      $alpha_value &&
+      $beta_value_too &&
+      $gamma
+    );
+    f($x) unless (
+      $alpha_value &&
+      $beta_value_too &&
+      $gamma_value
+    );
+    f($x)
+      if ($alpha_value && $beta_value_too);
+    OUT
+
   ['ternary whose condition does not fit moves below the =', <<~'IN', <<~'OUT'],
     my $value = $is_enabled_for_this_long_user ? 1 : 0;
     IN
