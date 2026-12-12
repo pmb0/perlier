@@ -65,7 +65,8 @@ sub examples() {
     if ($SHOWN{$name}) {
       $shown .= "### $title\n\n$example";
     } else {
-      $folded .= "<details>\n<summary>$title</summary>\n\n$example</details>\n\n";
+      $folded .=
+        "<details>\n<summary>$title</summary>\n\n$example</details>\n\n";
     }
   }
   return $shown . $folded;
