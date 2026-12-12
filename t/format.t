@@ -278,6 +278,26 @@ my @cases = (
       OUT
   ],
 
+  ['a comment after dies {...}, indents what follows', <<~'IN', <<~'OUT'],
+    like dies {
+      $m->call(1)
+    }, # c
+    qr/x/;
+    like dies {
+      $m->call(1);
+    }, # c
+    qr/x/;
+    IN
+    like dies {
+      $m->call(1)
+    }, # c
+      qr/x/;
+    like dies {
+      $m->call(1);
+    }, # c
+      qr/x/;
+    OUT
+
   [
     'a block of statements leads the list, not below its head',
     <<~'IN',

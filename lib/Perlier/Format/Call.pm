@@ -113,6 +113,12 @@ sub is_call($n) {
 # `name LIST` without parentheses (print, die, push, has, ...).
 $PRINTER{ambiguous_function_call_expression} = sub ($self, $n) {
   my @kids = kids($n);
+  # Comments among the items are the list's to place, as in a list
+  # expression; one after the name or with a block or filehandle is not
+  return $self->generic($n)
+    if $kids[1]->type eq 'comment' ||
+      grep({ $_->type eq 'comment' } @kids) &&
+        grep { $_->type eq 'indirect_object' } @kids;
   return $self->stages($n) if is_stage($n);
   # No filehandle: the hash prints it as what perl reads
   splice @kids, 1, 1 if _modulus($n);
@@ -316,6 +322,7 @@ sub printers() {
 sub comment_aware() {
   return qw(
     function_call_expression func1op_call_expression method_call_expression
+    ambiguous_function_call_expression
   );
 }
 

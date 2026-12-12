@@ -38,6 +38,10 @@ Revision history for Perlier
       line. A block of one statement went on one line where it fit; one of
       several put the head alone on its line, the block and the rest
       below it.
+    - A comment among the items of a call without parentheses that the
+      grammar reads as the call's own, as after the block of
+      `like dies {...}, # c\n  qr//;`, is placed as in any list: the next
+      item went to column 0.
     - Statements with heredocs are formatted like any other: spacing,
       quotes, line breaks. Each body follows the line that holds its
       `<<`, byte for byte, also when breaking moves `<<` to another line;
