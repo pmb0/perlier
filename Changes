@@ -42,6 +42,10 @@ Revision history for Perlier
       grammar reads as the call's own, as after the block of
       `like dies {...}, # c\n  qr//;`, is placed as in any list: the next
       item went to column 0.
+    - `bless {...}, ref $self` expands its hash, the rest after the
+      closing brace, as with `$class`: a function of at most a variable,
+      as `ref $self` or `shift`, is as short as a variable. The hash went
+      on a line of its own, the rest below it.
     - Statements with heredocs are formatted like any other: spacing,
       quotes, line breaks. Each body follows the line that holds its
       `<<`, byte for byte, also when breaking moves `<<` to another line;

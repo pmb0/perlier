@@ -47,6 +47,23 @@ my @cases = (
     }, $class;
     OUT
 
+  ['bless: a function of a variable is short, too', <<~'IN', <<~'OUT'],
+    return bless { alpha => 1, beta => 2 }, ref $self;
+    return bless { alpha => 1, beta => 2 }, shift;
+    return bless { alpha => 1, beta => 2 }, ref $self->{c};
+    IN
+    return bless {
+      alpha => 1,
+      beta => 2,
+    }, ref $self;
+    return bless {
+      alpha => 1,
+      beta => 2,
+    }, shift;
+    return bless { alpha => 1, beta => 2 },
+      ref $self->{c};
+    OUT
+
   [
     'bless: no hash expanded when the rest fits on lines of its own',
     <<~'IN',

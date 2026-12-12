@@ -20,7 +20,7 @@ use Perlier::Format::Node qw(kids is_tok last_row inside);
 use Perlier::Format::Literal qw(
   multiline_literal holds_multiline_literal qw_parts
 );
-use Perlier::Format::Call qw(%SHORT is_call lone_block_call);
+use Perlier::Format::Call qw(%SHORT is_call is_stage lone_block_call);
 use Perlier::Format::Binary qw(%CHAIN);
 
 my %PRINTER;
@@ -268,9 +268,23 @@ sub _hugs_first(@items) {
     @items > 1 &&
     @{$items[0]{parts}} == 1 &&
     huggable_item($items[0]) &&
-    !grep { @{$_->{parts}} > 1 || !$SHORT{$_->{parts}[0]->type} } @items[1 ..
-      $#items]
+    !grep { !_short_rest($_) } @items[1 .. $#items]
   );
+}
+
+my %VARIABLE = map { $_ => 1 } qw(scalar array hash);
+
+# Too short to leave the closing brace: an item too plain to break, or a
+# function of at most a variable, as `ref $self`, `shift`
+sub _short_rest($item) {
+  return !!0 if @{$item->{parts}} > 1;
+  my $n = $item->{parts}[0];
+  return !!1 if $SHORT{$n->type};
+  return !!0
+    if $n->type !~ /^(?:func1op|ambiguous_function)_call_expression$/ ||
+      is_stage($n);
+  my @args = grep { $_->is_named && $_->type ne 'function' } kids($n);
+  return @args == 0 || (@args == 1 && $VARIABLE{$args[0]->type});
 }
 
 # The tactic for a list split by list_items, with its items' docs. Where
