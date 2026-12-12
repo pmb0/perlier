@@ -107,7 +107,13 @@ sub perlier_for ($file) {
   my %o = (%$config, %format);
   my @dirs = (@inc, @{delete $o{inc} // []});
   my $key = join "\0", (map { "$_=$o{$_}" } sort keys %o), @dirs;
-  return $perlier{$key} //= Perlier->new(%o, inc => \@dirs);
+  # Formatting the result again, to see it stays, costs as much as the
+  # formatting: worth it where a report is the point, as in CI
+  return $perlier{$key} //= Perlier->new(
+    %o,
+    inc => \@dirs,
+    check_stable => !!($opt{check} || $opt{list}),
+  );
 }
 
 # As Prettier: .gitignore and .perlierignore of the working directory,
@@ -328,7 +334,9 @@ Print the formatted file to stdout.
 
 =item --check, -c
 
-Report the files that are not formatted; exit 1 if there are any.
+Report the files that are not formatted; exit 1 if there are any. Unlike
+C<--write>, this also formats each result again, to make sure it stays:
+a file that would not is refused.
 
 =item --list-different, -l
 

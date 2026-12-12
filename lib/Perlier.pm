@@ -16,11 +16,12 @@ use Perlier::Tree;
 use Perlier::Verify;
 
 sub new ($class, %arg) {
-  my ($inc, $verify) = delete @arg{qw(inc verify)};
+  my ($inc, $verify, $stable) = delete @arg{qw(inc verify check_stable)};
   return bless {
     options => { %Perlier::Config::DEFAULTS, Perlier::Config::checked(%arg) },
     inc => $inc // [],
     verify => $verify // !!1,
+    check_stable => $stable // !!1,
   }, $class;
 }
 
@@ -83,14 +84,16 @@ sub format_source ($self, $bytes, $file = undef) {
     if $out_bytes eq $bytes;
   return Perlier::Result->new(%res, status => 'formatted') if !$self->{verify};
 
-  my ($again) = $self->format_text($out);
-  return Perlier::Result->new(
-    %res,
-    status => 'refused',
-    reason => 'not idempotent',
-    second => $again,
-  )
-    if $again ne $out;
+  if ($self->{check_stable}) {
+    my ($again) = $self->format_text($out);
+    return Perlier::Result->new(
+      %res,
+      status => 'refused',
+      reason => 'not idempotent',
+      second => $again,
+    )
+      if $again ne $out;
+  }
 
   my $v = Perlier::Verify->new(
     perlier => $self,
@@ -200,7 +203,8 @@ the configuration file, added to C<inc>.
   my $perlier = Perlier->new(%options, inc => \@dirs, verify => 1);
 
 C<%options>: see L</OPTIONS>. C<inc>: library paths for compiling the code
-to verify it. C<verify>: whether to verify (default true).
+to verify it. C<verify>: whether to verify (default true). C<check_stable>:
+whether a verified result must also format to itself (default true).
 
 =head2 for_file
 

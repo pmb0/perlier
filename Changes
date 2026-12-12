@@ -20,6 +20,9 @@ Revision history for Perlier
       links in a directory are skipped.
     - Long files with non-ASCII text are formatted many times faster: a
       5600-line module took 3.2 s, now 0.4 s.
+    - Each node is formatted once, and only --check and --list-different
+      format the result a second time to see that it stays: the
+      formatter takes about a third of the time.
     - ^C stops perlier: it reached only the perl that verifies, so files
       were refused and perlier went on.
     - `like dies { short }, qr/long/` keeps the block on the line and
