@@ -295,6 +295,11 @@ sub _edge_text ($doc, $end) {
       $doc = $parts[$end];
       next;
     }
+    if ($doc->{t} eq 'cgroup') {
+      # Every alternative prints the same tokens at its edges
+      $doc = $doc->{states}[0];
+      next;
+    }
     return if $doc->{t} ne 'group' && $doc->{t} ne 'indent';
     $doc = $doc->{c};
   }
@@ -787,7 +792,7 @@ sub list_doc ($self, $open, $close, $nodes, %opt) {
 # the first beside the head (a head alone on its line reads like a
 # statement of its own), without a trailing comma: there is no closing
 # delimiter. A single item breaks itself.
-sub bare_list_doc ($self, $head, $nodes) {
+sub bare_list_doc ($self, $head, $nodes, %opt) {
   my $l = $self->list_items(@$nodes);
   my @items = @{$l->{items}};
   die { unformattable => 'comment in a list without parentheses' }
@@ -843,6 +848,34 @@ sub bare_list_doc ($self, $head, $nodes) {
       ]),
     ];
   }
+  if (_leads_with_block(@items)) {
+    # dies {...}, qr//: the block stays with its call; the rest goes below
+    # it, unless the block itself does not fit
+    my ($first, @rest) = @docs;
+    return conditional_group(
+      [$head, ' ', join_docs(', ', @docs)],
+      [
+        $head,
+        ' ',
+        flat_doc($first),
+        group(
+          [
+            ',',
+            $opt{in_list}
+              ? [line(), join_docs([',', line()], @rest)]
+              : indent([line(), join_docs([',', line()], @rest)]),
+          ],
+          break => !!1,
+        ),
+      ],
+      [
+        $head,
+        ' ',
+        group($self->item_doc($items[0], !!1), break => !!1),
+        map { (', ', $_) } @rest,
+      ],
+    );
+  }
   if (_hugs_first(@items)) {
     my @tail = map { (', ', $_) } @docs[1 .. $#docs];
     return conditional_group(
@@ -863,6 +896,25 @@ sub bare_list_doc ($self, $head, $nodes) {
 
 # bless {...}, $class: the first item expands, the short rest follows its
 # closing brace, like Prettier's setTimeout(function () {...}, 500)
+# dies { X->new }: a single call in braces is a block to perl (a `&`
+# prototype the grammar cannot know); { %h } and { map ... } stay hashes
+sub _block_like_braces ($inner) {
+  my @named = grep { $_->is_named && $_->type ne 'comment' } @$inner;
+  return @named == 1 &&
+    $named[0]->type =~
+      /\A(?:method_call|function_call|ambiguous_function_call)_expression\z/;
+}
+
+# The grammar reads `like dies {...}, qr//` as dies({...}, qr//), but qr//
+# is like's: dies {...} is one argument there, which Prettier would not hug
+sub _leads_with_block (@items) {
+  my $first = $items[0]{parts}[0];
+  return @items > 1 &&
+    @{$items[0]{parts}} == 1 &&
+    $first->type eq 'anonymous_hash_expression' &&
+    _block_like_braces([inside($first, '{', '}')]);
+}
+
 sub _hugs_first (@items) {
   return @items > 1 &&
     @{$items[0]{parts}} == 1 &&
@@ -953,13 +1005,7 @@ sub delimited ($self, $n, %opt) {
     $prefix .= shift(@kids)->text;
   }
   my @inner = inside($n, $open, $close);
-  # dies { X->new }: one item that is no pair is a block to perl (a `&`
-  # prototype the grammar cannot know), and a comma would read oddly there
-  my $block_like =
-    $open eq '{' &&
-    ! grep { !$_->is_named && $_->text =~ /\A(?:,|=>)\z/ }
-      @inner,
-      map { kids($_) } grep { $_->type eq 'list_expression' } @inner;
+  my $block_like = $open eq '{' && _block_like_braces(\@inner);
   return [
     $prefix,
     $self->list_doc(
@@ -1031,12 +1077,25 @@ sub generic_or_text ($self, $n) {
   return $n->child_count ? $self->generic($n) : $n->text;
 }
 
+my %IN_LIST = map { $_ => 1 } qw(
+  function_call_expression method_call_expression list_expression
+  anonymous_array_expression
+);
+
 # `name LIST` without parentheses (print, die, push, has, ...).
 $PRINTER{ambiguous_function_call_expression} = sub ($self, $n) {
   my @kids = kids($n);
   return $self->stages($n) if _is_stage($n);
   my $name = shift @kids;
-  return $self->bare_list_doc($self->generic_or_text($name), \@kids);
+  # like(dies {...}, qr//): what follows the block are items of the
+  # enclosing list, so they line up with it
+  my $parent = $n->parent;
+  my $in_list = $parent && $IN_LIST{$parent->type};
+  return $self->bare_list_doc(
+    $self->generic_or_text($name),
+    \@kids,
+    in_list => $in_list,
+  );
 };
 
 # Method chains. Up to two calls (three after a short receiver such as
@@ -1079,17 +1138,25 @@ $PRINTER{method_call_expression} = sub ($self, $n) {
   return conditional_group($one_line, $expanded);
 };
 
-# As Prettier's isSimpleCallArgument: a chain whose calls take only these
-# may stay on one line
+# As Prettier's isSimpleCallArgument: literals and variables, a few levels
+# of containers and calls around them, and member access at any depth
+my %SIMPLE_LEAF = map { $_ => 1 } qw(
+  comment autoquoted_bareword varname package method function
+);
 my %SIMPLE_CONTAINER = map { $_ => 1 } qw(
   anonymous_array_expression anonymous_hash_expression list_expression
   function_call_expression method_call_expression ambiguous_function_call_expression
-  package method function
+);
+my %MEMBER = map { $_ => 1 } qw(
+  array_deref_expression hash_deref_expression scalar_deref_expression
+  array_element_expression hash_element_expression container_variable
+  array hash glob
 );
 
 sub _simple_argument ($n, $depth = 0) {
   my $t = $n->type;
-  return !!1 if !$n->is_named || $SHORT{$t} || $t eq 'comment';
+  return !!1 if !$n->is_named || $SHORT{$t} || $SIMPLE_LEAF{$t};
+  return !grep { !_simple_argument($_, $depth) } kids($n) if $MEMBER{$t};
   return !!0 if !$SIMPLE_CONTAINER{$t} || $depth > 2;
   return !grep { !_simple_argument($_, $depth + 1) } kids($n);
 }

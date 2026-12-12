@@ -50,7 +50,7 @@ is(
   {
     map {
       $_ => Perlier::Config::for_file("$root/$_")
-    } qw(x.pl t/a.t lib/A.pm lib/A/B.pm script/sub/run bin/run bin/keep)
+    } qw(x.pl t/a.t lib/A.pm lib/A/B.pm script/sub/run bin/run bin/keep),
   },
   {
     'x.pl' => { tab_width => 4, bracket_spacing => !!0 },
@@ -110,9 +110,8 @@ subtest 'globs as minimatch reads them' => sub {
   );
   put('u/a', '');
   like(
-    dies {
-      Perlier::Config::for_file("$root/u/a")
-    }, qr/unbalanced braces in '\{a,b'/,
+    dies { Perlier::Config::for_file("$root/u/a") },
+    qr/unbalanced braces in '\{a,b'/,
   );
 };
 
@@ -145,9 +144,8 @@ subtest 'includePaths: directories for verifying, relative to the file' => sub {
     inc => ["$root/p/vendor/lib", '/opt/x'],
   });
   like(
-    dies {
-      Perlier::Config::for_file("$root/q/x.pl")
-    }, qr/includePaths: not a list of directories/,
+    dies { Perlier::Config::for_file("$root/q/x.pl") },
+    qr/includePaths: not a list of directories/,
   );
 };
 
@@ -155,15 +153,13 @@ subtest 'invalid values name the file and the option' => sub {
   fresh();
   my $file = put('bad/.perlierrc', '{ "tabWidth": 0 }');
   like(
-    dies {
-      Perlier::Config::for_file("$root/bad/x.pl")
-    }, qr/^\Q$file\E: tabWidth: not a positive integer/,
+    dies { Perlier::Config::for_file("$root/bad/x.pl") },
+    qr/^\Q$file\E: tabWidth: not a positive integer/,
   );
   put('cr/.perlierrc', 'endOfLine: cr');
   like(
-    dies {
-      Perlier::Config::for_file("$root/cr/x.pl")
-    }, qr/endOfLine: one of: lf, crlf, auto/,
+    dies { Perlier::Config::for_file("$root/cr/x.pl") },
+    qr/endOfLine: one of: lf, crlf, auto/,
   );
 };
 

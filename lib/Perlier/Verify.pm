@@ -46,7 +46,8 @@ sub differences ($self, $text, $out, $bytes, $out_bytes) {
   my $lines = !!@{$before->{line_tokens}};
   my ($ok_a, $dep_a) = $self->deparse($bytes, lines => $lines);
   if (!$ok_a) {
-    my $why = join ' ', grep { /\S/ } (split /\n/, $dep_a)[0 .. 2];
+    my $why = join ' ',
+      grep { defined($_) && /\S/ } (split /\n/, $dep_a)[0 .. 2];
     # Which directories perl searched is longer than useful
     $why =~ s/ \(\@INC (?:entries checked|contains):.*?\)(?= at )//;
     return $self->compiles($bytes)

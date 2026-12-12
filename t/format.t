@@ -139,6 +139,44 @@ my @cases = (
       ['no host'];
     OUT
 
+  ['a block that fits stays with dies, the rest goes below', <<~'IN', <<~'OUT'],
+    like dies { $m->call(1) }, qr/a long regular expression that does not fit/;
+    IN
+    like dies { $m->call(1) },
+      qr/a long regular expression that does not fit/;
+    OUT
+
+  ['in parentheses, what follows dies {...} lines up with it', <<~'IN', <<~'OUT'],
+    like(dies { f($x) }, qr/a long regular expression/);
+    IN
+    like(
+      dies { f($x) },
+      qr/a long regular expression/,
+    );
+    OUT
+
+  ['pairs and dereferences are simple arguments in a chain', <<~'IN', <<~'OUT'],
+    $flags->a(k => 1)->b($r->@*)->c($h{x});
+    IN
+    $flags->a(k => 1)->b($r->@*)->c($h{x});
+    OUT
+
+  ['!! before a map or grep', <<~'IN', <<~'OUT'],
+    return !! grep { $_ } 'a', 'b';
+    IN
+    return !!grep { $_ } 'a', 'b';
+    OUT
+
+  ['a broken hash keeps its trailing comma after a list', <<~'IN', <<~'OUT'],
+    my $h = { aaaaaaaaaaaaaaaaaaaaaaa => 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb => 2, %rest };
+    IN
+    my $h = {
+      aaaaaaaaaaaaaaaaaaaaaaa => 1,
+      bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb => 2,
+      %rest,
+    };
+    OUT
+
   ['logical chain in a condition', <<~'IN', <<~'OUT'],
     if ($alpha && $beta && $gamma && $delta) { go() }
     if ($alpha_value && $beta_value && $gamma_value) { go() }
@@ -584,9 +622,8 @@ subtest "Prettier's options" => sub {
   );
   is($auto, "f(1);\r\n# c\r\n", 'auto keeps the line ending of the first line');
   like(
-    dies {
-      Perlier->new(trailing_comma => 'some')
-    }, qr/^trailingComma: one of: all, es5, none/,
+    dies { Perlier->new(trailing_comma => 'some') },
+    qr/^trailingComma: one of: all, es5, none/,
   );
 };
 
@@ -603,6 +640,30 @@ subtest 'verification' => sub {
     [$kept->is_refused, $kept->changed],
     [F(), F()],
     'an unmoved __LINE__ is fine',
+  );
+  my $distance = $verified->format_source(
+    "sub f {\n  my \$l = __LINE__; return (caller 0)[2] - \$l }\n",
+  );
+  is(
+    [$distance->is_refused, $distance->reason],
+    [
+      1,
+      'the statement on line 2 would move to 3, and the file compares lines with __LINE__',
+    ],
+    'nothing moves where __LINE__ is compared with other lines',
+  );
+  my $missing;
+  is(
+    warnings { $missing = $verified->format_source(
+      "use No::Such::Module;\nmy  \$x;\n",
+    ); },
+    [],
+    'a short compile error warns about nothing',
+  );
+  like(
+    $missing->reason,
+    qr/\Aoriginal does not compile, cannot verify: Can't locate No\/Such\/Module\.pm in \@INC \(you may need .*\) at /,
+    'and is reported without the directories searched',
   );
 };
 

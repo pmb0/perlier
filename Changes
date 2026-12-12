@@ -12,6 +12,10 @@ Revision history for Perlier
     - The list of a map/grep/sort that does not fit goes below it, one
       item per line.
     - Why B::Deparse failed is reported in full.
+    - `like dies { short }, qr/long/` keeps the block on the line and
+      breaks the arguments; pairs (a => 1) and dereferences are simple
+      arguments in a chain; no space after !! before grep/map; a broken
+      { %h } keeps its trailing comma.
 
     - Files are formatted in parallel, one process per CPU core (--jobs to
       choose): --check over 490 files of perl-sentry-sdk went from 88 s to
