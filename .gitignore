@@ -11,3 +11,4 @@
 /local/
 /.build/
 /lib/Perlier/Tree.c
+/nytprof*
