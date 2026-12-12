@@ -16,19 +16,19 @@ no warnings qw(experimental::signatures);
 use Perlier::Doc qw(:all);
 use Perlier::Format::Node qw(kids is_tok last_row inside);
 use Perlier::Format::Literal qw(
-  %VERBATIM multiline_literal holds_multiline_literal starts_multiline_literal
-  qw_parts
+  %VERBATIM multiline_literal holds_multiline_literal qw_parts
 );
-use Perlier::Format::Call qw(
-  %SHORT %TAKES_FILEHANDLE is_call short_receiver is_stage feeds_on_stage
-);
+use Perlier::Format::Call qw(%SHORT is_call short_receiver is_stage);
 use Perlier::Format::Generic;
 use Perlier::Format::Statements qw(heredoc_positions);
+use Perlier::Format::Binary qw(
+  %CHAIN return_value return_commented returned_by
+);
 
 # The rules for kinds of nodes, by topic; their methods are the formatter's
 use parent -norequire, qw(
   Perlier::Format::Statements Perlier::Format::Generic Perlier::Format::Literal
-  Perlier::Format::Call
+  Perlier::Format::Call Perlier::Format::Binary
 );
 
 # Printers that place comments among their children themselves. Any other
@@ -46,25 +46,6 @@ my %COMMENT_AWARE = map { $_ => 1 } qw(
 my %HUGGABLE = map { $_ => 1 } qw(
   anonymous_subroutine_expression anonymous_hash_expression
   anonymous_array_expression quoted_word_list
-);
-
-# Operators that chain into one flat group, by precedence level: a && b
-# && c breaks as one, a && b || c keeps the && part as a nested group.
-my %PRECEDENCE = (
-  (map { $_ => 1 } qw(or xor)),
-  and => 2,
-  (map { $_ => 3 } ('||', '//')),
-  '&&' => 4,
-  (map { $_ => 5 } qw(| ^)),
-  '&' => 6,
-  (map { $_ => 7 } qw(== != <=> eq ne cmp ~~)),
-  (map { $_ => 8 } qw(< > <= >= lt gt le ge)),
-  (map { $_ => 9 } qw(<< >>)),
-  (map { $_ => 10 } qw(+ - .)),
-  (map { $_ => 11 } qw(* / % x)),
-  (map { $_ => 12 } qw(=~ !~)),
-  '**' => 13,
-  (map { $_ => 2.5 } qw(.. ...)),
 );
 
 my %STATEMENTS = map { $_ => 1 } qw(source_file block);
@@ -121,6 +102,7 @@ my %PRINTER = (
   Perlier::Format::Statements::printers(),
   Perlier::Format::Literal::printers(),
   Perlier::Format::Call::printers(),
+  Perlier::Format::Binary::printers(),
 );
 
 # Alternative layouts format the same node again (a hugged last item, a
@@ -229,12 +211,6 @@ sub list_items($self, @nodes) {
     trailing_comma => $trailing_comma,
   };
 }
-
-# As Prettier's object properties: an operator chain as a value moves below
-# its key before it breaks itself
-my %CHAIN = map { $_ => 1 } qw(
-  binary_expression equality_expression relational_expression
-);
 
 # As Prettier's quoteProps "as-needed": => quotes a name on its left, so
 # quotes around one go. Only in hashes, as Prettier only in objects: the
@@ -702,253 +678,6 @@ $PRINTER{signature} = sub ($self, $n) {
   return $self->list_doc('(', ')', [inside($n, '(', ')')], trailing_comma => 1);
 };
 
-# --- operators -------------------------------------------------------------
-
-sub _operator($n) {
-  my ($op) = grep { !$_->is_named } kids($n);
-  return $op ? $op->text : '';
-}
-
-# Operands and operators of a chain of one precedence level. A comment
-# goes after the operand on its line, or before the next operand when on a
-# line of its own.
-sub _flatten_binary($self, $n, $level, $out) {
-  my ($l, @rest) = kids($n);
-  my @comments = grep { $_->type eq 'comment' } @rest;
-  my ($op, $r) = grep { $_->type ne 'comment' } @rest;
-  if (
-    ($l->type eq 'binary_expression' ||
-      $l->type eq 'lowprec_logical_expression') &&
-    ($PRECEDENCE{_operator($l)} // -1) == $level
-  ) {
-    $self->_flatten_binary($l, $level, $out);
-  } else {
-    push @$out, $self->fmt($l);
-  }
-  my @leading;
-  for my $c (@comments) {
-    if ($c->start_row == last_row($l)) {
-      $out->[-1] = [$out->[-1], line_suffix(' ' . $c->text), break_parent()];
-    } else {
-      push @leading, $c->text, hardline();
-    }
-  }
-  push @$out, $op->text, [@leading, $self->fmt($r)];
-}
-
-# my $ok = eval { ... }: the node's last token closes an eval or do block
-sub _ends_in_block($n) {
-  while ($n) {
-    return !!1 if $n->type =~ /^(?:eval|do)_expression$/;
-    $n = (kids($n))[-1];
-  }
-  return !!0;
-}
-
-# a && b && c: one group, broken after each operator.
-# A pair's value, which item_doc indents below its key
-sub _after_fat_comma($n) {
-  my $before;
-  for my $k (kids($n->parent)) {
-    last if $k->start_char == $n->start_char;
-    $before = $k if $k->type ne 'comment';
-  }
-  return $before && is_tok($before, '=>');
-}
-
-# 1.0.0 is a v-string to perl, "\1\0\0"; the grammar reads numbers joined
-# by `.`. A space would make them that.
-sub _v_string($left, $dot, $right) {
-  return (
-    $left->end_char == $dot->start_char &&
-    $dot->end_char == $right->start_char &&
-    $left->text =~ /\d\z/ &&
-    $right->text =~ /\A\d/
-  );
-}
-
-# `print $fh -1` prints -1 to $fh: perl takes a variable followed by a sign
-# that hugs its operand for a filehandle. The grammar reads a difference,
-# which `$fh - 1` would be.
-sub _filehandle_and_sign($n, $left, $op, $right) {
-  return !!0
-    if $op->text !~ /\A[-+]\z/ ||
-      $left->end_char == $op->start_char ||
-      $op->end_char != $right->start_char ||
-      $left->type !~ /\A(?:scalar|container_variable)\z/;
-  my $call = $n->parent // return !!0;
-  my $first = $n;
-  if ($call->type eq 'list_expression') {
-    return !!0
-      if (grep { $_->is_named } $call->child_nodes)[0]->start_char !=
-        $n->start_char;
-    $first = $call;
-    $call = $call->parent // return !!0;
-  }
-  return !!0 if $call->type !~ /function_call_expression\z/;
-  my ($function, $arg) = grep { $_->is_named } $call->child_nodes;
-  return (
-    $function->type eq 'function' &&
-    $TAKES_FILEHANDLE{$function->text} &&
-    $arg->start_char == $first->start_char
-  );
-}
-
-my %BINARY = map { $_ => 1 } qw(
-  binary_expression lowprec_logical_expression equality_expression
-  relational_expression
-);
-my %LOGICAL = map { $_ => 1 } qw(|| // && or and xor);
-
-# Prettier tells logical from other binary operators by node type, and
-# parentheses are no node to it
-sub _chain_kind($n) {
-  ($n) = grep { $_->type ne 'comment' } inside($n, '(', ')')
-    while $n && $n->type eq 'parenthesized_expression';
-  return undef if !$n || !$PRECEDENCE{_operator($n)} || !$BINARY{$n->type};
-  return $LOGICAL{_operator($n)} ? 'logical' : 'binary';
-}
-
-# Neither part of a chain of its kind nor, if logical, a condition, which
-# Prettier breaks as a whole, as it does around a comment
-sub _lone_operator($n) {
-  return !!0 if grep { $_->type eq 'comment' } kids($n);
-  my $kind = _chain_kind($n);
-  my $parent = $n->parent;
-  $parent = $parent->parent
-    while $parent && $parent->type eq 'parenthesized_expression';
-  return !!0
-    if $kind eq 'logical' &&
-      $parent &&
-      $parent->type =~ /^(?:conditional_statement|elsif|loop_statement)$/;
-  my ($left, $right) = grep { $_->is_named } kids($n);
-  my @neighbours = map { _chain_kind($_) // '' } $parent, $left, $right;
-  return !grep { $_ eq $kind } @neighbours;
-}
-
-sub binary($self, $n) {
-  my @kids = grep { $_->type ne 'comment' } kids($n);
-  return $self->generic($n) if @kids != 3;
-  my $op = $kids[1]->text;
-  return $n->text if $op eq '.' && _v_string(@kids);
-  return $n->text if _filehandle_and_sign($n, @kids);
-  my $level = $PRECEDENCE{$op};
-  return $self->generic($n) if !defined $level;
-  return [$self->fmt($kids[0]), " $op ", $self->fmt($kids[2])]
-    if multiline_literal($kids[2]);
-  my @flat;
-  $self->_flatten_binary($n, $level, \@flat);
-  my $first = shift @flat;
-  # eval { ... } or do { ... }: the block ends its line anyway
-  if (@flat == 2 && _ends_in_block($kids[0]) && will_break($first)) {
-    return [$first, " $flat[0] ", $flat[1]];
-  }
-  my @rest;
-  while (@flat) {
-    my ($o, $operand) = splice @flat, 0, 2;
-    push @rest, " $o", line(), $operand;
-  }
-  # As Prettier's printBinaryishExpression: a lone operator keeps its right
-  # operand on the line where a broken left operand closes, `}) || [];`
-  @rest = group([@rest]) if _lone_operator($n);
-  my $parent = $n->parent;
-  my $returned = _returned_by($n);
-  # Where the chain gets its own indentation, its operands align
-  my $no_indent =
-    $parent &&
-    ($parent->type =~
-      /^(?:assignment_expression|conditional_statement|elsif|loop_statement)$/ ||
-      _after_fat_comma($n) ||
-      $returned);
-  my $chain = group([$first, $no_indent ? @rest : indent(\@rest)]);
-  # As Prettier's return of a binary expression. After a comment, the
-  # return puts it between parentheses itself.
-  return $returned && !_return_commented($returned)
-    ? group([
-      if_break('('),
-      indent([softline(), $chain]),
-      softline(),
-      if_break(')'),
-    ])
-    : $chain;
-}
-
-$PRINTER{$_} = \&binary for keys %BINARY;
-
-my %BREAKS_ITSELF = map { $_ => 1 } qw(
-  anonymous_hash_expression anonymous_array_expression
-  anonymous_subroutine_expression function_call_expression
-  method_call_expression parenthesized_expression map_grep_expression
-  sort_expression do_expression eval_expression
-  ambiguous_function_call_expression string_literal interpolated_string_literal
-  quoted_word_list
-);
-
-# As Prettier: a condition that is no operator chain stays beside the
-# operator, $x = $ok\n  ? ...\n  : .... Not one with comments: that is
-# printed token by token, without this layout
-sub _breaks_itself($n) {
-  return !!1 if $BREAKS_ITSELF{$n->type} || is_call($n);
-  return !!0 if $n->type ne 'conditional_expression';
-  my ($condition, @rest) = kids($n);
-  return !$BINARY{$condition->type} && !grep { $_->type eq 'comment' } @rest;
-}
-
-# lhs = rhs. Values that break in their own way (calls, literals) follow
-# the operator; anything else moves below it when it does not fit.
-$PRINTER{assignment_expression} = sub ($self, $n) {
-  my @kids = kids($n);
-  return $self->generic($n) if @kids != 3;
-  my ($l, $op, $r) = @kids;
-  # Prettier rarely breaks the left side; Perl's are short lists at most
-  my $lhs = flat_doc($self->fmt($l));
-  my $rhs = $self->fmt($r);
-  # As Prettier's template literals: what starts a literal over several
-  # lines stays beside the operator, its lines stay where they are
-  return [$lhs, ' ', $op->text, ' ', $rhs] if starts_multiline_literal($r);
-  return group([$lhs, ' ', $op->text, group(indent([line(), $rhs]))])
-    if !_breaks_itself($r);
-  # Prettier's "fluid" layout: break after the operator only if not even
-  # the first line of the value fits beside it.
-  my $id = group_id();
-  my $fluid = group([
-    $lhs,
-    ' ',
-    $op->text,
-    group(indent(line()), id => $id),
-    indent_if_break($rhs, $id),
-  ]);
-  # map { short } LIST: on a line of its own rather than its block broken
-  # around one short line. Chained stages break like a call chain instead.
-  return $fluid
-    if !is_stage($r) || feeds_on_stage($r) || will_break([$lhs, $rhs]);
-  return conditional_group(
-    [$lhs, ' ', $op->text, ' ', $rhs],
-    [$lhs, ' ', $op->text, indent([hardline(measured => 1), flat_doc($rhs)])],
-    $fluid,
-  );
-};
-
-# A chain of conditionals breaks as a whole, each nested one indented
-# below the `:` it follows (Prettier 3.1+).
-$PRINTER{conditional_expression} = sub ($self, $n) {
-  group($self->_conditional_parts($n));
-};
-
-sub _conditional_parts($self, $n) {
-  my @kids = kids($n);
-  return $self->generic($n) if @kids != 5;
-  my ($c, undef, $a, undef, $b) = @kids;
-  my $chained =
-    $b->type eq 'conditional_expression' &&
-    !grep { $_->type eq 'comment' } kids($b);
-  my $else = $chained ? $self->_conditional_parts($b) : $self->fmt($b);
-  return [
-    $self->fmt($c),
-    indent([line(), '? ', $self->fmt($a), line(), ': ', $else]),
-  ];
-}
-
 # EXPR if COND: the modifier moves to the next line when it does not fit.
 sub postfix($self, $n) {
   my @all = kids($n);
@@ -1005,7 +734,7 @@ sub _ends_in_list($n) {
     # return (...)
     return !!1
       if $n->type eq 'return_expression' &&
-        (_return_commented($n) || grep { _returned_by($_) } _return_value($n));
+        (return_commented($n) || grep { returned_by($_) } return_value($n));
     $n = (kids($n))[-1];
   }
   my $t = $n->type;
@@ -1025,58 +754,6 @@ sub _ends_in_list($n) {
 $PRINTER{postfix_conditional_expression} = \&postfix;
 $PRINTER{postfix_loop_expression} = \&postfix;
 $PRINTER{postfix_for_expression} = \&postfix;
-
-# `return (`, as Prettier: always when a comment leads the value; around an
-# operator chain alone when it breaks. `return (LIST)` is `return LIST`;
-# `return A or B` is `(return A) or B`, so `or`/`and` are no value of
-# `return`, also to the grammar.
-$PRINTER{return_expression} = sub ($self, $n) {
-  my @value = _return_value($n);
-  return 'return' if !@value;
-  if (_return_commented($n)) {
-    return $self->generic($n) if $value[0]->type ne 'comment';
-    return [
-      'return ',
-      $self->list_doc(
-        '(',
-        ')',
-        \@value,
-        break => !!1,
-        trailing_comma => !!grep { $_->type eq 'list_expression' } @value,
-      ),
-    ];
-  }
-  return ['return ', $self->fmt($value[0])] if _returned_by($value[0]);
-  return $self->bare_list_doc('return', \@value);
-};
-
-# What `return` returns. Without the parentheses that perlier puts around
-# it, so that they come and go with the line breaks.
-sub _return_value($ret) {
-  my (undef, @value) = kids($ret);
-  return @value if @value != 1 || $value[0]->type ne 'parenthesized_expression';
-  my @inner = inside($value[0], '(', ')');
-  my @code = grep { $_->type ne 'comment' } @inner;
-  return @inner
-    if @inner &&
-      ($inner[0]->type eq 'comment' || (@code == 1 && $CHAIN{$code[0]->type}));
-  return @value;
-}
-
-sub _return_commented($ret) {
-  return !!grep { $_->type eq 'comment' } _return_value($ret);
-}
-
-# The `return` of an operator chain that is its whole value
-sub _returned_by($n) {
-  return undef if !$CHAIN{$n->type};
-  my $ret = $n->parent // return undef;
-  $ret = $ret->parent // return undef
-    if $ret->type eq 'parenthesized_expression';
-  return undef if $ret->type ne 'return_expression';
-  my @code = grep { $_->type ne 'comment' } _return_value($ret);
-  return @code == 1 && $code[0]->start_char == $n->start_char ? $ret : undef;
-}
 
 # --- declarations and control flow -----------------------------------------
 
