@@ -49,18 +49,26 @@ print {$fh} $new;
 
 # Per example: its title, then the code as written and after perlier, one
 # above the other: side by side, two 60-column code blocks overflow
-# GitHub's 838 pixels
+# GitHub's 838 pixels. The most telling ones are shown, the rest folded, so
+# the README stays readable.
+my %SHOWN = map { $_ => 1 } qw(01-callbacks 07-operator-chains 10-hashes);
+
 sub examples() {
-  my $out = '';
+  my ($shown, $folded) = ('', '');
   for my $file (sort glob "$root/examples/*.pl") {
     my $src = slurp($file);
     my ($title) = $src =~ /^#: (.*)$/m;
     $src =~ s/^#:.*\n//mg;
     my ($formatted) = $perlier->format_text($src);
-    $out .=
-      "### $title\n\n" . block('written', $src) . block('perlier', $formatted);
+    my ($name) = $file =~ m{([^/]+)\.pl\z};
+    my $example = block('written', $src) . block('perlier', $formatted);
+    if ($SHOWN{$name}) {
+      $shown .= "### $title\n\n$example";
+    } else {
+      $folded .= "<details>\n<summary>$title</summary>\n\n$example</details>\n\n";
+    }
   }
-  return $out;
+  return $shown . $folded;
 }
 
 # One piece of code written two ways: perltidy keeps them apart, perlier

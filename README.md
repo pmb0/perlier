@@ -109,26 +109,29 @@ is formatted, and perlier warns:
 That is mostly syntax the grammar does not know, such as a keyword a
 module adds. If the file fails even so, it stays as it is, and perlier
 says why and exits 2: say, the original does not compile because a module
-is missing. An unformatted file is better than a broken one. Regexes,
-heredocs and POD are never touched, strings and comments keep their text.
-Only a double-quoted string that interpolates nothing gets single quotes,
-as Perl::Critic asks: `"abc"` becomes `'abc'`, `"a\n"` and `"$x"` stay.
-A hash key that is a plain name loses its quotes: `{"foo" => 1}` becomes
-`{ foo => 1 }`. What follows `__END__` or `__DATA__` is your program's
-data and stays byte for byte, as do `format` pictures.
+is missing. An unformatted file is better than a broken one.
 
-## Options
+Besides layout, perlier changes only this:
 
-perlier has one setting, the line width: `--print-width`, else the
-environment variable `PERLIER_PRINT_WIDTH`, else `max_line_length` in
-`.editorconfig`, else 80. A formatter that wraps lines needs a
-width; any other option would bring back the debates a formatter is
-meant to end ([Prettier's rationale](https://prettier.io/docs/option-philosophy)).
+- A double-quoted string that interpolates nothing gets single quotes, as
+  Perl::Critic asks: `"abc"` becomes `'abc'`, `"a\n"` and `"$x"` stay.
+- A hash key that is a plain name loses its quotes: `{"foo" => 1}`
+  becomes `{ foo => 1 }`.
+- A broken list gets a comma after its last item, a list on one line
+  loses it.
+- A statement gets its semicolon, also the last one of a block.
+- Parentheses that perl does not need come and go where layout calls for
+  them: `return (` around a broken chain, `-f($x)` becomes `-f $x`.
+
+Regexes, POD, heredoc bodies, `format` pictures and what follows
+`__END__` or `__DATA__` stay byte for byte; strings and comments keep
+their text.
 
 ## Examples
 
 <!-- examples:start -->
-### A callback stays on the call's line
+<details>
+<summary>A callback stays on the call's line</summary>
 
 written:
 
@@ -149,7 +152,10 @@ $app->hook(before_dispatch => sub ($c) {
 });
 ```
 
-### No column alignment: a new key does not touch the other lines
+</details>
+
+<details>
+<summary>No column alignment: a new key does not touch the other lines</summary>
 
 written:
 
@@ -177,7 +183,10 @@ my $user = $users->find($id) // return;
 my $orders = $user->orders->search({ open => 1 }) // [];
 ```
 
-### Nested calls break from the outside in, with trailing commas
+</details>
+
+<details>
+<summary>Nested calls break from the outside in, with trailing commas</summary>
 
 written:
 
@@ -200,7 +209,10 @@ my $mail = Email::Simple->create(
 );
 ```
 
-### Chained ternaries indent each level, as in Prettier
+</details>
+
+<details>
+<summary>Chained ternaries indent each level, as in Prettier</summary>
 
 written:
 
@@ -222,7 +234,10 @@ my $label =
         : 'plenty';
 ```
 
-### Blocks are always broken, long conditions break inside the parentheses
+</details>
+
+<details>
+<summary>Blocks are always broken, long conditions break inside the parentheses</summary>
 
 written:
 
@@ -252,7 +267,10 @@ if ($order->is_paid) {
 }
 ```
 
-### Named subs are always broken, short anonymous ones may stay on one line
+</details>
+
+<details>
+<summary>Named subs are always broken, short anonymous ones may stay on one line</summary>
 
 written:
 
@@ -271,7 +289,10 @@ sub name($self) {
 my @adults = grep { $_->age >= 18 } @people;
 ```
 
-### Long boolean and // chains break after each operator
+</details>
+
+<details>
+<summary>Long boolean and // chains break after each operator</summary>
 
 written:
 
@@ -290,7 +311,10 @@ return 1
     $user->has_role('moderator');
 ```
 
-### Comments and blank lines stay where they are
+</details>
+
+<details>
+<summary>Comments and blank lines stay where they are</summary>
 
 written:
 
@@ -318,7 +342,10 @@ my @plugins = (
 );
 ```
 
-### map / grep / sort pipelines get one stage per line
+</details>
+
+<details>
+<summary>map / grep / sort pipelines get one stage per line</summary>
 
 written:
 
@@ -337,7 +364,10 @@ my @names = map { $_->name }
   $team->members;
 ```
 
-### A hash broken after its opening parenthesis keeps one key per line, as in Prettier
+</details>
+
+<details>
+<summary>A hash broken after its opening parenthesis keeps one key per line, as in Prettier</summary>
 
 written:
 
@@ -357,6 +387,8 @@ my %defaults = (
 );
 my %short = (color => 'blue', size => 'M');
 ```
+
+</details>
 
 <!-- examples:end -->
 
