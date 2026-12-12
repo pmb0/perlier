@@ -12,7 +12,7 @@ use Exporter 'import';
 our @EXPORT_OK = qw(%CHAIN return_value return_commented returned_by);
 
 use Perlier::Doc qw(:all);
-use Perlier::Format::Node qw(kids is_tok last_row inside);
+use Perlier::Format::Node qw(kids is_tok last_row inside do_loop_condition);
 use Perlier::Format::Literal qw(multiline_literal starts_multiline_literal);
 use Perlier::Format::Call qw(
   %TAKES_FILEHANDLE is_call is_stage feeds_on_stage breaks_in_brackets
@@ -163,18 +163,25 @@ sub _chain_kind($n) {
   return $LOGICAL{_operator($n)} ? 'logical' : 'binary';
 }
 
+# What holds a condition in parentheses: if (...), while (...) {...},
+# do {...} while (...)
+sub _condition($parent) {
+  return (
+    $parent->type =~ /^(?:conditional_statement|elsif|loop_statement)$/ ||
+    do_loop_condition($parent)
+  );
+}
+
 # Neither part of a chain of its kind nor, if logical, a condition, which
 # Prettier breaks as a whole, as it does around a comment
 sub _lone_operator($n) {
   return !!0 if grep { $_->type eq 'comment' } kids($n);
   my $kind = _chain_kind($n);
   my $parent = $n->parent;
+  return !!0 if $kind eq 'logical' && $parent && do_loop_condition($parent);
   $parent = $parent->parent
     while $parent && $parent->type eq 'parenthesized_expression';
-  return !!0
-    if $kind eq 'logical' &&
-      $parent &&
-      $parent->type =~ /^(?:conditional_statement|elsif|loop_statement)$/;
+  return !!0 if $kind eq 'logical' && $parent && _condition($parent);
   my ($left, $right) = grep { $_->is_named } kids($n);
   my @neighbours = map { _chain_kind($_) // '' } $parent, $left, $right;
   return !grep { $_ eq $kind } @neighbours;
@@ -218,8 +225,8 @@ sub binary($self, $n) {
   # Where the chain gets its own indentation, its operands align
   my $no_indent =
     $parent &&
-    ($parent->type =~
-      /^(?:assignment_expression|conditional_statement|elsif|loop_statement)$/ ||
+    ($parent->type eq 'assignment_expression' ||
+      _condition($parent) ||
       _after_fat_comma($n) ||
       $returned);
   my $chain = [$first, $no_indent ? @rest : indent(\@rest)];

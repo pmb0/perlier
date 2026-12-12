@@ -379,6 +379,30 @@ my @cases = (
         : $else_value_x;
     OUT
 
+  [
+    'do {...} while (COND) breaks its condition as if (COND)',
+    <<~'IN',
+      do { $x++; $y-- } while ($alpha_value && $beta_value_too);
+      do { $x++ } until ($alpha_value || $beta_value_too || $gamma);
+      do { $x++ } while ($alpha_vv && $beta_vv);
+      IN
+    <<~'OUT',
+      do {
+        $x++;
+        $y--;
+      } while (
+        $alpha_value && $beta_value_too
+      );
+      do { $x++ } until (
+        $alpha_value ||
+        $beta_value_too ||
+        $gamma
+      );
+      do { $x++ }
+        while ($alpha_vv && $beta_vv);
+      OUT
+  ],
+
   ['ternary whose condition does not fit moves below the =', <<~'IN', <<~'OUT'],
     my $value = $is_enabled_for_this_long_user ? 1 : 0;
     IN

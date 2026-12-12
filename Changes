@@ -29,6 +29,10 @@ Revision history for Perlier
       closing brace, also where the class overflows that line, unless the
       items then fit on lines of their own: it went below the head, where
       it overflowed just as well.
+    - As Prettier and as `if (...)`: the condition of `do {...} while (...)`
+      and `until (...)` that does not fit goes on lines of its own,
+      `);` below it, instead of breaking after its first operator on the
+      line of `while (`.
     - Lists of numbers, in brackets or parentheses and the list of a
       `for` loop, fill their lines as Prettier's arrays of numbers do:
       when they break, as many numbers go on each line as fit, instead

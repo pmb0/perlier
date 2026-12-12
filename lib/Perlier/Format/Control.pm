@@ -64,14 +64,7 @@ sub _conditional($self, $n) {
       push @cond, shift @kids while @kids && !is_tok($kids[0], ')');
       shift @kids;
       die { unformattable => 'condition' } if @cond != 1;
-      push @out,
-        ' ',
-        group([
-          '(',
-          indent([softline(), $self->fmt($cond[0])]),
-          softline(),
-          ')',
-        ]);
+      push @out, ' ', $self->condition($cond[0]);
     } elsif ($t eq 'block') {
       push @out, ' ', $self->block($k, 'always');
     } elsif ($k->is_named && ($t eq 'elsif' || $t eq 'else')) {
@@ -84,6 +77,13 @@ sub _conditional($self, $n) {
   }
   return \@out;
 }
+
+# if (COND), } while (COND);: as Prettier's, a condition that does not fit
+# goes on lines of its own, `)` below it
+sub condition($self, $n) {
+  return group(['(', indent([softline(), $self->fmt($n)]), softline(), ')']);
+}
+
 $PRINTER{conditional_statement} = \&_conditional;
 $PRINTER{elsif} = \&_conditional;
 $PRINTER{else} = \&_conditional;

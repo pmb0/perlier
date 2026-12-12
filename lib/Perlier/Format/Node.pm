@@ -8,7 +8,9 @@ no warnings qw(experimental::signatures);
 # are, what they hold, which text they were written as.
 
 use Exporter 'import';
-our @EXPORT_OK = qw(key kids is_tok last_row written lines inside);
+our @EXPORT_OK = qw(
+  key kids is_tok last_row written lines inside do_loop_condition
+);
 
 # What names a node across formatters of the same source
 sub key($n) {
@@ -55,6 +57,23 @@ sub inside($n, $open, $close) {
   my ($to) = grep { is_tok($kids[$_], $close) } reverse 0 .. $#kids;
   return if !defined $from || !defined $to || $to <= $from;
   return @kids[$from + 1 .. $to - 1];
+}
+
+# The parenthesized condition of do {...} while (COND), a loop's as that of
+# while (COND) {...}
+sub do_loop_condition($n) {
+  my $loop = $n->parent;
+  return !!0
+    if $n->type ne 'parenthesized_expression' ||
+      !$loop ||
+      $loop->type ne 'postfix_loop_expression';
+  my ($body) = grep { $_->type ne 'comment' } kids($loop);
+  my @inner = inside($n, '(', ')');
+  return (
+    $body->type eq 'do_expression' &&
+    @inner == 1 &&
+    $inner[0]->type ne 'comment'
+  );
 }
 
 1;
