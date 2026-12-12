@@ -90,8 +90,9 @@ $PRINTER{else} = \&_conditional;
 
 $PRINTER{loop_statement} = \&_conditional;
 
-# for my $x (LIST) {...}: the list breaks like a call's arguments. The
-# variables of `for my ($k, $v) (%h)` stay on the line.
+# for my $x (LIST) {...}: the list breaks like a call's arguments, but
+# numbers fill lines, as an array's. The variables of
+# `for my ($k, $v) (%h)` stay on the line.
 $PRINTER{for_statement} = sub ($self, $n) {
   my @kids = kids($n);
   my ($open) = grep { is_tok($kids[$_], '(') } reverse 0 .. $#kids;
@@ -116,6 +117,7 @@ $PRINTER{for_statement} = sub ($self, $n) {
       [@kids[$open + 1 .. $close - 1]],
       trailing_comma => 1,
       may_hug => 1,
+      may_fill => 1,
     ),
     ' ',
     $self->block($kids[-1], 'always'),

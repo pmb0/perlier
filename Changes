@@ -2,9 +2,10 @@ Revision history for Perlier
 
 {{$NEXT}}
 
-    - Lists of numbers, in brackets or parentheses, fill their lines as
-      Prettier's arrays of numbers do: when they break, as many numbers
-      go on each line as fit, instead of one per line; the list still
+    - Lists of numbers, in brackets or parentheses and the list of a
+      `for` loop, fill their lines as Prettier's arrays of numbers do:
+      when they break, as many numbers go on each line as fit, instead
+      of one per line (a call's arguments do not fill); the list still
       ends with a comma, its closing bracket on a line of its own. Signed
       numbers count, `undef` and anything else does not. A comment on a
       line of its own stays there, a blank line stays and breaks the

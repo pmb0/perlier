@@ -1395,6 +1395,50 @@ my @cases = (
       [10, 20, 30, 40, 50, 60, 70, 80, 90];
     OUT
 
+  ['numbers of a loop fill lines, a call\'s arguments do not', <<~'IN', <<~'OUT'],
+    for my $x (10, 20, 30, 40, 50, 60, 70, 80, 90, 100) { f($x) }
+    foreach (-1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13) { f($_) }
+    for my $x (10, 20, 30, 40, 50, 60, 70, $y) { f($x) }
+    f(10, 20, 30, 40, 50, 60, 70, 80, 90, 100);
+    IN
+    for my $x (
+      10, 20, 30, 40, 50, 60, 70, 80, 90,
+      100,
+    ) {
+      f($x);
+    }
+    foreach (
+      -1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
+      12, 13,
+    ) {
+      f($_);
+    }
+    for my $x (
+      10,
+      20,
+      30,
+      40,
+      50,
+      60,
+      70,
+      $y,
+    ) {
+      f($x);
+    }
+    f(
+      10,
+      20,
+      30,
+      40,
+      50,
+      60,
+      70,
+      80,
+      90,
+      100,
+    );
+    OUT
+
   ['qw broken with odd delimiters, brackets and backslashes', <<~'IN', <<~'OUT'],
     my @a = qw#alpha beta gamma delta epsilon zeta#;
     my @b = qw xalpha beta gamma delta epsilon zetax;
