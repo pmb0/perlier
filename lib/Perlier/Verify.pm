@@ -188,11 +188,12 @@ sub _tokens ($root, $text) {
   my @gaps;
   for my $k (1 .. $#keep) {
     # Without the separators dropped in between
-    push @gaps, join '',
-      map {
-        my ($from, $to) = ($leaves[$_ - 1]{to}, $leaves[$_]{from});
-        substr $text, $from, $to - $from;
-      } $keep[$k - 1] + 1 .. $keep[$k];
+    push @gaps,
+      join '',
+        map {
+          my ($from, $to) = ($leaves[$_ - 1]{to}, $leaves[$_]{from});
+          substr $text, $from, $to - $from;
+        } $keep[$k - 1] + 1 .. $keep[$k];
   }
   return {
     shape => join(

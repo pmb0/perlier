@@ -836,6 +836,14 @@ sub _hugs_last (@items) {
   return $items[-2]{parts}[0]->type ne $items[-1]{parts}[-1]->type;
 }
 
+# As Prettier's printArguments: hugging the last item is no option when
+# something before what it expands must break, also a key of that item
+sub _breaks_before_hug ($self, $items, $docs) {
+  my @parts = @{$items->[-1]{parts}};
+  return grep({ will_break($_) } @$docs[0 .. $#$docs - 1]) ||
+    grep({ will_break($self->fmt($_)) } @parts[0 .. $#parts - 1]);
+}
+
 # open + items + close, Prettier style: flat if it fits, else one item
 # per line with a trailing comma.
 sub list_doc ($self, $open, $close, $nodes, %opt) {
@@ -871,7 +879,7 @@ sub list_doc ($self, $open, $close, $nodes, %opt) {
 
   return $broken
     if $comments || !$opt{hug} || $opt{break} || !_hugs_last(@items);
-  return $broken if grep { will_break($_) } @docs[0 .. $#docs - 1];
+  return $broken if $self->_breaks_before_hug(\@items, \@docs);
 
   my $sp = $opt{spaced} ? ' ' : '';
   my @init = map { ($_, ', ') } @docs[0 .. $#docs - 1];
@@ -898,7 +906,7 @@ sub bare_list_doc ($self, $head, $nodes, %opt) {
   my @docs = map { $self->item_doc($_) } @items;
   # As Prettier's printArguments: an item before the last that must break
   # puts all items below the head
-  my $forced = grep { will_break($_) } @docs[0 .. $#docs - 1];
+  my $forced = grep { will_break($_) } @docs;
   my $broken = sub (%opt) {
     my ($first, @rest) = @docs;
     return [$head, ' ', $first] if !@rest;
@@ -918,37 +926,31 @@ sub bare_list_doc ($self, $head, $nodes, %opt) {
       [$head, indent([line(), join_docs([',', line()], @docs)])],
       break => !!1,
     );
-    return $below if $forced;
     # A first item that would break leaves the rest hanging below its
     # closing line: then all items go below the head
+    return $below if will_break($first);
+    my $first_beside = [
+      $head,
+      ' ',
+      flat_doc($first),
+      group(
+        [',', indent([line(), join_docs([',', line()], @rest)])],
+        break => !!1,
+      ),
+    ];
+    # A later item that must break: as when it breaks for its length, which
+    # rules out all on one line
+    return conditional_group($first_beside, $below) if $forced;
     return conditional_group(
       [$head, ' ', join_docs(', ', @docs)],
-      [
-        $head,
-        ' ',
-        flat_doc($first),
-        group(
-          [',', indent([line(), join_docs([',', line()], @rest)])],
-          break => !!1,
-        ),
-      ],
+      $first_beside,
       $below,
     );
   };
   # map {...} LIST with a block that breaks: the flat alternatives below
   # would measure only up to its first line break, so the list goes on its
   # closing line and breaks there on its own
-  if (will_break($head)) {
-    my ($first, @rest) = @docs;
-    return [
-      $head,
-      ' ',
-      group([
-        $first,
-        @rest ? (',', indent([line(), join_docs([',', line()], @rest)])) : (),
-      ]),
-    ];
-  }
+  return _after_closing_line($head, @docs) if will_break($head);
   if (_leads_with_block(@items)) {
     # dies {...}, qr//: the block stays with its call; the rest goes below
     # it, unless the block itself does not fit
@@ -956,7 +958,8 @@ sub bare_list_doc ($self, $head, $nodes, %opt) {
     # is_deeply { X->env }, {...}: the last argument expands as usual
     my @init = @rest[0 .. $#rest - 1];
     my @hug_last =
-      _huggable_item($items[-1]) && !grep({ will_break($_) } @init)
+      _huggable_item($items[-1]) &&
+        !$self->_breaks_before_hug([@items[1 .. $#items]], \@rest)
         ? [
           $head,
           ' ',
@@ -966,8 +969,13 @@ sub bare_list_doc ($self, $head, $nodes, %opt) {
           group($self->item_doc($items[-1], !!1), break => !!1),
         ]
         : ();
+    # One line measures only up to a forced break: it hides the rest
+    my @one_line =
+      grep({ will_break($_) } @rest)
+        ? ()
+        : [$head, ' ', join_docs(', ', @docs)];
     return conditional_group(
-      [$head, ' ', join_docs(', ', @docs)],
+      @one_line,
       @hug_last,
       [
         $head,
@@ -1000,7 +1008,7 @@ sub bare_list_doc ($self, $head, $nodes, %opt) {
     );
   }
   return $broken->() if !_hugs_last(@items);
-  return $broken->() if grep { will_break($_) } @docs[0 .. $#docs - 1];
+  return $broken->() if $self->_breaks_before_hug(\@items, \@docs);
   my @init = map { ($_, ', ') } @docs[0 .. $#docs - 1];
   return conditional_group(
     [$head, ' ', @init, $docs[-1]],
@@ -1087,12 +1095,14 @@ sub stages ($self, $n) {
         @{$l->{dangling}} ||
         grep { @{$_->{leading}} || @{$_->{trailing}} } @{$l->{items}};
     my @docs = map { $self->item_doc($_) } @{$l->{items}};
+    # When the block itself must break, as if it were written broken
     return conditional_group(
       [$head, ' ', join_docs(', ', @docs)],
       group(
-        [$head, indent([line(), join_docs([',', line()], @docs)])],
+        [flat_doc($head), indent([line(), join_docs([',', line()], @docs)])],
         break => !!1,
       ),
+      _after_closing_line($head, @docs),
     );
   }
   # The list the chain starts from goes on a line of its own, too
@@ -1104,6 +1114,19 @@ sub stages ($self, $n) {
   push @heads, group(join_docs([',', line()], @docs)) if @docs;
   my ($first, @more) = @heads;
   return group([$first, indent([map { (line(), $_) } @more])]);
+}
+
+# HEAD {\n...\n} LIST: the list follows the block's closing line, and breaks
+# there on its own
+sub _after_closing_line ($head, $first, @rest) {
+  return [
+    $head,
+    ' ',
+    group([
+      $first,
+      @rest ? (',', indent([line(), join_docs([',', line()], @rest)])) : (),
+    ]),
+  ];
 }
 
 # Children strictly between the first $open and the last $close token.
@@ -1503,11 +1526,9 @@ sub postfix ($self, $n) {
     ];
   }
   my $modifier = [$kw->text, ' ', $self->fmt($c)];
-  # foo(sub {\n ...\n}) if COND: the modifier follows the closing line
-  return [$expr, ' ', $modifier] if will_break($expr);
   return group([$expr, indent([line(), $modifier])]) if !_ends_in_list($e);
-  # When the closing list breaks for its length, the modifier follows it as
-  # when it was written broken
+  # foo(sub {\n ...\n}) if COND: the modifier follows the closing line, also
+  # when the list breaks for its length. After anything else it goes below.
   return conditional_group(
     [$expr, ' ', $modifier],
     [$expr, group(indent([hardline(), $modifier]))],

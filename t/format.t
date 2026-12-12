@@ -734,6 +734,41 @@ my @cases = (
       'n';
     OUT
 
+  ['an item that must break keeps those before it as for its length', <<~'IN', <<~'OUT'],
+    ok [x(1)], [{
+      a => 1 }], 'n';
+    is_deeply { $s->%{qw(a b)} }, {
+      a => 1 }, 'n';
+    IN
+    ok [x(1)],
+      [
+        {
+          a => 1,
+        },
+      ],
+      'n';
+    is_deeply { $s->%{qw(a b)} },
+      {
+        a => 1,
+      },
+      'n';
+    OUT
+
+  ['a map block that must break keeps its list on its closing line', <<~'IN', <<~'OUT'],
+    my @x = map { f({ a => 1, b => 2 })->{$_} } 'aa', 'bb';
+    my @y = map { f({
+      a => 1 })->{$_} } 'aa', 'bb';
+    IN
+    my @x = map {
+      f({ a => 1, b => 2 })->{$_}
+    } 'aa', 'bb';
+    my @y = map {
+      f({
+        a => 1,
+      })->{$_}
+    } 'aa', 'bb';
+    OUT
+
   ['a block after a name breaks like any block', <<~'IN', <<~'OUT'],
     my $e = stderr_of { X->new(o => {@o})->run for 1 .. 2 };
     IN
