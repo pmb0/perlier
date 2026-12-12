@@ -704,8 +704,9 @@ subtest 'verification' => sub {
   );
   my $missing;
   is(
-    warnings { $missing = Perlier->new(verify => 'full')->format_source(
-      "use No::Such::Module;\nmy  \$x;\n",
+    # `$x-1` to `$x - 1`: spacing perl reads, so the code is compiled
+    warnings { $missing = $verified->format_source(
+      "use No::Such::Module;\nmy \$y = \$x-1;\n",
     ); },
     [],
     'a short compile error warns about nothing',

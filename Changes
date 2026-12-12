@@ -26,7 +26,7 @@ Revision history for Perlier
     - Verification is fast where it can be: a file whose tokens and syntax
       tree stay the same, with whitespace changed only where perl does not
       read it, passes without compiling; others are compiled with
-      B::Deparse as before. --verify full compiles every changed file.
+      B::Deparse as before.
       A real-world project's --write went from about 10 s to under 2 s.
       Such files no longer need their modules installed to be formatted.
     - Files are handed to workers on demand, largest first.

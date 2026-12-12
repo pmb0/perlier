@@ -13,10 +13,10 @@ no warnings qw(experimental::signatures);
 #   3. the formatted version parses without new errors.
 # Compiling runs BEGIN blocks and `use`, exactly like `perl -c`.
 #
-# Compiling twice in fresh perls costs most of perlier's time. Unless asked
-# for in full, a file whose tokens and tree are the same, with whitespace
-# added or removed only where perl does not read it (see _spacing_matters),
-# passes without. Anything else goes to B::Deparse.
+# Compiling twice in fresh perls costs most of perlier's time. A file whose
+# tokens and tree are the same, with whitespace added or removed only where
+# perl does not read it (see _spacing_matters), passes without. Anything
+# else goes to B::Deparse; `full` (for xt/fast-verify.pl) sends all there.
 
 use File::Spec;
 use IPC::Run3 qw(run3);

@@ -20,7 +20,7 @@ sub new ($class, %arg) {
   return bless {
     options => { %Perlier::Config::DEFAULTS, Perlier::Config::checked(%arg) },
     inc => $inc // [],
-    verify => $verify // 'fast',
+    verify => $verify // !!1,
     check_stable => $stable // !!1,
   }, $class;
 }
@@ -99,7 +99,6 @@ sub format_source ($self, $bytes, $file = undef) {
     perlier => $self,
     inc => $self->{inc},
     file => $file,
-    full => $self->{verify} eq 'full',
   );
   if (my $why = $v->differences($text, $out, $bytes, $out_bytes)) {
     return Perlier::Result->new(%res, status => 'refused', reason => $why);
@@ -204,8 +203,7 @@ the configuration file, added to C<inc>.
   my $perlier = Perlier->new(%options, inc => \@dirs, verify => 1);
 
 C<%options>: see L</OPTIONS>. C<inc>: library paths for compiling the code
-to verify it. C<verify>: whether to verify (default true; C<'full'> compiles every
-changed file with B::Deparse, also where its tokens show it unchanged). C<check_stable>:
+to verify it. C<verify>: whether to verify (default true). C<check_stable>:
 whether a verified result must also format to itself (default true).
 
 =head2 for_file
