@@ -101,6 +101,9 @@ Revision history for Perlier
     - As Prettier: a binary operator that is not part of a chain keeps a
       short right operand on the line where a broken left one closes,
       `}) // {};`.
+    - lc(...), -f(...) and other named operators with parentheses break
+      inside them like a call; @{ $x || [] } breaks inside its braces;
+      a filetest prints like a call, -f($x), not -f ($x).
 
     - Files are formatted in parallel, one process per CPU core (--jobs to
       choose): --check over 490 files of a real-world project went from 88 s to

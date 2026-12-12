@@ -20,6 +20,7 @@ use Perlier::Doc qw(:all);
 # keeps the comment where it was relative to its neighbours.
 my %COMMENT_AWARE = map { $_ => 1 } qw(
   source_file block block_statement function_call_expression
+  func1op_call_expression
   postfix_conditional_expression postfix_loop_expression postfix_for_expression
   method_call_expression
   anonymous_array_expression anonymous_hash_expression
@@ -275,7 +276,12 @@ sub _generic_child ($self, $n, $k, $tight) {
       $stmts[0]->type =~ /^(?:expression|block)_statement$/ &&
       !grep { is_tok($_, ';') } kids($k)
     ) {
-      return ['{', $self->fmt($stmts[0]), '}'];
+      my $inner = $self->fmt($stmts[0]);
+      my ($expr) = grep { $_->is_named } kids($stmts[0]);
+      return ['{', $inner, '}'] if !$tight || !$expr || _simple_argument($expr);
+      # @{ $x || [] } breaks as Prettier's (a || b): inside its delimiters
+      # before inside what they hold
+      return group(['{', indent([softline(), $inner]), softline(), '}']);
     }
   }
   return $self->block($k, 'flat_keep');
@@ -1255,7 +1261,7 @@ $PRINTER{parenthesized_expression} = sub ($self, $n) {
   my $is_list = grep { $_->type eq 'list_expression' } @inner;
   # Grouping parentheses hug an operator chain or what delimits itself
   return ['(', $self->fmt($inner[0]), ')']
-    if @inner == 1 && $HUGS_PARENS{$inner[0]->type};
+    if @inner == 1 && ($HUGS_PARENS{$inner[0]->type} || _is_call($inner[0]));
   # A list of pairs is a hash's
   my $pairs = grep {
     $_->type eq 'list_expression' && grep { is_tok($_, '=>') } kids($_)
@@ -1298,6 +1304,25 @@ $PRINTER{function_call_expression} = sub ($self, $n) {
     if grep { $_->type eq 'comment' } @head;
   return [(map { $self->generic_or_text($_) } @head), $self->_args($n)];
 };
+
+# lc(...), -f(...): the parentheses break like a call's. Without a trailing
+# comma: these take one argument, and a filetest's parentheses are no
+# call's at all (-M($f) * 24 is -M($f * 24)).
+$PRINTER{func1op_call_expression} = sub ($self, $n) {
+  return $self->generic($n) if !_is_call($n);
+  return [
+    (kids($n))[0]->text,
+    $self->list_doc('(', ')', [inside($n, '(', ')')], hug => 1),
+  ];
+};
+
+# f(...), and lc(...), -f(...) with parentheses
+sub _is_call ($n) {
+  my $t = $n->type;
+  return $t eq 'function_call_expression' if $t ne 'func1op_call_expression';
+  my (undef, $open, @rest) = kids($n);
+  return $open && is_tok($open, '(') && is_tok($rest[-1] // $open, ')');
+}
 
 sub generic_or_text ($self, $n) {
   return $n->child_count ? $self->generic($n) : $n->text;
@@ -1386,7 +1411,7 @@ sub _simple_argument ($n, $depth = 0) {
   my $t = $n->type;
   return !!1 if !$n->is_named || $SHORT{$t} || $SIMPLE_LEAF{$t};
   return !grep { !_simple_argument($_, $depth) } kids($n) if $MEMBER{$t};
-  return !!0 if !$SIMPLE_CONTAINER{$t} || $depth > 2;
+  return !!0 if !($SIMPLE_CONTAINER{$t} || _is_call($n)) || $depth > 2;
   return !grep { !_simple_argument($_, $depth + 1) } kids($n);
 }
 
@@ -1586,7 +1611,7 @@ $PRINTER{assignment_expression} = sub ($self, $n) {
   # As Prettier's template literals: what starts a literal over several
   # lines stays beside the operator, its lines stay where they are
   return [$lhs, ' ', $op->text, ' ', $rhs] if _starts_multiline_literal($r);
-  if ($BREAKS_ITSELF{$r->type}) {
+  if ($BREAKS_ITSELF{$r->type} || _is_call($r)) {
     # Prettier's "fluid" layout: break after the operator only if not even
     # the first line of the value fits beside it.
     my $id = group_id();
@@ -1689,8 +1714,9 @@ sub _ends_in_list ($n) {
   }
   my $t = $n->type;
   return !!1
-    if $t =~
-      /^(?:anonymous_(?:hash|array|subroutine)|(?:coderef_|function_)call|parenthesized|do|eval)_expression$/;
+    if _is_call($n) ||
+      $t =~
+        /^(?:anonymous_(?:hash|array|subroutine)|coderef_call|parenthesized|do|eval)_expression$/;
   return !!0 if $t ne 'method_call_expression' || !is_tok((kids($n))[-1], ')');
   my $calls = 0;
   for (; $n->type eq 'method_call_expression'; $n = (kids($n))[0]) {

@@ -622,6 +622,43 @@ my @cases = (
     $z = -$x;
     OUT
 
+  ['a filetest with parentheses prints like a call', <<~'IN', <<~'OUT'],
+    $z = -f ($y) && -s($f);
+    IN
+    $z = -f($y) && -s($f);
+    OUT
+
+  ['lc(...) breaks inside its parentheses first', <<~'IN', <<~'OUT'],
+    return { method => uc($request->{method} // $default) };
+    IN
+    return {
+      method => uc(
+        $request->{method} // $default
+      ),
+    };
+    OUT
+
+  ['a comment in lc(...) goes inside, as in a call', <<~'IN', <<~'OUT'],
+    my $name = lc( # why
+      $request->{method});
+    IN
+    my $name = lc(
+      # why
+      $request->{method}
+    );
+    OUT
+
+  ['a dereference moves to its own line, then breaks in its braces', <<~'IN', <<~'OUT'],
+    push @all, @{ $self->{config}{things} || [] };
+    my @ids = sort @{ $self->{config}{more_things} || [] };
+    IN
+    push @all,
+      @{$self->{config}{things} || []};
+    my @ids = sort @{
+      $self->{config}{more_things} || []
+    };
+    OUT
+
   ['attributes of a declared list survive', <<~'IN', <<~'OUT'],
     my ($x, $y) :shared = (1, 2);
     IN
