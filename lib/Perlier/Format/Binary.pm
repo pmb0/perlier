@@ -15,7 +15,7 @@ use Perlier::Doc qw(:all);
 use Perlier::Format::Node qw(kids is_tok last_row inside);
 use Perlier::Format::Literal qw(multiline_literal starts_multiline_literal);
 use Perlier::Format::Call qw(
-  %TAKES_FILEHANDLE is_call is_stage feeds_on_stage breaks_in_brackets
+  %SHORT %TAKES_FILEHANDLE is_call is_stage feeds_on_stage breaks_in_brackets
 );
 
 my %PRINTER;
@@ -63,6 +63,15 @@ sub _flatten_binary($self, $n, $level, $out) {
     ($PRECEDENCE{_operator($l)} // -1) == $level
   ) {
     $self->_flatten_binary($l, $level, $out);
+  } elsif ($op->text =~ /\A[-+]\z/ && _bare_return($l)) {
+    # return -1: perl reads a signed value, the grammar (return) - 1
+    push @$out, [
+      'return ',
+      $op->text,
+      $r->text =~ /\A[-+]/ ? ' ' : '',
+      $self->fmt($r),
+    ];
+    return;
   } else {
     push @$out, $self->fmt($l);
   }
@@ -104,6 +113,15 @@ sub _v_string($left, $dot, $right) {
     $dot->end_char == $right->start_char &&
     $left->text =~ /\d\z/ &&
     $right->text =~ /\A\d/
+  );
+}
+
+# A plain operand, [] or {}
+sub _short($n) {
+  return (
+    $SHORT{$n->type} ||
+    ($n->type =~ /\Aanonymous_(?:array|hash)_expression\z/ &&
+      $n->child_count <= 2)
   );
 }
 
@@ -178,11 +196,6 @@ sub binary($self, $n) {
   my $op = $kids[1]->text;
   return $n->text if $op eq '.' && _v_string(@kids);
   return $n->text if _filehandle_and_sign($n, @kids);
-  # return -1: perl reads a signed value, the grammar (return) - 1
-  if ($op =~ /\A[-+]\z/ && _bare_return($kids[0])) {
-    my $right = $self->fmt($kids[2]);
-    return ['return ', $op, $kids[2]->text =~ /\A[-+]/ ? ' ' : '', $right];
-  }
   my $level = $PRECEDENCE{$op};
   return $self->generic($n) if !defined $level;
   return [$self->fmt($kids[0]), " $op ", $self->fmt($kids[2])]
@@ -197,8 +210,12 @@ sub binary($self, $n) {
   my $returned = returned_by($n);
   $returned = undef if $returned && return_commented($returned);
   my $lone = _lone_operator($n);
-  return _returned_lone($first, @flat, _bracketed(@kids[0, 2]))
-    if $returned && $lone;
+  return _returned_lone(
+    $first,
+    @flat,
+    _bracketed(@kids[0, 2]),
+    _short($kids[2]),
+  ) if $returned && $lone;
   my @rest;
   while (@flat) {
     my ($o, $operand) = splice @flat, 0, 2;
@@ -232,10 +249,14 @@ sub binary($self, $n) {
 # operand on its own line. When they do not fit there and an operand
 # breaks inside brackets, `}) || B` or `A && f(sub {`, that operand breaks
 # instead, without parentheses (Prettier would add them).
-sub _returned_lone($left, $op, $right, $breaks_left, $breaks_right) {
+sub _returned_lone($left, $op, $right, $breaks_left, $breaks_right, $short) {
   my $parens = sub ($l, $r) {
     return ['(', indent([$l, $left, " $op", $r, $right]), $l, ')'];
   };
+  # What follows the left operand's closing line goes unmeasured: only a
+  # short right operand may. The left one is on the measured first line.
+  $breaks_left &&= $short && !will_break($right);
+  $breaks_right &&= !will_break($left);
   my $broken = sub ($doc, $breaks) {
     return $breaks ? group($doc, break => !!1) : flat_doc($doc);
   };

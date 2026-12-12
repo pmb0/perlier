@@ -45,6 +45,8 @@ sub group_id() {
 #             that sets it apart (group(..., break => 1), hardline). One
 #             fits if its first line does.
 #   expanded  the fallback, printed broken.
+# Without flat, the first variant tells enclosing groups whether they must
+# break: leave flat out only where every layout breaks anyway.
 sub best_fitting(%opt) {
   die "best_fitting needs an expanded layout\n" if !defined $opt{expanded};
   my @states = (

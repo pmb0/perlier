@@ -11,7 +11,9 @@ no warnings qw(experimental::signatures);
 
 use Perlier::Doc qw(:all);
 use Perlier::Format::Node qw(kids is_tok last_row);
-use Perlier::Format::Call qw(is_call short_chain breaks_in_brackets);
+use Perlier::Format::Call qw(
+  is_call short_chain chain_calls breaks_in_brackets
+);
 use Perlier::Format::Binary qw(return_value return_commented returned_by);
 
 my %PRINTER;
@@ -101,11 +103,7 @@ sub _ends_in_list($n) {
       $t =~
         /^(?:anonymous_(?:hash|array|subroutine)|coderef_call|parenthesized|do|eval)_expression$/;
   return !!0 if $t ne 'method_call_expression' || !is_tok((kids($n))[-1], ')');
-  my $calls = 0;
-  for (; $n->type eq 'method_call_expression'; $n = (kids($n))[0]) {
-    $calls++;
-  }
-  return short_chain($calls, $n);
+  return short_chain(chain_calls($n));
 }
 
 $PRINTER{postfix_conditional_expression} = \&postfix;

@@ -10,8 +10,8 @@ no warnings qw(experimental::signatures);
 
 use Exporter 'import';
 our @EXPORT_OK = qw(
-  %SHORT %TAKES_FILEHANDLE is_call simple_argument short_chain is_stage
-  feeds_on_stage breaks_in_brackets
+  %SHORT %TAKES_FILEHANDLE is_call simple_argument short_chain chain_calls
+  is_stage feeds_on_stage breaks_in_brackets
 );
 
 use Perlier::Doc qw(:all);
@@ -174,6 +174,15 @@ sub short_chain($calls, $head) {
   return $calls <= (short_receiver($head) ? 3 : 2);
 }
 
+# How many calls a method chain makes, and what it starts from
+sub chain_calls($n) {
+  my $calls = 0;
+  for (; $n->type eq 'method_call_expression'; $n = (kids($n))[0]) {
+    $calls++;
+  }
+  return ($calls, $n);
+}
+
 sub short_receiver($head) {
   return (
     ($head->type eq 'scalar' && length($head->text) <= 5) ||
@@ -272,7 +281,10 @@ sub breaks_in_brackets($n) {
     $BRACKETED{$n->type} ||
     is_call($n) ||
     is_stage($n) ||
-    ($n->type eq 'method_call_expression' && is_tok((kids($n))[-1], ')'))
+    # A longer chain breaks before its arrows instead
+    ($n->type eq 'method_call_expression' &&
+      is_tok((kids($n))[-1], ')') &&
+      short_chain(chain_calls($n)))
   );
 }
 

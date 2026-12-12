@@ -532,6 +532,9 @@ my @cases = (
     return f({ de => 'de_de', en => 'en_us', fr => 'fr_fr' }) || 'de';
     return f({ de => 'de_de', en => 'en_us' }) || 'de';
     return $self->is_valid && f(sub { g(); h() });
+    return f($first_argument, $second_argument_x) || [];
+    return f($first_argument, $second) || $other_value;
+    return -1 - 2 if $x;
     IN
     return {
       de => 'de_de',
@@ -550,6 +553,15 @@ my @cases = (
       g();
       h();
     });
+    return f(
+      $first_argument,
+      $second_argument_x,
+    ) || [];
+    return (
+      f($first_argument, $second) ||
+      $other_value
+    );
+    return -1 - 2 if $x;
     OUT
 
   ['return of a signed value stays signed, which the grammar misreads', <<~'IN', <<~'OUT'],
