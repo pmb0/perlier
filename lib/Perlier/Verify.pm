@@ -30,26 +30,27 @@ sub differences ($self, $text, $out, $bytes, $out_bytes) {
     return "$kind changed"
       if join("\0", @{$before->{$kind}}) ne join("\0", @{$after->{$kind}});
   }
+  # B::Deparse prints the constant back as __LINE__ wherever it now sits, so
+  # only the lines themselves show a value that changed
+  for my $i (0 .. $#{$before->{line_tokens}}) {
+    my ($from, $to) = ($before->{line_tokens}[$i], $after->{line_tokens}[$i]);
+    return sprintf '__LINE__ on line %d would become %d', $from + 1, $to + 1
+      if $from != $to;
+  }
 
   my ($ok_a, $dep_a) = $self->deparse($bytes);
   return "original does not compile, cannot verify: " . (split /\n/, $dep_a)[0]
     if !$ok_a;
   my ($ok_b, $dep_b) = $self->deparse($out_bytes);
   return 'formatted code does not compile' if !$ok_b;
-  if ($dep_a ne $dep_b) {
-    # A layout change moves every line, so __LINE__ values differ. Whether
-    # the code relies on where its lines are (__LINE__ + 1) only it knows.
-    return 'op tree differs: __LINE__ depends on the layout'
-      if $before->{line_tokens};
-    return 'op tree differs';
-  }
+  return 'op tree differs' if $dep_a ne $dep_b;
   return;
 }
 
 sub _opaque_parts ($root) {
   my %parts = (
     errors => 0,
-    line_tokens => 0,
+    line_tokens => [],
     comment => [],
     pod => [],
     heredoc_content => [],
@@ -58,7 +59,8 @@ sub _opaque_parts ($root) {
   while (my $n = shift @todo) {
     my $t = $n->type;
     $parts{errors}++ if $t eq 'ERROR' || $n->is_missing;
-    $parts{line_tokens}++ if $t eq '__LINE__' && !$n->is_named;
+    push @{$parts{line_tokens}}, $n->start_row
+      if $t eq '__LINE__' && !$n->is_named;
     if (exists $parts{$t} && ref $parts{$t}) {
       # Line endings are endOfLine's to choose; deparse checks those that
       # matter, in heredocs

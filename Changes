@@ -2,6 +2,9 @@ Revision history for Perlier
 
 {{$NEXT}}
 
+    - A file is refused when formatting would move a __LINE__: B::Deparse
+      showed the new value as __LINE__ too, so the change went unnoticed.
+
 1.0.1 2026-12-12T01:53:08Z
 
     - --check and --write report like Prettier: a warning for each

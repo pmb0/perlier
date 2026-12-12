@@ -481,4 +481,20 @@ subtest "Prettier's options" => sub {
   );
 };
 
+subtest 'verification' => sub {
+  my $verified = Perlier->new;
+  my $moved = $verified->format_source("my \$x = 1; my \$l = __LINE__;\n");
+  is(
+    [$moved->is_refused, $moved->reason],
+    [1, '__LINE__ on line 1 would become 2'],
+    '__LINE__ keeps its value or the file is refused',
+  );
+  my $kept = $verified->format_source("my \$l = __LINE__;\nf(\$l);\n");
+  is(
+    [$kept->is_refused, $kept->changed],
+    [F(), F()],
+    'an unmoved __LINE__ is fine',
+  );
+};
+
 done_testing;
