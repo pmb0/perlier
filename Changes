@@ -11,6 +11,8 @@ Revision history for Perlier
       line when it fits, as in Prettier.
     - The last item is not hugged when the one before it is of the same
       kind: ([1, 2], [3, 4]) breaks into one item per line.
+    - map {...} LIST: when the block breaks, the list after it no longer
+      stays on one line past the width.
     - In a list without parentheses, a first item that would break goes
       below the head with the others, instead of leaving them hanging.
     - A refusal for a missing module no longer lists every directory of

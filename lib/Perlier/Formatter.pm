@@ -828,6 +828,20 @@ sub bare_list_doc ($self, $head, $nodes) {
       ),
     );
   };
+  # map {...} LIST with a block that breaks: the flat alternatives below
+  # would measure only up to its first line break, so the list goes on its
+  # closing line and breaks there on its own
+  if (will_break($head)) {
+    my ($first, @rest) = @docs;
+    return [
+      $head,
+      ' ',
+      group([
+        $first,
+        @rest ? (',', indent([line(), join_docs([',', line()], @rest)])) : (),
+      ]),
+    ];
+  }
   if (_hugs_first(@items)) {
     my @tail = map { (', ', $_) } @docs[1 .. $#docs];
     return conditional_group(

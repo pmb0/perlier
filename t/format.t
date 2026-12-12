@@ -94,6 +94,20 @@ my @cases = (
       12;
     OUT
 
+  ['the list after a broken map block breaks on its own', <<~'IN', <<~'OUT'],
+    my @e = map { eval { $_->(); 1 } ? () : $@ } sub { $r->[1] = 'x' }, sub { $r->@* = () };
+    IN
+    my @e = map {
+      eval {
+        $_->();
+        1;
+      }
+        ? ()
+        : $@
+    } sub { $r->[1] = 'x' },
+      sub { $r->@* = () };
+    OUT
+
   ['logical chain in a condition', <<~'IN', <<~'OUT'],
     if ($alpha && $beta && $gamma && $delta) { go() }
     if ($alpha_value && $beta_value && $gamma_value) { go() }
