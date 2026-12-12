@@ -852,8 +852,22 @@ sub bare_list_doc ($self, $head, $nodes, %opt) {
     # dies {...}, qr//: the block stays with its call; the rest goes below
     # it, unless the block itself does not fit
     my ($first, @rest) = @docs;
+    # is_deeply { X->env }, {...}: the last argument expands as usual
+    my @init = @rest[0 .. $#rest - 1];
+    my @hug_last =
+      _huggable_item($items[-1]) && !grep({ will_break($_) } @init)
+        ? [
+          $head,
+          ' ',
+          flat_doc($first),
+          (map { (', ', $_) } @init),
+          ', ',
+          group($self->item_doc($items[-1], !!1), break => !!1),
+        ]
+        : ();
     return conditional_group(
       [$head, ' ', join_docs(', ', @docs)],
+      @hug_last,
       [
         $head,
         ' ',
@@ -896,13 +910,17 @@ sub bare_list_doc ($self, $head, $nodes, %opt) {
 
 # bless {...}, $class: the first item expands, the short rest follows its
 # closing brace, like Prettier's setTimeout(function () {...}, 500)
-# dies { X->new }: a single call in braces is a block to perl (a `&`
-# prototype the grammar cannot know); { %h } and { map ... } stay hashes
+# dies { X->new }, lives { my $x = f() }: one item in braces that makes no
+# list is a block to perl (a `&` prototype the grammar cannot know);
+# { %h } and { map ... } stay hashes
+my %MAKES_LIST = map { $_ => 1 } qw(
+  hash array list_expression quoted_word_list map_grep_expression
+  sort_expression hash_deref_expression array_deref_expression
+);
+
 sub _block_like_braces ($inner) {
   my @named = grep { $_->is_named && $_->type ne 'comment' } @$inner;
-  return @named == 1 &&
-    $named[0]->type =~
-      /\A(?:method_call|function_call|ambiguous_function_call)_expression\z/;
+  return @named == 1 && !$MAKES_LIST{$named[0]->type};
 }
 
 # The grammar reads `like dies {...}, qr//` as dies({...}, qr//), but qr//

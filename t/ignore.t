@@ -20,7 +20,7 @@ put($_) for qw(
   sub/lines.t local/lib/X.pm
 );
 put('.perlierignore', <<~'IGNORE');
-  # files whose __LINE__ moves
+  # fixtures that tests read as source
   /t/lines.t
   fixtures/
   !t/fixtures/keep.pl

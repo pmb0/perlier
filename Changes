@@ -2,8 +2,8 @@ Revision history for Perlier
 
 {{$NEXT}}
 
-    - A file using __LINE__ is refused when any statement would move: the
-      code compares __LINE__ with lines perl reports, such as caller's.
+    - Files using __LINE__ are formatted like any other: code that depends
+      on line numbers is not the formatter's concern (refused since 1.0.2).
     - includePaths in .perlierrc: directories for verifying, like -I.
     - A comment between an expression and its if/unless/for modifier stays
       on the expression's line, so `## no critic` still applies.
@@ -15,7 +15,8 @@ Revision history for Perlier
     - `like dies { short }, qr/long/` keeps the block on the line and
       breaks the arguments; pairs (a => 1) and dereferences are simple
       arguments in a chain; no space after !! before grep/map; a broken
-      { %h } keeps its trailing comma.
+      { %h } keeps its trailing comma; a block with one statement, like
+      dies { my $x = f() }, gets none, and a hash after it expands.
 
     - Files are formatted in parallel, one process per CPU core (--jobs to
       choose): --check over 490 files of perl-sentry-sdk went from 88 s to

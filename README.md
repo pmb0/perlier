@@ -43,7 +43,7 @@ As with Prettier, `# perlier-ignore` keeps the next statement as written,
 and files listed in `.perlierignore` or `.gitignore` are skipped:
 
 ```gitignore
-# the line numbers in these files matter
+# fixtures that tests read as source
 t/fixtures/
 /t/stacktrace.t
 ```

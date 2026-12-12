@@ -30,21 +30,11 @@ sub differences ($self, $text, $out, $bytes, $out_bytes) {
     return "$kind changed"
       if join("\0", @{$before->{$kind}}) ne join("\0", @{$after->{$kind}});
   }
-  # B::Deparse prints the constant back as __LINE__ wherever it now sits, so
-  # only the lines themselves show a value that changed
-  return '__LINE__ tokens differ'
-    if @{$before->{line_tokens}} != @{$after->{line_tokens}};
-  for my $i (0 .. $#{$before->{line_tokens}}) {
-    my ($from, $to) = ($before->{line_tokens}[$i], $after->{line_tokens}[$i]);
-    return sprintf '__LINE__ on line %d would become %d', $from + 1, $to + 1
-      if $from != $to;
-  }
-
-  # Code that uses __LINE__ compares it with lines perl reports (caller,
-  # die): then no statement may move, so their lines are compared too.
-  # Elsewhere reported lines move, as with any reformatting.
-  my $lines = !!@{$before->{line_tokens}};
-  my ($ok_a, $dep_a) = $self->deparse($bytes, lines => $lines);
+  # __LINE__ compiles to the number of its line, which may change: the same
+  # constant on both sides compares the rest. Strings and comments are
+  # rewritten alike, and compared above as written.
+  s/\b__LINE__\b/0/g for $bytes, $out_bytes;
+  my ($ok_a, $dep_a) = $self->deparse($bytes);
   if (!$ok_a) {
     my $why = join ' ',
       grep { defined($_) && /\S/ } (split /\n/, $dep_a)[0 .. 2];
@@ -54,38 +44,18 @@ sub differences ($self, $text, $out, $bytes, $out_bytes) {
       ? "B::Deparse fails on the original, cannot verify: $why"
       : "original does not compile, cannot verify: $why";
   }
-  my ($ok_b, $dep_b) = $self->deparse($out_bytes, lines => $lines);
+  my ($ok_b, $dep_b) = $self->deparse($out_bytes);
   return 'formatted code does not compile' if !$ok_b;
-  return if $dep_a eq $dep_b;
-  return 'op tree differs'
-    if !$lines ||
-      ($self->deparse($bytes))[1] ne ($self->deparse($out_bytes))[1];
-  my @a = split /\n/, $dep_a;
-  my @b = split /\n/, $dep_b;
-  for my $i (0 .. $#a) {
-    my ($from) = $a[$i] =~ /\A#line (\d+)/ or next;
-    my ($to) = ($b[$i] // '') =~ /\A#line (\d+)/ or next;
-    return "the statement on line $from would move to $to, and the file " .
-      'compares lines with __LINE__'
-      if $from != $to;
-  }
-  return 'statements would move, and the file compares lines with __LINE__';
+  return 'op tree differs' if $dep_a ne $dep_b;
+  return;
 }
 
 sub _opaque_parts ($root) {
-  my %parts = (
-    errors => 0,
-    line_tokens => [],
-    comment => [],
-    pod => [],
-    heredoc_content => [],
-  );
+  my %parts = (errors => 0, comment => [], pod => [], heredoc_content => []);
   my @todo = ($root);
   while (my $n = shift @todo) {
     my $t = $n->type;
     $parts{errors}++ if $t eq 'ERROR' || $n->is_missing;
-    push @{$parts{line_tokens}}, $n->start_row
-      if $t eq '__LINE__' && !$n->is_named;
     if (exists $parts{$t} && ref $parts{$t}) {
       # Line endings are endOfLine's to choose; deparse checks those that
       # matter, in heredocs
@@ -107,7 +77,7 @@ sub compiles ($self, $bytes) {
   return $? == 0;
 }
 
-sub deparse ($self, $bytes, %opt) {
+sub deparse ($self, $bytes) {
   # B::Deparse lists stubs in hash order: make it the same for both runs
   local $ENV{PERL_HASH_SEED} = 0;
   local $ENV{PERL_PERTURB_KEYS} = 0;
@@ -118,12 +88,7 @@ sub deparse ($self, $bytes, %opt) {
       ? ''
       : 'BEGIN { $0 = $ENV{PERLIER_FILE} }' .
         ($file =~ /["\n]/ ? "\n" : qq{\n#line 1 "$file"\n});
-  my @cmd = (
-    $^X,
-    (map { "-I$_" } @{$self->{inc}}),
-    '-MO=Deparse,-p' . ($opt{lines} ? ',-l' : ''),
-    '-',
-  );
+  my @cmd = ($^X, (map { "-I$_" } @{$self->{inc}}), '-MO=Deparse,-p', '-');
   run3 \@cmd, \"$prelude$bytes", \my $dep, \my $err;
   return (!!0, $err) if $?;
   # `use re 'debug'` keeps the address of its regex engine in %^H

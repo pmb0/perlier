@@ -165,6 +165,31 @@ my @cases = (
     );
     OUT
 
+  ['a block with one statement is no hash', <<~'IN', <<~'OUT'],
+    is dies { my $passed = $failure || 1 }, 1;
+    IN
+    is dies { my $passed = $failure || 1 },
+      1;
+    OUT
+
+  ['a broken block with one statement gets no comma', <<~'IN', <<~'OUT'],
+    is dies { my $passed = $failure || $the_default_value }, 1;
+    IN
+    is dies {
+      my $passed =
+        $failure || $the_default_value
+    }, 1;
+    OUT
+
+  ['after a block, a hash as last argument expands', <<~'IN', <<~'OUT'],
+    is_deeply { X->env }, { a => 1, b => 2 };
+    IN
+    is_deeply { X->env }, {
+      a => 1,
+      b => 2,
+    };
+    OUT
+
   ['pairs and dereferences are simple arguments in a chain', <<~'IN', <<~'OUT'],
     $flags->a(k => 1)->b($r->@*)->c($h{x});
     IN
@@ -641,26 +666,9 @@ subtest 'verification' => sub {
   my $verified = Perlier->new;
   my $moved = $verified->format_source("my \$x = 1; my \$l = __LINE__;\n");
   is(
-    [$moved->is_refused, $moved->reason],
-    [1, '__LINE__ on line 1 would become 2'],
-    '__LINE__ keeps its value or the file is refused',
-  );
-  my $kept = $verified->format_source("my \$l = __LINE__;\nf(\$l);\n");
-  is(
-    [$kept->is_refused, $kept->changed],
-    [F(), F()],
-    'an unmoved __LINE__ is fine',
-  );
-  my $distance = $verified->format_source(
-    "sub f {\n  my \$l = __LINE__; return (caller 0)[2] - \$l }\n",
-  );
-  is(
-    [$distance->is_refused, $distance->reason],
-    [
-      1,
-      'the statement on line 2 would move to 3, and the file compares lines with __LINE__',
-    ],
-    'nothing moves where __LINE__ is compared with other lines',
+    [$moved->is_refused, $moved->output],
+    [F(), "my \$x = 1;\nmy \$l = __LINE__;\n"],
+    'a moving __LINE__ is formatted like any other code',
   );
   my $missing;
   is(
