@@ -18,7 +18,7 @@ no warnings qw(experimental::signatures);
 use Exporter 'import';
 
 our @EXPORT_OK = qw(
-  group conditional_group indent line softline hardline literalline if_break
+  group best_fitting indent line softline hardline literalline if_break
   line_suffix break_parent join_docs will_break flat_doc group_id
   indent_if_break fill
 );
@@ -36,11 +36,23 @@ sub group_id() {
   return 'g' . ++$next_id;
 }
 
-# Tries each alternative in order and takes the first that fits; the last
-# one is used, broken, when none does. Prettier uses this for "hug the
-# last argument" layouts.
-sub conditional_group(@states) {
-  return { t => 'cgroup', states => \@states, brk => !!0 };
+# The first of a fixed sequence of layouts that fits, as Prettier's
+# conditionalGroup:
+#   flat      all on one line. Left out when it holds a forced break: it
+#             would pass as fitting up to that break, and what follows it
+#             would go unmeasured.
+#   variants  tried in order, printed as they are: each breaks the part
+#             that sets it apart (group(..., break => 1), hardline). One
+#             fits if its first line does.
+#   expanded  the fallback, printed broken.
+sub best_fitting(%opt) {
+  die "best_fitting needs an expanded layout\n" if !defined $opt{expanded};
+  my @states = (
+    (defined $opt{flat} && !will_break($opt{flat}) ? $opt{flat} : ()),
+    @{$opt{variants} // []},
+  );
+  return group($opt{expanded}, break => !!1) if !@states;
+  return { t => 'cgroup', states => [@states, $opt{expanded}], brk => !!0 };
 }
 
 # Content and separators, alternating, as Prettier's fill: a separator
@@ -66,7 +78,7 @@ sub softline() {
 
 # Always a newline; breaks every enclosing group. measured: checking whether
 # what holds it fits measures the line it starts, too, not only the one it
-# ends (for alternatives of a conditional group).
+# ends (for variants of best_fitting).
 sub hardline(%opt) {
   return [
     { t => 'line', hard => !!1, measured => !!$opt{measured} },

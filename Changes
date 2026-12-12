@@ -2,6 +2,9 @@ Revision history for Perlier
 
 {{$NEXT}}
 
+    - An anonymous sub that is the last argument and returns a hash, as in
+      `f(sub { { a => 1 } })`, keeps its semicolons as written when it
+      breaks, as on one line: a semicolon after the hash was added.
     - --range-start and --range-end, as in Prettier, and the range option of
       format_source and format_text: only the statements a range of characters
       touches are formatted, at their line's indentation, its tabs or spaces

@@ -58,6 +58,14 @@ my @cases = (
     has x => sub { [] };
     OUT
 
+  ['a hugged sub returning a hash gets no semicolon after it', <<~'IN', <<~'OUT'],
+    my $l = f(sub { { iterates => 0, probing => 0 } });
+    IN
+    my $l = f(sub {
+      { iterates => 0, probing => 0 }
+    });
+    OUT
+
   ['long method chain breaks before ->', <<~'IN', <<~'OUT'],
     my $r = $self->ua->get($url)->result->json;
     IN

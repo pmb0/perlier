@@ -325,14 +325,19 @@ sub block($self, $n, $mode, %opt) {
     @stmts == 1 &&
     ($stmts[0]->type eq 'expression_statement' || $hash) &&
     !grep { $_->type eq 'comment' } @inner;
-  if ($mode ne 'always' && $one && !$opt{break}) {
+  # Hugged (expanded), the block is broken, but its one statement keeps the
+  # semicolon rules of the flat form
+  if ($mode ne 'always' && $one) {
     my $semi = grep { is_tok($_, ';') } @inner;
     # sub { { a => 1 } }: a semicolon after the hash would read as a block's
     $mode = 'flat_keep'
       if $hash || (kids($stmts[0]))[0]->type eq 'anonymous_hash_expression';
     my $stmt = $self->fmt($stmts[0]);
     my $end = $mode eq 'flat_keep' ? ($semi ? ';' : '') : if_break(';', '');
-    return group([$open, indent([line(), $stmt, $end]), line(), '}']);
+    return group(
+      [$open, indent([line(), $stmt, $end]), line(), '}'],
+      break => !!$opt{break},
+    );
   }
   die { unformattable => 'block starting with ;' } if $open eq '{;';
   # A comment on the line of `{` stays there: `## no critic` applies to the

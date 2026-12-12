@@ -170,7 +170,16 @@ $PRINTER{method_call_expression} = sub ($self, $n) {
   ];
   my $complex_args = grep { grep { !simple_argument($_) } @{$_->{args}} } @segs;
   return group($expanded) if $complex_args;
-  return conditional_group($one_line, $expanded);
+  # As Prettier's member chains: one line also when only the last call's
+  # arguments must break
+  my $before_last = [$head_doc, @seg_docs[0 .. $#seg_docs - 1]];
+  my @last_breaks =
+    will_break($seg_docs[-1]) && !will_break($before_last) ? $one_line : ();
+  return best_fitting(
+    flat => $one_line,
+    variants => \@last_breaks,
+    expanded => $expanded,
+  );
 };
 
 sub short_receiver($head) {

@@ -73,15 +73,15 @@ subtest 'fill: content that must break does not fit' => sub {
   is flat_doc(fill('a', line(), 'b')), ['a', ' ', 'b'];
 };
 
-subtest 'conditional group: first alternative that fits' => sub {
+subtest 'best fitting: first layout that fits' => sub {
   my $body = group(
     ['{', indent([hardline(), 'body;']), hardline(), '}'],
     break => 1,
   );
-  my $doc = conditional_group(
-    ['call(a, sub ', $body, ')'],
-    ['call(a, sub ', $body, ')'],
-    group(
+  my $doc = best_fitting(
+    flat => ['call(a, sub ', $body, ')'],
+    variants => [['call(a, sub ', $body, ')']],
+    expanded => group(
       [
         'call(',
         indent([softline(), 'a,', line(), 'sub ', $body, ',']),
@@ -95,11 +95,23 @@ subtest 'conditional group: first alternative that fits' => sub {
   is print_doc($doc, width => 10), "call(\n  a,\n  sub {\n    body;\n  },\n)";
 };
 
+subtest 'best fitting: no flat layout when it holds a forced break' => sub {
+  my $body = group(['{', indent([hardline(), 'x;']), hardline(), '}']);
+  my $doc = best_fitting(
+    flat => ['f(sub ', $body, ') if a_long_condition;'],
+    variants => [
+      ['f(sub ', $body, ')', indent([hardline(), 'if a_long_condition;'])],
+    ],
+    expanded => 'unused',
+  );
+  is print_doc($doc, width => 12), "f(sub {\n  x;\n})\n  if a_long_condition;";
+};
+
 subtest 'an alternative fits past a measured hardline only if what follows does' => sub {
-  my $doc = conditional_group(
-    'x = value_x;',
-    ['x =', indent([hardline(measured => 1), 'value_x;'])],
-    'x = fallback;',
+  my $doc = best_fitting(
+    flat => 'x = value_x;',
+    variants => [['x =', indent([hardline(measured => 1), 'value_x;'])]],
+    expanded => 'x = fallback;',
   );
   is print_doc($doc, width => 12), 'x = value_x;';
   is print_doc($doc, width => 10), "x =\n  value_x;";

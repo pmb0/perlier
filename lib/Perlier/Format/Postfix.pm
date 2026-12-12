@@ -49,15 +49,17 @@ sub postfix($self, $n) {
   return group([$expr, indent([line(), $modifier])]) if !_ends_in_list($e);
   my $below = [$expr, group(indent([hardline(), $modifier]))];
   # A modifier that must break goes below, as when it breaks for its length
-  return conditional_group($below, [$expr, ' ', $modifier])
-    if will_break($modifier);
   # foo(sub {\n ...\n}) if COND: the modifier follows the closing line, also
   # when the list breaks for its length. After anything else it goes below.
-  return conditional_group([$expr, ' ', $modifier], $below, [
-    $expr,
-    ' ',
-    $modifier,
-  ]);
+  my $after = [$expr, ' ', $modifier];
+  return best_fitting(
+    flat => $after,
+    variants => [
+      (will_break($expr) && !will_break($modifier) ? $after : ()),
+      $below,
+    ],
+    expanded => $after,
+  );
 }
 
 # The statement ends in a list or block: itself, assigned, returned or as

@@ -30,9 +30,6 @@ sub bare_list_doc($self, $head, $nodes, %opt) {
   my @docs = map { $self->item_doc($_) } @items;
   return $self->_commented_bare_list($head, \@items, \@docs)
     if grep { @{$_->{leading}} || @{$_->{trailing}} } @items;
-  # As Prettier's printArguments: an item before the last that must break
-  # puts all items below the head
-  my $forced = grep { will_break($_) } @docs;
   my $broken = sub (%opt) {
     my ($first, @rest) = @docs;
     return [$head, ' ', $first] if !@rest;
@@ -64,13 +61,12 @@ sub bare_list_doc($self, $head, $nodes, %opt) {
         break => !!1,
       ),
     ];
-    # A later item that must break: as when it breaks for its length, which
-    # rules out all on one line
-    return conditional_group($first_beside, $below) if $forced;
-    return conditional_group(
-      [$head, ' ', join_docs(', ', @docs)],
-      $first_beside,
-      $below,
+    # A later item that must break rules out all on one line, as when it
+    # breaks for its length
+    return best_fitting(
+      flat => [$head, ' ', join_docs(', ', @docs)],
+      variants => [$first_beside],
+      expanded => $below,
     );
   };
   # map {...} LIST with a block that breaks: the flat alternatives below
@@ -95,28 +91,26 @@ sub bare_list_doc($self, $head, $nodes, %opt) {
           group($self->item_doc($items[-1], !!1), break => !!1),
         ]
         : ();
-    # One line measures only up to a forced break: it hides the rest
-    my @one_line = grep({ will_break($_) } @rest)
-      ? ()
-      : [$head, ' ', join_docs(', ', @docs)];
-    return conditional_group(
-      @one_line,
-      @hug_last,
-      [
-        $head,
-        ' ',
-        flat_doc($first),
-        group(
-          [
-            ',',
-            $opt{in_list}
-              ? [line(), join_docs([',', line()], @rest)]
-              : indent([line(), join_docs([',', line()], @rest)]),
-          ],
-          break => !!1,
-        ),
+    return best_fitting(
+      flat => [$head, ' ', join_docs(', ', @docs)],
+      variants => [
+        @hug_last,
+        [
+          $head,
+          ' ',
+          flat_doc($first),
+          group(
+            [
+              ',',
+              $opt{in_list}
+                ? [line(), join_docs([',', line()], @rest)]
+                : indent([line(), join_docs([',', line()], @rest)]),
+            ],
+            break => !!1,
+          ),
+        ],
       ],
-      [
+      expanded => [
         $head,
         ' ',
         group($self->item_doc($items[0], !!1), break => !!1),
@@ -126,19 +120,33 @@ sub bare_list_doc($self, $head, $nodes, %opt) {
   }
   if (_hugs_first(@items)) {
     my @tail = map { (', ', $_) } @docs[1 .. $#docs];
-    return conditional_group(
-      [$head, ' ', $docs[0], @tail],
-      [$head, ' ', group($self->item_doc($items[0], !!1), break => !!1), @tail],
-      $broken->(break => !!1),
+    return best_fitting(
+      flat => [$head, ' ', $docs[0], @tail],
+      variants => [
+        [
+          $head,
+          ' ',
+          group($self->item_doc($items[0], !!1), break => !!1),
+          @tail,
+        ],
+      ],
+      expanded => $broken->(break => !!1),
     );
   }
   return $broken->() if !hugs_last(@items);
   return $broken->() if $self->breaks_before_hug(\@items, \@docs);
   my @init = map { ($_, ', ') } @docs[0 .. $#docs - 1];
-  return conditional_group(
-    [$head, ' ', @init, $docs[-1]],
-    [$head, ' ', @init, group($self->item_doc($items[-1], !!1), break => !!1)],
-    $broken->(break => !!1),
+  return best_fitting(
+    flat => [$head, ' ', @init, $docs[-1]],
+    variants => [
+      [
+        $head,
+        ' ',
+        @init,
+        group($self->item_doc($items[-1], !!1), break => !!1),
+      ],
+    ],
+    expanded => $broken->(break => !!1),
   );
 }
 
@@ -198,14 +206,21 @@ sub stages($self, $n) {
         @{$l->{dangling}} ||
         grep { @{$_->{leading}} || @{$_->{trailing}} } @{$l->{items}};
     my @docs = map { $self->item_doc($_) } @{$l->{items}};
-    # When the block itself must break, as if it were written broken
-    return conditional_group(
-      [$head, ' ', join_docs(', ', @docs)],
-      group(
-        [flat_doc($head), indent([line(), join_docs([',', line()], @docs)])],
-        break => !!1,
-      ),
-      _after_closing_line($head, @docs),
+    my $one_line = [$head, ' ', join_docs(', ', @docs)];
+    return best_fitting(
+      flat => $one_line,
+      variants => [
+        # Only the last item breaks: it starts on the line, as a hugged one
+        (will_break($docs[-1]) && !will_break([@docs[0 .. $#docs - 1]])
+          ? $one_line
+          : ()),
+        group(
+          [flat_doc($head), indent([line(), join_docs([',', line()], @docs)])],
+          break => !!1,
+        ),
+      ],
+      # When the block itself must break, as if it were written broken
+      expanded => _after_closing_line($head, @docs),
     );
   }
   # The list the chain starts from goes on a line of its own, too

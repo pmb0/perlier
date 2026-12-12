@@ -233,10 +233,15 @@ sub list_doc($self, $open, $close, $nodes, %opt) {
   my $sp = $opt{spaced} ? ' ' : '';
   my @init = map { ($_, ', ') } @docs[0 .. $#docs - 1];
   my $hugged = $self->item_doc($items[-1], !!1);
-  return conditional_group(
-    [$open, $sp, @init, $docs[-1], $sp, $close],
-    [$open, $sp, @init, group($hugged, break => !!1), $sp, $close],
-    group([$open, indent([$pad, @body]), $pad, $close], break => !!1),
+  return best_fitting(
+    flat => [$open, $sp, @init, $docs[-1], $sp, $close],
+    variants => [
+      [$open, $sp, @init, group($hugged, break => !!1), $sp, $close],
+    ],
+    expanded => group(
+      [$open, indent([$pad, @body]), $pad, $close],
+      break => !!1,
+    ),
   );
 }
 
