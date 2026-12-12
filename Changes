@@ -53,6 +53,11 @@ Revision history for Perlier
       hash, breaks what holds it too, as Prettier's breakParent does; an
       item before the last that must break puts all items below the
       head. Both kept a second run from changing the first's result.
+    - The list of a for loop, `for my $x (LIST)` and `EXPR for LIST`,
+      breaks one item per line when it does not fit; it never broke.
+    - Comments among the items of a list without parentheses no longer
+      leave the statement as written: one item per line, comments kept.
+    - A string or qw() over several lines breaks the list it is in.
     - A block after a name, stderr_of { ... }, breaks like any other
       block instead of keeping its braces around broken contents.
     - The first -name key in braces, {-abc => 1}, no longer becomes

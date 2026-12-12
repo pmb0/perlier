@@ -769,6 +769,62 @@ my @cases = (
     } 'aa', 'bb';
     OUT
 
+  ['a list after for breaks one item per line', <<~'IN', <<~'OUT'],
+    f($_) for 'first item', 'second item', 'third';
+    for my $x ('first item', 'second one!!') { g($x) }
+    IN
+    f($_)
+      for 'first item',
+        'second item',
+        'third';
+    for my $x (
+      'first item',
+      'second one!!',
+    ) {
+      g($x);
+    }
+    OUT
+
+  ['a modifier stays on the line that closes a list or block', <<~'IN', <<~'OUT'],
+    return $o->(1, sub { g(2); h(3) }) if $cond;
+    push @a, {
+      a => 1, bb => 2, cc => 3 } if $y;
+    IN
+    return $o->(1, sub {
+      g(2);
+      h(3);
+    }) if $cond;
+    push @a, {
+      a => 1,
+      bb => 2,
+      cc => 3,
+    } if $y;
+    OUT
+
+  ['comments in a list without parentheses', <<~'IN', <<~'OUT'],
+    print 1,
+      # c
+      2,   3;
+    IN
+    print 1,
+      # c
+      2,
+      3;
+    OUT
+
+  ['a literal over several lines breaks what holds it', <<~'IN', <<~'OUT'],
+    my @x = ([qw(a b
+      c)], 1);
+    IN
+    my @x = (
+      [
+        qw(a b
+      c),
+      ],
+      1,
+    );
+    OUT
+
   ['a block after a name breaks like any block', <<~'IN', <<~'OUT'],
     my $e = stderr_of { X->new(o => {@o})->run for 1 .. 2 };
     IN

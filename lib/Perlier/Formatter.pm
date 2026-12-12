@@ -137,7 +137,10 @@ sub leaf_text ($self, $n) {
   if ($n->type eq 'ERROR' || $n->is_missing) {
     die { unformattable => 'parse error' };
   }
-  return $n->text;
+  my $text = $n->text;
+  # A literal over several lines breaks what holds it, as Prettier's
+  # multi-line template literals do: else qw(a\n b) sits in a flat list
+  return index($text, "\n") >= 0 ? [$text, break_parent()] : $text;
 }
 
 # Children in source order, with the original text in between.
@@ -899,11 +902,12 @@ sub list_doc ($self, $open, $close, $nodes, %opt) {
 sub bare_list_doc ($self, $head, $nodes, %opt) {
   my $l = $self->list_items(@$nodes);
   my @items = @{$l->{items}};
-  die { unformattable => 'comment in a list without parentheses' }
-    if @{$l->{dangling}} ||
-      grep { @{$_->{leading}} || @{$_->{trailing}} } @items;
+  die { unformattable => 'comment after a list without parentheses' }
+    if @{$l->{dangling}};
   return $head if !@items;
   my @docs = map { $self->item_doc($_) } @items;
+  return $self->_commented_bare_list($head, \@items, \@docs)
+    if grep { @{$_->{leading}} || @{$_->{trailing}} } @items;
   # As Prettier's printArguments: an item before the last that must break
   # puts all items below the head
   my $forced = grep { will_break($_) } @docs;
@@ -1114,6 +1118,28 @@ sub stages ($self, $n) {
   push @heads, group(join_docs([',', line()], @docs)) if @docs;
   my ($first, @more) = @heads;
   return group([$first, indent([map { (line(), $_) } @more])]);
+}
+
+# Comments among the items: one item per line, the first beside the head
+# unless a comment comes before it, as in a list in parentheses
+sub _commented_bare_list ($self, $head, $items, $docs) {
+  my @body;
+  for my $i (0 .. $#$items) {
+    my $item = $items->[$i];
+    push @body, hardline() if $i;
+    push @body, softline() if $i && $item->{blank};
+    push @body, map { [$_, hardline()] } @{$item->{leading}};
+    push @body, $docs->[$i], $i < $#$items ? ',' : '';
+    push @body,
+      map { (line_suffix(" $_"), break_parent()) } @{$item->{trailing}};
+  }
+  my $beside = !@{$items->[0]{leading}};
+  return [
+    $head,
+    $beside ? (' ', shift(@body), shift(@body)) : (),
+    indent([$beside ? () : hardline(), @body]),
+    break_parent(),
+  ];
 }
 
 # HEAD {\n...\n} LIST: the list follows the block's closing line, and breaks
@@ -1525,15 +1551,23 @@ sub postfix ($self, $n) {
       indent([hardline(), $kw->text, ' ', $self->fmt($c)]),
     ];
   }
-  my $modifier = [$kw->text, ' ', $self->fmt($c)];
+  # f($_) for LIST: the list breaks like one after a name
+  my $modifier =
+    $kw->text =~ /^for(?:each)?$/
+      ? $self->bare_list_doc($kw->text, [$c])
+      : [$kw->text, ' ', $self->fmt($c)];
   return group([$expr, indent([line(), $modifier])]) if !_ends_in_list($e);
+  my $below = [$expr, group(indent([hardline(), $modifier]))];
+  # A modifier that must break goes below, as when it breaks for its length
+  return conditional_group($below, [$expr, ' ', $modifier])
+    if will_break($modifier);
   # foo(sub {\n ...\n}) if COND: the modifier follows the closing line, also
   # when the list breaks for its length. After anything else it goes below.
-  return conditional_group(
-    [$expr, ' ', $modifier],
-    [$expr, group(indent([hardline(), $modifier]))],
-    [$expr, ' ', $modifier],
-  );
+  return conditional_group([$expr, ' ', $modifier], $below, [
+    $expr,
+    ' ',
+    $modifier,
+  ]);
 }
 
 sub _short_receiver ($head) {
@@ -1541,15 +1575,18 @@ sub _short_receiver ($head) {
     $head->type =~ /^(?:bareword|package|function)$/;
 }
 
-# The statement ends in a list, itself, assigned or returned. Not when an operator
-# chain or a method chain too long for one line breaks before: there the
-# modifier would hide at the end of the last line.
+# The statement ends in a list or block: itself, assigned, returned or as
+# the last argument of a name. Not when an operator chain or a method chain
+# too long for one line breaks before: there the modifier would hide at the
+# end of the last line.
 sub _ends_in_list ($n) {
-  $n = (kids($n))[-1] while $n->type =~ /^(?:assignment|return)_expression$/;
+  $n = (kids($n))[-1]
+    while $n->type =~
+      /^(?:assignment|return|ambiguous_function_call|list)_expression$/;
   my $t = $n->type;
   return !!1
     if $t =~
-      /^(?:anonymous_(?:hash|array)|function_call|parenthesized)_expression$/;
+      /^(?:anonymous_(?:hash|array|subroutine)|(?:coderef_|function_)call|parenthesized)_expression$/;
   return !!0 if $t ne 'method_call_expression' || !is_tok((kids($n))[-1], ')');
   my $calls = 0;
   for (; $n->type eq 'method_call_expression'; $n = (kids($n))[0]) {
@@ -1644,6 +1681,23 @@ $PRINTER{elsif} = \&_conditional;
 $PRINTER{else} = \&_conditional;
 
 $PRINTER{loop_statement} = \&_conditional;
+
+# for my $x (LIST) {...}: the list breaks like a call's arguments
+$PRINTER{for_statement} = sub ($self, $n) {
+  my @kids = kids($n);
+  my ($open) = grep { is_tok($kids[$_], '(') } 0 .. $#kids;
+  return $self->generic($n)
+    if !defined $open ||
+      $kids[-1]->type ne 'block' ||
+      grep { $_->type eq 'comment' } @kids[0 .. $open];
+  return [
+    join(' ', map { $_->text } @kids[0 .. $open - 1]),
+    ' ',
+    $self->list_doc('(', ')', [inside($n, '(', ')')], trailing_comma => 1),
+    ' ',
+    $self->block($kids[-1], 'always'),
+  ];
+};
 
 $PRINTER{map_grep_expression} = sub ($self, $n) {
   return $self->generic($n) if !_is_stage($n);
