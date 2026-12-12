@@ -21,7 +21,8 @@ if [[ -n $missing ]]; then
 fi
 
 cpanm --notest --quiet --installdeps "$root"
-cpanm --quiet -L "$dir/local" "$tarball"
+# -l, not -L: the dependencies installed above count
+cpanm --quiet -l "$dir/local" "$tarball"
 printf 'my %%h=(a=>1,b=>2);\n' > "$dir/x.pl"
 got=$(PERL5LIB=$dir/local/lib/perl5${PERL5LIB:+:$PERL5LIB} "$dir/local/bin/perlier" "$dir/x.pl")
 [[ $got == 'my %h = (a => 1, b => 2);' ]] || { echo "::error::installed perlier printed: $got"; exit 1; }
