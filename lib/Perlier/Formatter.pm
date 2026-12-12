@@ -36,6 +36,12 @@ my %VERBATIM = map { $_ => 1 } qw(
   unterminated_quote ERROR
 );
 
+# Items too plain to break
+my %SHORT = map { $_ => 1 } qw(
+  scalar bareword number string_literal interpolated_string_literal
+  func0op_call_expression
+);
+
 my %HUGGABLE = map { $_ => 1 } qw(
   anonymous_subroutine_expression anonymous_hash_expression
   anonymous_array_expression
@@ -601,6 +607,14 @@ sub _maybe_hash ($n) {
     if grep({ is_tok($_, ';') } kids($n)) ||
       @inner != 1 ||
       $inner[0]->type ne 'expression_statement';
+  # In value position (map's block, a sub's last statement) anything can be
+  # a hash: { $_->%{qw(a b)} }
+  my $parent = $n->parent;
+  my @siblings = $parent ? grep { $_->is_named } kids($parent) : ();
+  return !!1
+    if $parent->type eq 'block' &&
+      @siblings &&
+      $siblings[-1]->start_char == $n->start_char;
   my ($expr) = grep { $_->is_named } kids($inner[0]);
   return !!($expr && $HASH_LIKE{$expr->type});
 }
@@ -783,7 +797,7 @@ sub bare_list_doc ($self, $head, $nodes) {
   my $broken = sub (%opt) {
     my ($first, @rest) = @docs;
     return [$head, ' ', $first] if !@rest;
-    return group(
+    my $beside = group(
       [
         $head,
         ' ',
@@ -792,6 +806,26 @@ sub bare_list_doc ($self, $head, $nodes) {
         indent([line(), join_docs([',', line()], @rest)]),
       ],
       %opt,
+    );
+    return $beside
+      if $SHORT{$items[0]{parts}[0]->type} || @{$items[0]{parts}} > 1;
+    # A first item that would break leaves the rest hanging below its
+    # closing line: then all items go below the head
+    return conditional_group(
+      [$head, ' ', join_docs(', ', @docs)],
+      [
+        $head,
+        ' ',
+        flat_doc($first),
+        group(
+          [',', indent([line(), join_docs([',', line()], @rest)])],
+          break => !!1,
+        ),
+      ],
+      group(
+        [$head, indent([line(), join_docs([',', line()], @docs)])],
+        break => !!1,
+      ),
     );
   };
   if (_hugs_first(@items)) {
@@ -811,11 +845,6 @@ sub bare_list_doc ($self, $head, $nodes) {
     $broken->(break => !!1),
   );
 }
-
-my %SHORT = map { $_ => 1 } qw(
-  scalar bareword number string_literal interpolated_string_literal
-  func0op_call_expression
-);
 
 # bless {...}, $class: the first item expands, the short rest follows its
 # closing brace, like Prettier's setTimeout(function () {...}, 500)

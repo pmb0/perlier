@@ -41,6 +41,8 @@ sub differences ($self, $text, $out, $bytes, $out_bytes) {
   my ($ok_a, $dep_a) = $self->deparse($bytes);
   if (!$ok_a) {
     my $why = (split /\n/, $dep_a)[0];
+    # Which directories perl searched is longer than useful
+    $why =~ s/ \(\@INC (?:entries checked|contains):.*?\)(?= at )//;
     return $self->compiles($bytes)
       ? "B::Deparse fails on the original, cannot verify: $why"
       : "original does not compile, cannot verify: $why";

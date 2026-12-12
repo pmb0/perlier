@@ -85,6 +85,15 @@ my @cases = (
     );
     OUT
 
+  ['a list without parentheses whose first item would break', <<~'IN', <<~'OUT'],
+    my $p = substr inet_pton(AF_INET6, '::ffff:0.0.0.0'), 0, 12;
+    IN
+    my $p = substr
+      inet_pton(AF_INET6, '::ffff:0.0.0.0'),
+      0,
+      12;
+    OUT
+
   ['logical chain in a condition', <<~'IN', <<~'OUT'],
     if ($alpha && $beta && $gamma && $delta) { go() }
     if ($alpha_value && $beta_value && $gamma_value) { go() }

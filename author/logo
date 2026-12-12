@@ -126,13 +126,14 @@ sub text_to_paths ($svg) {
   open my $fh, '>', "$tmp/in.svg" or die $!;
   print {$fh} $svg;
   close $fh;
-  run3 [
-    'inkscape',
-    '--export-text-to-path',
-    '--export-plain-svg',
-    "--export-filename=$tmp/out.svg",
-    "$tmp/in.svg",
-  ],
+  run3
+    [
+      'inkscape',
+      '--export-text-to-path',
+      '--export-plain-svg',
+      "--export-filename=$tmp/out.svg",
+      "$tmp/in.svg",
+    ],
     \undef,
     \my $out,
     \my $err;
