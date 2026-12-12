@@ -164,4 +164,10 @@ sub printers() {
   return %PRINTER;
 }
 
+# The types among them whose printers place comments among their children
+# themselves
+sub comment_aware() {
+  return;
+}
+
 1;

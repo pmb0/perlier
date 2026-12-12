@@ -411,4 +411,13 @@ sub printers() {
   return %PRINTER;
 }
 
+# The types among them whose printers place comments among their children
+# themselves
+sub comment_aware() {
+  return qw(
+    anonymous_array_expression anonymous_hash_expression
+    parenthesized_expression signature
+  );
+}
+
 1;

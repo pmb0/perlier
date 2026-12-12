@@ -347,4 +347,13 @@ sub printers() {
   return %PRINTER;
 }
 
+# The types among them whose printers place comments among their children
+# themselves
+sub comment_aware() {
+  return qw(
+    binary_expression lowprec_logical_expression equality_expression
+    relational_expression return_expression
+  );
+}
+
 1;

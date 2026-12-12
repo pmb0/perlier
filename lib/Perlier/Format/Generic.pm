@@ -8,12 +8,9 @@ no warnings qw(experimental::signatures);
 # spaced by the kinds of the tokens alone. A role of Perlier::Formatter:
 # its methods are the formatter's.
 
-use Exporter 'import';
-our @EXPORT_OK = qw(generic_rule);
-
 use Perlier::Doc qw(:all);
 use Perlier::Format::Node qw(kids is_tok last_row);
-use Perlier::Format::Call qw(simple_argument);
+use Perlier::Format::Call qw(%TAKES_FILEHANDLE simple_argument);
 
 # How generic printing spaces the tokens of the nodes without a printer of
 # their own. Tight: variables, subscripts, dereferences, unary and increment
@@ -44,10 +41,10 @@ my %SPACED = map { $_ => 1 } qw(
   async_block_expression await_expression statement_label
 );
 
-# The rule generic printing follows for a node type: tight, spaced, or
-# undef for a type it knows nothing about (then: spaced).
-sub generic_rule($type) {
-  return $TIGHT{$type} ? 'tight' : $SPACED{$type} ? 'spaced' : undef;
+# The types generic printing knows how to space, for Perlier::Formatter's
+# dispatch: those without a rule of their own are printed this way
+sub printers() {
+  return map { $_ => \&generic } keys %TIGHT, keys %SPACED;
 }
 
 # Words after which `(` is not a call's: `my (...)`, `if (...)`.
@@ -93,7 +90,7 @@ sub _generic_child($self, $n, $k, $tight) {
   if (
     $tight ||
     $n->type eq 'indirect_object' &&
-      (kids($n->parent))[0]->text =~ /^(?:print|printf|say|exec|system)\z/
+      $TAKES_FILEHANDLE{(kids($n->parent))[0]->text}
   ) {
     my @stmts = grep { $_->is_named } kids($k);
     if (

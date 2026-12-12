@@ -11,7 +11,7 @@ no warnings qw(experimental::signatures);
 
 use Perlier::Doc qw(:all);
 use Perlier::Format::Node qw(kids is_tok last_row);
-use Perlier::Format::Call qw(is_call short_receiver);
+use Perlier::Format::Call qw(is_call short_chain);
 use Perlier::Format::Binary qw(return_value return_commented returned_by);
 
 my %PRINTER;
@@ -88,7 +88,7 @@ sub _ends_in_list($n) {
   for (; $n->type eq 'method_call_expression'; $n = (kids($n))[0]) {
     $calls++;
   }
-  return $calls <= (short_receiver($n) ? 3 : 2);
+  return short_chain($calls, $n);
 }
 
 $PRINTER{postfix_conditional_expression} = \&postfix;
@@ -98,6 +98,15 @@ $PRINTER{postfix_for_expression} = \&postfix;
 # This module's rules, by node type, for Perlier::Formatter's dispatch
 sub printers() {
   return %PRINTER;
+}
+
+# The types among them whose printers place comments among their children
+# themselves
+sub comment_aware() {
+  return qw(
+    postfix_conditional_expression postfix_loop_expression
+    postfix_for_expression
+  );
 }
 
 1;

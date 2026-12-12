@@ -10,7 +10,7 @@ no warnings qw(experimental::signatures);
 
 use Exporter 'import';
 our @EXPORT_OK = qw(
-  %SHORT %TAKES_FILEHANDLE is_call simple_argument short_receiver is_stage
+  %SHORT %TAKES_FILEHANDLE is_call simple_argument short_chain is_stage
   feeds_on_stage
 );
 
@@ -146,7 +146,7 @@ $PRINTER{method_call_expression} = sub ($self, $n) {
   my $short = short_receiver($head);
   my @seg_docs = map { $_->{doc} } @segs;
   my $one_line = [$head_doc, @seg_docs];
-  return group($one_line) if @segs <= ($short ? 3 : 2);
+  return group($one_line) if short_chain(scalar @segs, $head);
 
   my @rest = @seg_docs;
   my @merged = $short ? (shift @rest) : ();
@@ -168,6 +168,11 @@ $PRINTER{method_call_expression} = sub ($self, $n) {
     expanded => $expanded,
   );
 };
+
+# Up to two calls, three after a short receiver, stay on one line
+sub short_chain($calls, $head) {
+  return $calls <= (short_receiver($head) ? 3 : 2);
+}
 
 sub short_receiver($head) {
   return (
@@ -261,6 +266,14 @@ sub feeds_on_stage($n) {
 # This module's rules, by node type, for Perlier::Formatter's dispatch
 sub printers() {
   return %PRINTER;
+}
+
+# The types among them whose printers place comments among their children
+# themselves
+sub comment_aware() {
+  return qw(
+    function_call_expression func1op_call_expression method_call_expression
+  );
 }
 
 1;
