@@ -202,9 +202,8 @@ my %SIMPLE_LEAF = map { $_ => 1 } qw(
   comment autoquoted_bareword varname package method function
 );
 my %SIMPLE_CONTAINER = map { $_ => 1 } qw(
-  anonymous_array_expression anonymous_hash_expression list_expression
-  function_call_expression method_call_expression
-  ambiguous_function_call_expression
+  anonymous_array_expression anonymous_hash_expression function_call_expression
+  method_call_expression ambiguous_function_call_expression
 );
 my %MEMBER = map { $_ => 1 } qw(
   array_deref_expression hash_deref_expression scalar_deref_expression
@@ -215,7 +214,10 @@ my %MEMBER = map { $_ => 1 } qw(
 sub simple_argument($n, $depth = 0) {
   my $t = $n->type;
   return !!1 if !$n->is_named || $SHORT{$t} || $SIMPLE_LEAF{$t};
-  return !grep { !simple_argument($_, $depth) } kids($n) if $MEMBER{$t};
+  # A list is the arguments of its call, no level of its own: else the
+  # trailing comma of f(\n$x,\n) would add one
+  return !grep { !simple_argument($_, $depth) } kids($n)
+    if $MEMBER{$t} || $t eq 'list_expression';
   return !!0 if !($SIMPLE_CONTAINER{$t} || is_call($n)) || $depth > 2;
   return !grep { !simple_argument($_, $depth + 1) } kids($n);
 }

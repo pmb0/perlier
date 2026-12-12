@@ -295,6 +295,16 @@ my @cases = (
     $flags->a(k => 1)->b($r->@*)->c($h{x});
     OUT
 
+  ['a trailing comma adds no level of nesting', <<~'IN', <<~'OUT'],
+    f(@{$self->items(inside($last, '[', ']'))->{items}});
+    IN
+    f(
+      @{$self->items(
+        inside($last, '[', ']'),
+      )->{items}},
+    );
+    OUT
+
   ['!! before a map or grep', <<~'IN', <<~'OUT'],
     return !! grep { $_ } 'a', 'b';
     IN
