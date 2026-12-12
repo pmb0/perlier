@@ -390,9 +390,14 @@ my %short = (color => 'blue', size => 'M');
 perltidy has formatted Perl for more than 25 years. perlier is not a
 better perltidy, it aims elsewhere:
 
-- **One layout, no settings.** perltidy has more than 400 options and
-  follows the input in many places, so the same code written two ways
-  stays two ways. perlier makes it one.
+- **One layout, few options.** perltidy has more than 400 options, with
+  names such as `-kgb`, `-wtc` or `-xci`, and follows the input in many
+  places, so the same code written two ways stays two ways. perlier makes
+  it one, with Prettier's seven options under Prettier's names.
+- **Switch once.** Format the whole project in one commit and list it in
+  `.git-blame-ignore-revs` (`git config blame.ignoreRevsFile
+  .git-blame-ignore-revs`; GitHub reads it too): blame skips it, and no
+  option has to keep the old style alive.
 - **Prettier's layout.** Calls hug their last argument, blocks are
   always broken, nothing is aligned. About 20 perltidy options get
   close, but callbacks, ternaries and one-line blocks stay perltidy's.
