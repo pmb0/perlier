@@ -44,6 +44,66 @@ subtest 'line suffixes wait for the next newline' => sub {
   is print_doc($doc), "a; # c\nb;";
 };
 
+subtest 'text after the line: after its suffixes, in order' => sub {
+  my $doc = group([
+    'f(',
+    indent([
+      softline(),
+      'x',
+      after_line('X1'),
+      ',',
+      line(),
+      'y',
+      after_line('Y1'),
+      line_suffix(' # c'),
+    ]),
+    softline(),
+    ')',
+  ]);
+  is print_doc([$doc, ';'], width => 80), "f(x, y); # c\nX1\nY1";
+  is print_doc([$doc, ';'], width => 5), "f(\n  x,\nX1\n  y # c\nY1\n);";
+  my $long = after_line('x' x 40);
+  my $variants = best_fitting(
+    flat => ['g(', 'a', $long, ', b)'],
+    variants => [['g(', 'a', $long, ',', indent([hardline(), 'b)'])]],
+    expanded => [
+      'g(',
+      indent([hardline(), 'a', $long, ',', hardline(), 'b']),
+      ')',
+    ],
+    whole => 1,
+  );
+  is print_doc($variants, width => 8),
+    "g(a, b)\n" . 'x' x 40,
+    'its width counts for no line, also measured whole';
+};
+
+subtest 'text after the line follows its indentation, as far as allowed' => sub {
+  my $body = sub (%opt) {
+    after_line("  a\n\n    b\n  E", shift_from => '  ', %opt);
+  };
+  my $at = sub ($indent, $doc) {
+    print_doc(['x', $doc, hardline(), 'y'], indent => $indent);
+  };
+  is(
+    [
+      $at->(2, $body->(shift_max => 2)),
+      $at->(6, $body->(shift_max => 2)),
+      $at->(0, $body->(shift_max => 2)),
+      $at->(0, $body->(shift_max => 1)),
+      print_doc(['x', $body->(shift_max => 2)], indent => 2, lead => "\t"),
+    ],
+    [
+      "x\n  a\n\n    b\n  E\n  y",
+      "x\n      a\n\n        b\n      E\n      y",
+      "x\na\n\n  b\nE\ny",
+      "x\n  a\n\n    b\n  E\ny",
+      "x\n  a\n\n    b\n  E",
+    ],
+    'spaces only; never more than shift_max to the left',
+  );
+};
+
 subtest 'fill: a separator breaks only before content that does not fit' => sub {
   my $words = fill(@{join_docs(line(), qw(aa bb cc dd ee))});
   my $doc = group(['(', indent([softline(), $words]), softline(), ')']);

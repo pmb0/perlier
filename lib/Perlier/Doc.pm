@@ -20,7 +20,7 @@ use Exporter 'import';
 our @EXPORT_OK = qw(
   group best_fitting indent line softline hardline literalline if_break
   line_suffix break_parent join_docs will_break flat_doc group_id
-  indent_if_break fill
+  indent_if_break fill after_line
 );
 our %EXPORT_TAGS = (all => \@EXPORT_OK);
 
@@ -126,6 +126,16 @@ sub indent_if_break($doc, $id) {
 # their line however the rest of the line is laid out.
 sub line_suffix($doc) {
   return { t => 'line_suffix', c => $doc };
+}
+
+# Text with lines of its own, printed when the line it is on ends, after
+# that line's suffixes: a heredoc's body. Lines with nothing on them stay
+# empty; with shift_from, the indentation of that line as written, the
+# others follow that line's indentation when it changes from all spaces to
+# all spaces, losing at most shift_max of theirs. id names it to the
+# formatter.
+sub after_line($text, %opt) {
+  return { t => 'after_line', text => $text, %opt };
 }
 
 sub break_parent() {

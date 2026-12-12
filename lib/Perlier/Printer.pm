@@ -33,12 +33,19 @@ sub print_doc($doc, %opt) {
 
   my @out;
   my $pos = $opt{column} // $opt{indent} // 0;
-  my @suffix;
+  my (@suffix, @after);
+  # The indentation of the line being printed, for text after it
+  my $line_lead = $lead // ' ' x $base;
   my @cmds = ([$opt{indent} // 0, BREAK, $doc]);
   my %modes; # group id => the mode it was printed in
   my %layout = (modes => \%modes, width => $width);
 
-  while (@cmds) {
+  while (@cmds || @suffix) {
+    # The doc ends: its last line's suffixes still follow
+    if (!@cmds) {
+      push @cmds, reverse @suffix;
+      @suffix = ();
+    }
     my ($ind, $mode, $d) = @{pop @cmds};
     if (!ref $d) {
       push @out, $d;
@@ -90,6 +97,8 @@ sub print_doc($doc, %opt) {
       push @cmds, [$ind, $mode, $m == BREAK ? $d->{brk} : $d->{flat}];
     } elsif ($t eq 'line_suffix') {
       push @suffix, [$ind, $mode, $d->{c}];
+    } elsif ($t eq 'after_line') {
+      push @after, $d;
     } elsif ($t eq 'line') {
       if ($mode == FLAT && !$d->{hard}) {
         next if $d->{soft};
@@ -103,12 +112,14 @@ sub print_doc($doc, %opt) {
         @suffix = ();
         next;
       }
+      _flush_after(\@out, \@after, $line_lead);
       _trim_trailing(\@out) if !$d->{keep_space};
       if ($d->{literal}) {
         push @out, "\n";
-        $pos = 0;
+        ($pos, $line_lead) = (0, '');
       } else {
-        push @out, "\n" . $margin->($ind);
+        $line_lead = $margin->($ind);
+        push @out, "\n" . $line_lead;
         $pos = $ind;
       }
     } elsif ($t eq 'break_parent') {
@@ -116,14 +127,30 @@ sub print_doc($doc, %opt) {
     } else {
       die "unknown doc command '$t'";
     }
-
-    if (!@cmds && @suffix) {
-      push @cmds, reverse @suffix;
-      @suffix = ();
-    }
   }
+  _flush_after(\@out, \@after, $line_lead);
   _trim_trailing(\@out);
   return join '', @out;
+}
+
+# The pending after_line texts (see Perlier::Doc), each on lines of its own
+sub _flush_after($out, $after, $line_lead) {
+  return if !@$after;
+  _trim_trailing($out);
+  push @$out, map { "\n" . _shifted($_, $line_lead) } @$after;
+  @$after = ();
+  return;
+}
+
+sub _shifted($d, $line_lead) {
+  my ($text, $from) = @$d{qw(text shift_from)};
+  return $text if !defined $from || $from eq $line_lead;
+  return $text if "$from$line_lead" =~ /[^ ]/;
+  my $by = length($line_lead) - length $from;
+  return $text if -$by > $d->{shift_max};
+  return $text =~ s/^(?=.)/' ' x $by/mger if $by > 0;
+  my $cut = -$by;
+  return $text =~ s/^ {$cut}//mgr;
 }
 
 # The commands for the first content and separator of a fill, and the fill
