@@ -65,7 +65,8 @@ sub list_items($self, @nodes) {
   my $trailing_comma = !!0;
   my $prev;
   my $blank = !!0;
-  for my $k (@nodes) {
+  for my $i (0 .. $#nodes) {
+    my $k = $nodes[$i];
     # A blank line before an item (or its comments) is kept, as in Prettier.
     $blank = 1
       if $prev && !$cur && !@leading && $self->blank_line_between($prev, $k);
@@ -97,6 +98,15 @@ sub list_items($self, @nodes) {
         push @{$items[-1]{trailing}}, $k->text;
       } elsif ($same_line && $cur && defined $cur->{parts}[-1]) {
         push @{$cur->{trailing}}, $k->text;
+      } elsif (
+        $cur &&
+        defined $cur->{parts}[-1] &&
+        _ends_item(@nodes[$i + 1 .. $#nodes])
+      ) {
+        # Below an item without its comma: the comma goes before it
+        push @items, $cur;
+        $cur = undef;
+        push @leading, $k->text;
       } elsif ($cur) {
         die { unformattable => 'comment inside a list element' };
       } else {
@@ -129,6 +139,12 @@ sub list_items($self, @nodes) {
     dangling => \@leading,
     trailing_comma => $trailing_comma,
   };
+}
+
+# Whether only comments come before the next comma or the list's end
+sub _ends_item(@rest) {
+  my ($next) = grep { $_->type ne 'comment' } @rest;
+  return !$next || is_tok($next, ',');
 }
 
 # As Prettier's quoteProps "as-needed": => quotes a name on its left, so

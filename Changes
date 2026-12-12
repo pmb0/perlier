@@ -2,6 +2,12 @@ Revision history for Perlier
 
 {{$NEXT}}
 
+    - A comment on a line of its own after the last item of a list in
+      parentheses, brackets or braces, written without a comma, as in
+      `(1, 2, 3\n  # c\n)`, no longer leaves the statement as written: the
+      item gets its trailing comma, the comment stays below it. Before a
+      comma further on, as in `(1\n  # c\n  , 2)`, the comment goes with
+      the next item, as Prettier attaches it.
     - Statements with heredocs are formatted like any other: spacing,
       quotes, line breaks. Each body follows the line that holds its
       `<<`, byte for byte, also when breaking moves `<<` to another line;

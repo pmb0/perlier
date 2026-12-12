@@ -514,6 +514,33 @@ my @cases = (
     );
     OUT
 
+  ['a comment below the last item without comma', <<~'IN', <<~'OUT'],
+    my @m = (1, 2, 3
+      # c
+    );
+    f($x, $y # y
+      # d
+    );
+    my %h = (a => 1
+      # c
+      , b => 2);
+    IN
+    my @m = (
+      1, 2, 3,
+      # c
+    );
+    f(
+      $x,
+      $y, # y
+      # d
+    );
+    my %h = (
+      a => 1,
+      # c
+      b => 2,
+    );
+    OUT
+
   ['a statement with a heredoc is formatted, its body kept', <<~'IN', <<~'OUT'],
     my $t = foo(<<~EOT,   1);
         keep   this
