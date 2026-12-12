@@ -178,7 +178,6 @@ if (defined(my $path = $opt{stdin_filepath})) {
     exit 0;
   }
   my $setup = eval { setup_for($path) } || die "$path: $@";
-  warn_legacy($path);
   my $r = check_bytes($path, $setup, $bytes);
   print STDERR $r->{err};
   print $r->{out};
@@ -193,20 +192,6 @@ my @jobs = map {
   grep { !$ignore->ignores($_) }
   map { -d $_ ? perl_files($_) : $_ }
   @ARGV;
-warn_legacy(map { $_->{file} } @jobs);
-
-# Once per run: one file above them all would warn for each
-sub warn_legacy(@files) {
-  return if !$opt{config};
-  for my $file (@files) {
-    my $config = Perlier::Config::legacy_config($file) // next;
-    print STDERR
-      "[warn] $config: perlier no longer reads this file; the ",
-      'line width comes from max_line_length in .editorconfig, or ',
-      "--print-width\n";
-    return;
-  }
-}
 
 # Reports as Prettier's: progress on stdout, problems on stderr. Paths and
 # code are printed as the bytes they are.
@@ -567,9 +552,7 @@ Ignore F<.editorconfig>.
 
 The line width, perlier's one setting. Without it, perlier takes the
 environment variable C<PERLIER_PRINT_WIDTH>, else C<max_line_length> from
-F<.editorconfig> (see L<Perlier/OPTIONS>), else 80. F<.prettierrc> and
-F<.perlierrc> are not read; if one sets an option perlier used to read,
-perlier says so once.
+F<.editorconfig> (see L<Perlier/OPTIONS>), else 80.
 
 =item --ignore-path FILE
 

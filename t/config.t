@@ -197,32 +197,11 @@ subtest 'a changed .editorconfig is read again' => sub {
   );
 };
 
-subtest '.prettierrc and .perlierrc: not read, only found' => sub {
+subtest '.prettierrc and .perlierrc are not read' => sub {
   fresh();
-  put('js/.prettierrc', "semi: false\n");
-  put('js/sub/.prettierrc.json', '{"singleQuote": true}');
-  put('old/.perlierrc', "includePaths: [vendor]\n");
-  put('old/new/.prettierrc.yaml', "tabWidth: 4\n");
-  put('old/other/x', '');
-  is(
-    {
-      map { $_ => Perlier::Config::legacy_config("$root/$_/x.pl") } qw(
-        js/sub old old/new old/other
-      ),
-    },
-    {
-      'js/sub' => undef,
-      old => "$root/old/.perlierrc",
-      'old/new' => "$root/old/new/.prettierrc.yaml",
-      'old/other' => "$root/old/.perlierrc",
-    },
-    'the nearest that sets what perlier used to read',
-  );
-  is(
-    Perlier::Config::for_file("$root/old/new/x.pl"),
-    {},
-    'and what it sets does not count',
-  );
+  put('.prettierrc', "printWidth: 100\n");
+  put('.perlierrc.json', '{"printWidth": 100}');
+  is(Perlier::Config::for_file("$root/x.pl"), {});
 };
 
 is(

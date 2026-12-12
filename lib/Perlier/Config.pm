@@ -12,7 +12,6 @@ no warnings qw(experimental::signatures);
 use Cwd ();
 use File::Basename qw(basename dirname);
 use File::Spec;
-use List::Util ();
 use Perlier::Glob qw(glob_regex);
 use Time::HiRes ();
 
@@ -21,10 +20,10 @@ my %DEFAULTS = (print_width => 80);
 # Files of a project share their configuration: what exists where is looked
 # up once per directory, as Prettier does. A changed file is read again;
 # clear_cache forgets which exist.
-my (%exists, %read, %legacy);
+my (%exists, %read);
 
 sub clear_cache() {
-  %exists = %read = %legacy = ();
+  %exists = %read = ();
   return;
 }
 
@@ -71,33 +70,6 @@ sub editorconfig_width($file) {
   return undef;
 }
 
-# The nearest .prettierrc or .perlierrc above $file that sets an option
-# perlier once read, if any: they are no longer read, which their authors
-# should learn. Text, not parsed: no YAML parser for a warning.
-my @LEGACY = map {
-  my $name = $_;
-  map { "$name$_" } '', '.json', '.yaml', '.yml';
-} qw(.perlierrc .prettierrc);
-my $LEGACY_KEYS = qr/
-  \b(?:printWidth|tabWidth|useTabs|trailingComma|bracketSpacing|endOfLine
-  |includePaths)\b
-/x;
-
-sub legacy_config($file) {
-  my $dir = dirname(_real_path($file));
-  my $found =
-    $legacy{$dir} //= [
-      # Only a warning: a file it cannot read is not worth stopping for
-      List::Util::first { (eval { _read_text($_) } // '') =~ $LEGACY_KEYS }
-        map {
-          my $d = $_;
-          map { _found_in($d, $_) } @LEGACY;
-        }
-        _ancestors($dir),
-    ];
-  return $found->[0];
-}
-
 # The file's path with its directory resolved: `..` and symbolic links
 sub _real_path($file) {
   my $dir =
@@ -108,13 +80,12 @@ sub _real_path($file) {
 
 # The files called $name in $dir and above it, nearest first
 sub _found($name, $dir) {
-  return map { _found_in($_, $name) } _ancestors($dir);
-}
-
-sub _found_in($dir, $name) {
-  my $file = File::Spec->catfile($dir, $name);
-  # -f is undef for a missing file, which //= would not keep
-  return ($exists{$file} //= !!-f $file) ? $file : ();
+  return grep {
+    # -f is undef for a missing file, which //= would not keep
+    $exists{$_} //= !!-f $_;
+  }
+    map { File::Spec->catfile($_, $name) }
+    _ancestors($dir);
 }
 
 sub _ancestors($dir) {

@@ -150,37 +150,15 @@ is(
       'skips .editorconfig',
   );
 
-  # .prettierrc and .perlierrc that set what perlier used to read: one
-  # warning per run, however many files they cover
-  $put->('old/.perlierrc', "tabWidth: 4\n");
-  $put->('old/sub/.prettierrc', "printWidth: 100\n");
-  $put->('js/.prettierrc', "semi: false\n");
-  $put->($_, "f(1);\n") for qw(old/a.pl old/sub/b.pl js/c.pl);
-  my $warning =
-    "[warn] $d/old/sub/.prettierrc: perlier no longer reads this file; " .
-    'the line width comes from max_line_length in .editorconfig, or ' .
-    "--print-width\n";
-  my $report = sub (@args) {
-    run3 [$^X, 'script/perlier', @args], \"f(1);\n", \my $out, \my $err;
-    return [$err, $? >> 8];
-  };
-  is(
-    [
-      $report->('--check', "$d/old/sub/b.pl", "$d/old/a.pl", "$d/js/c.pl"),
-      $report->('--stdin-filepath', "$d/old/sub/b.pl"),
-      $report->('--check', "$d/js/c.pl"),
-      $report->('--check', '--no-config', "$d/old"),
-    ],
-    [[$warning, 0], [$warning, 0], ['', 0], ['', 0]],
-  );
-
-  # Neither a broken PERLIER_PRINT_WIDTH that --print-width overrides nor a
-  # .prettierrc it cannot read stops a run
-  $put->('locked/.prettierrc', "tabWidth: 4\n");
-  $put->('locked/d.pl', "f(1);\n");
-  chmod 0, "$d/locked/.prettierrc" or die;
+  # A broken PERLIER_PRINT_WIDTH that --print-width overrides does not stop
+  # a run
+  $put->('d.pl', "f(1);\n");
   local $ENV{PERLIER_PRINT_WIDTH} = 'wide';
-  is($report->('--check', '--print-width', '80', "$d/locked/d.pl"), ['', 0]);
+  run3 [$^X, 'script/perlier', '--check', '--print-width', '80', "$d/d.pl"],
+    undef,
+    \my $out,
+    \my $err;
+  is([$err, $? >> 8], ['', 0]);
 }
 
 {

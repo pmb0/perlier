@@ -715,8 +715,7 @@ C<for_file> takes it from the environment variable
 C<PERLIER_PRINT_WIDTH>, else from C<max_line_length> in F<.editorconfig>,
 as editors read it: the F<.editorconfig> nearest to the file first, up to
 one with C<root = true>, and in each the last section that matches the
-file and sets it. C<off> and C<unset> mean the default. F<.prettierrc> and F<.perlierrc> are
-not read.
+file and sets it. C<off> and C<unset> mean the default.
 
 =head1 METHODS
 
