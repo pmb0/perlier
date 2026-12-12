@@ -87,7 +87,8 @@ sub legacy_config($file) {
   my $dir = dirname(_real_path($file));
   my $found =
     $legacy{$dir} //= [
-      List::Util::first { _read_text($_) =~ $LEGACY_KEYS }
+      # Only a warning: a file it cannot read is not worth stopping for
+      List::Util::first { (eval { _read_text($_) } // '') =~ $LEGACY_KEYS }
         map {
           my $d = $_;
           map { _found_in($d, $_) } @LEGACY;
@@ -167,7 +168,8 @@ sub _parse_editorconfig($text) {
 }
 
 # A glob without a slash matches the file name in any directory; with one,
-# the path from the .editorconfig's directory
+# the path from the .editorconfig's directory. Unlike EditorConfig, `{a}`
+# is a group, not literal, and `{1..3}` is not a range: rare in sections.
 sub _section_regex($glob) {
   $glob = $glob =~ m{/} ? $glob =~ s{\A/}{}r : "**/$glob";
   return eval { glob_regex($glob) };

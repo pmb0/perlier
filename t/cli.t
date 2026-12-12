@@ -173,6 +173,14 @@ is(
     ],
     [[$warning, 0], [$warning, 0], ['', 0], ['', 0]],
   );
+
+  # Neither a broken PERLIER_PRINT_WIDTH that --print-width overrides nor a
+  # .prettierrc it cannot read stops a run
+  $put->('locked/.prettierrc', "tabWidth: 4\n");
+  $put->('locked/d.pl', "f(1);\n");
+  chmod 0, "$d/locked/.prettierrc" or die;
+  local $ENV{PERLIER_PRINT_WIDTH} = 'wide';
+  is($report->('--check', '--print-width', '80', "$d/locked/d.pl"), ['', 0]);
 }
 
 {

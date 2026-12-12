@@ -118,9 +118,9 @@ data and stays byte for byte, as do `format` pictures.
 
 ## Options
 
-perlier has one setting, the line width: `max_line_length` in
-`.editorconfig`, the environment variable `PERLIER_PRINT_WIDTH`, or
-`--print-width`, 80 by default. A formatter that wraps lines needs a
+perlier has one setting, the line width: `--print-width`, else the
+environment variable `PERLIER_PRINT_WIDTH`, else `max_line_length` in
+`.editorconfig`, else 80. A formatter that wraps lines needs a
 width; any other option would bring back the debates a formatter is
 meant to end ([Prettier's rationale](https://prettier.io/docs/option-philosophy)).
 

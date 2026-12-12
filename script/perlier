@@ -127,10 +127,11 @@ my %setup; # per line width, not per file
 # How to format $file: a Perlier for its line width, and the cache's name
 # for its layout
 sub setup_for($file) {
-  my $config = $opt{config}
-    ? Perlier::Config::for_file($file)
-    : Perlier::Config::from_env();
-  my %o = (%$config, %format);
+  my %o = defined $format{print_width}
+    ? %format
+    : $opt{config}
+      ? %{Perlier::Config::for_file($file)}
+      : %{Perlier::Config::from_env()};
   return $setup{$o{print_width} // ''} //= do {
     # Formatting the result again, to see it stays, costs as much as the
     # formatting: worth it where a report is the point, as in CI

@@ -376,7 +376,7 @@ sub _opaque_parts($root) {
     my $t = $n->type;
     $parts{errors}++ if $t eq 'ERROR' || $n->is_missing;
     if (exists $parts{$t} && ref $parts{$t}) {
-      # Line endings are endOfLine's to choose; deparse checks those that
+      # Line endings follow the file's first line; deparse checks those that
       # matter, in heredocs. Spaces ending a comment go, as in Prettier.
       my $text = $n->text =~ s/\r(?=\n|\z)//gr;
       $text =~ s/[ \t]+\z// if $t eq 'comment';

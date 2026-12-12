@@ -85,24 +85,33 @@ subtest 'max_line_length of the sections that match, the later winning' => sub {
 subtest 'the nearest file first, up to root = true' => sub {
   fresh("[*]\nmax_line_length = 60\n");
   put('p/.editorconfig', "root = true\n[*.pm]\nmax_line_length = 100\n");
-  put('p/a/.editorconfig', "[*.pm]\nmax_line_length = 90\n");
+  put(
+    'p/a/.editorconfig',
+    "[*.pm]\nmax_line_length = 90\n[lib/*.pm]\nmax_line_length = 70\n",
+  );
   put('p/a/b/.editorconfig', "[*.t]\nmax_line_length = 80\n");
-  put('p/a/b/c/.editorconfig', "[*]\nmax_line_length = off\n");
+  put('p/a/b/c/.editorconfig', "[*]\nmax_line_length = unset\n");
+  # root only counts before the first section
+  put('q/.editorconfig', "[*.pm]\nroot = true\n");
   put('p/a/b/c/d/.editorconfig', "[*]\nindent_size = 4\n");
   is(
     widths(qw(
-      p/A.pm p/x.pl p/a/b/A.pm p/a/b/x.t p/a/b/c/A.pm p/a/b/c/d/A.pm q/A.pm
+      p/A.pm p/x.pl p/a/lib/A.pm p/a/b/lib/A.pm p/a/b/A.pm p/a/b/x.t
+      p/a/b/c/A.pm p/a/b/c/d/A.pm q/A.pm
     )),
     {
       'p/A.pm' => 100,
       'p/x.pl' => undef,
+      'p/a/lib/A.pm' => 70,
+      'p/a/b/lib/A.pm' => 90,
       'p/a/b/A.pm' => 90,
       'p/a/b/x.t' => 80,
       'p/a/b/c/A.pm' => undef,
       'p/a/b/c/d/A.pm' => undef,
       'q/A.pm' => 60,
     },
-    'a closer off wins over a farther width; nothing above a root counts',
+    'a closer unset wins over a farther width; a glob with a slash starts ' .
+      'at its file; nothing above a root counts',
   );
   is(
     Perlier::Config::editorconfig_width("$root/p/a/../A.pm"),
@@ -161,6 +170,11 @@ subtest 'PERLIER_PRINT_WIDTH wins over .editorconfig; arguments over both' => su
     dies { Perlier::Config::for_file($file) },
     qr/^PERLIER_PRINT_WIDTH: not a positive integer/,
   );
+  is(
+    Perlier->for_file($file, print_width => 50)->options,
+    { print_width => 50 },
+    'a width given looks nothing up',
+  );
 };
 
 subtest 'nothing set: the default' => sub {
@@ -212,11 +226,21 @@ subtest '.prettierrc and .perlierrc: not read, only found' => sub {
 };
 
 is(
-  [map { dies { Perlier->new(%$_) } } { tab_width => 4 }, { print_width => 0 }],
   [
-    match(qr/^unknown option 'tab_width'/),
-    match(qr/^print_width: not a positive integer/),
+    map { dies { Perlier->new($_ => 1) } } qw(
+      tab_width use_tabs trailing_comma bracket_spacing end_of_line
+    ),
   ],
+  [
+    map { match(qr/^unknown option '$_'/) } qw(
+      tab_width use_tabs trailing_comma bracket_spacing end_of_line
+    ),
+  ],
+  'Perlier->new takes only the width',
+);
+like(
+  dies { Perlier->new(print_width => 0) },
+  qr/^print_width: not a positive integer/,
   'Perlier->new takes only the width',
 );
 

@@ -28,8 +28,10 @@ sub new($class, %arg) {
   }, $class;
 }
 
-# With the line width for $file (see Perlier::Config); %arg wins
+# With the line width for $file (see Perlier::Config); %arg wins, and
+# then nothing is looked up
 sub for_file($class, $file, %arg) {
+  return $class->new(%arg) if exists $arg{print_width};
   return $class->new(%{Perlier::Config::for_file($file)}, %arg);
 }
 
@@ -712,8 +714,8 @@ does.
 C<for_file> takes it from the environment variable
 C<PERLIER_PRINT_WIDTH>, else from C<max_line_length> in F<.editorconfig>,
 as editors read it: the F<.editorconfig> nearest to the file first, up to
-one with C<root = true>, and in each the last section whose glob matches
-the file. C<off> means the default. F<.prettierrc> and F<.perlierrc> are
+one with C<root = true>, and in each the last section that matches the
+file and sets it. C<off> and C<unset> mean the default. F<.prettierrc> and F<.perlierrc> are
 not read.
 
 =head1 METHODS
