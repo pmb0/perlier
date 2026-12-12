@@ -75,9 +75,12 @@ t/fixtures/
 
 ## How perlier keeps your code working
 
-Only perl parses Perl completely; any other tool, perlier's grammar
-included, can misread it, and a formatter that misreads code breaks it
-without a word. So perlier proves every change before it writes it:
+perlier reads code with the
+[tree-sitter-perl](https://github.com/tree-sitter-perl/tree-sitter-perl)
+grammar. But only perl parses Perl completely; any other parser, that
+grammar included, can misread it, and a formatter that misreads code
+breaks it without a word. So perlier proves every change before it
+writes it:
 
 - When the tokens and the syntax tree stay the same, and whitespace
   changed only where perl does not read it, only layout changed.
@@ -468,8 +471,33 @@ GitLab caches only paths inside the project, hence `--cache-location`.
 </details>
 
 Editors pipe the buffer through `perlier --stdin-filepath PATH`, which
-formats it with the options and ignore files of PATH. With
-[conform.nvim](https://github.com/stevearc/conform.nvim):
+formats it with the options and ignore files of PATH.
+
+<details>
+<summary>VS Code</summary>
+
+With
+[Custom Local Formatters](https://marketplace.visualstudio.com/items?itemName=jkillian.custom-local-formatters),
+in `settings.json`:
+
+```json
+"customLocalFormatters.formatters": [
+  {
+    "command": "perlier --stdin-filepath ${file}",
+    "languages": ["perl"]
+  }
+],
+"[perl]": {
+  "editor.defaultFormatter": "jkillian.custom-local-formatters"
+}
+```
+
+</details>
+
+<details>
+<summary>Neovim</summary>
+
+With [conform.nvim](https://github.com/stevearc/conform.nvim):
 
 ```lua
 require("conform").setup({
@@ -483,13 +511,20 @@ require("conform").setup({
 })
 ```
 
-With [apheleia](https://github.com/radian-software/apheleia) in Emacs:
+</details>
+
+<details>
+<summary>Emacs</summary>
+
+With [apheleia](https://github.com/radian-software/apheleia):
 
 ```elisp
 (push '(perlier . ("perlier" "--stdin-filepath" filepath))
       apheleia-formatters)
 (setf (alist-get 'cperl-mode apheleia-mode-alist) 'perlier)
 ```
+
+</details>
 
 ## Adopting perlier
 
