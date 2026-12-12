@@ -82,15 +82,19 @@ is($version, "$Perlier::VERSION\n", '--version');
 # it meanwhile: perlier must stop all the same, not report a refusal
 is(
   do {
-    run3 [
-      $^X,
-      (map {"-I$_"} @INC),
-      '-MPerlier::Verify',
-      '-e',
-      'Perlier::Verify::_run([$^X, "-e", "kill INT => \\$\\$"], \\"", \\my $o, \\my $e);'
-        . ' print "went on"',
-    ], \undef, \my $out, \my $err;
-    [$? & 127, $out]
+    run3
+      [
+        $^X,
+        (map { "-I$_" } @INC),
+        '-MPerlier::Verify',
+        '-e',
+        'Perlier::Verify::_run([$^X, "-e", "kill INT => \\$\\$"], \\"", \\my $o, \\my $e);' .
+          ' print "went on"',
+      ],
+      \undef,
+      \my $out,
+      \my $err;
+    [$? & 127, $out];
   },
   [2, ''],
   'an interrupted verification interrupts perlier',
