@@ -736,18 +736,37 @@ my %CHAIN = map { $_ => 1 } qw(
   binary_expression equality_expression relational_expression
 );
 
+# As Prettier's quoteProps "as-needed": => quotes a name on its left, so
+# quotes around one go. Not around numbers: '1' is a string, 1 is not, which
+# a list shows, as in JSON. __END__ and __DATA__ would end the code to the
+# grammar.
+sub _bare_key ($n) {
+  return undef if $n->type !~ /\A(?:interpolated_)?string_literal\z/;
+  my ($open, $content, $close) = $n->child_nodes;
+  return undef
+    if !$close ||
+      $n->child_count != 3 ||
+      $open->text !~ /\A['"]\z/ ||
+      $content->type ne 'string_content';
+  my $name = $content->text;
+  return undef
+    if $name !~ /\A[A-Za-z_]\w*\z/ || $name =~ /\A__(?:END|DATA)__\z/;
+  return $name;
+}
+
 sub item_doc ($self, $item, $expand_last = !!0) {
   my @parts = @{$item->{parts}};
+  my $key = sub ($n) { _bare_key($n) // $self->fmt($n) };
   if (!$expand_last && @parts == 2 && $CHAIN{$parts[1]->type}) {
     return [
-      $self->fmt($parts[0]),
+      $key->($parts[0]),
       ' =>',
       group(indent([line(), $self->fmt($parts[1])])),
     ];
   }
   # Hugged, only the last part may break: `KEY => sub {` stays on one line.
   my @docs = map {
-    $expand_last ? flat_doc($self->fmt($_)) : $self->fmt($_)
+    $expand_last ? flat_doc($key->($_)) : $key->($_)
   } @parts[0 .. $#parts - 1];
   push @docs,
     $expand_last ? $self->expanded($parts[-1]) : $self->fmt($parts[-1]);

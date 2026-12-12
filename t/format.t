@@ -589,6 +589,18 @@ my @cases = (
     1;
     OUT
 
+  ['quotes go from names before =>, as Prettier does', <<~'IN', <<~'OUT'],
+    my %h = ('foo' => 1, "bar" => 2, 'a-b' => 3, '1' => 4, "$v" => 5);
+    IN
+    my %h = (
+      foo => 1,
+      bar => 2,
+      'a-b' => 3,
+      '1' => 4,
+      "$v" => 5,
+    );
+    OUT
+
   ['an operator chain as a value moves below its key first', <<~'IN', <<~'OUT'],
     my %o = (redirect_count => ($self->option('count') || 0) + 1, x => 1);
     IN
@@ -670,11 +682,11 @@ subtest "Prettier's options" => sub {
     ['crlf', end_of_line => 'crlf'],
   );
   is(\%out, {
-    'default' => "my \$h = {\n  a => [1, 2],\n  b => { c => 3 },\n};\nif (\$x) {\n  f(\$h);\n}\n",
+    default => "my \$h = {\n  a => [1, 2],\n  b => { c => 3 },\n};\nif (\$x) {\n  f(\$h);\n}\n",
     'tab_width 4' => "my \$h = {\n    a => [1, 2],\n    b => { c => 3 },\n};\nif (\$x) {\n    f(\$h);\n}\n",
-    'use_tabs' => "my \$h = {\n\ta => [1, 2],\n\tb => { c => 3 },\n};\nif (\$x) {\n\tf(\$h);\n}\n",
+    use_tabs => "my \$h = {\n\ta => [1, 2],\n\tb => { c => 3 },\n};\nif (\$x) {\n\tf(\$h);\n}\n",
     'no trailing comma, no bracket spacing' => "my \$h = {\n  a => [1, 2],\n  b => {c => 3}\n};\nif (\$x) {\n  f(\$h);\n}\n",
-    'crlf' => "my \$h = {\r\n  a => [1, 2],\r\n  b => { c => 3 },\r\n};\r\nif (\$x) {\r\n  f(\$h);\r\n}\r\n",
+    crlf => "my \$h = {\r\n  a => [1, 2],\r\n  b => { c => 3 },\r\n};\r\nif (\$x) {\r\n  f(\$h);\r\n}\r\n",
   });
   my ($auto) = Perlier->new(end_of_line => 'auto', verify => 0)->format_text(
     "f(1);\r\n# c\r\n",
@@ -736,7 +748,7 @@ subtest 'fast verification: tokens, tree and safe whitespace' => sub {
   );
 };
 
-subtest 'verification' => sub {
+subtest verification => sub {
   my $verified = Perlier->new;
   my $moved = $verified->format_source("my \$x = 1; my \$l = __LINE__;\n");
   is(
