@@ -1,5 +1,13 @@
-vendor/
-share/*.so
+/vendor/
+/share/*.so
 *.o
-corpus-out/
-corpus-report.txt
+/corpus-out/
+/corpus-report.txt
+/Perlier-*
+/MYMETA.*
+/_build/
+/Build
+/Build.bat
+/blib/
+/local/
+/.build/

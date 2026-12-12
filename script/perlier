@@ -1,7 +1,5 @@
 #!/usr/bin/env perl
 use v5.36;
-use FindBin;
-use lib "$FindBin::RealBin/../lib";
 
 use Getopt::Long qw(:config bundling no_ignore_case);
 use Perlier;
@@ -61,3 +59,44 @@ for my $file (@ARGV) {
   }
 }
 exit $exit;
+
+__END__
+
+=head1 NAME
+
+perlier - format Perl code the one way
+
+=head1 SYNOPSIS
+
+  perlier [--check | --write] [--width N] [-I dir]... FILE...
+
+=head1 OPTIONS
+
+=over
+
+=item (none)
+
+Print the formatted file to stdout.
+
+=item --check
+
+List the files that are not formatted; exit 1 if there are any.
+
+=item --write, -w
+
+Rewrite the files in place.
+
+=item --width N
+
+Line width, default 80.
+
+=item -I dir
+
+Library path for compiling the code to verify it.
+
+=back
+
+A file whose result perlier cannot prove equivalent is left alone, and
+perlier exits 2.
+
+=cut

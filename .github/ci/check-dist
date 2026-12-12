@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Checks a tarball as CPAN clients will see it: every tracked file of lib/,
+# t/, script/ and grammar/ is in it, it builds (compiling the grammar into
+# the share directory), passes its tests, and the installed perlier formats.
+#
+#   .github/ci/check-dist Perlier-X.Y.Z.tar.gz
+set -euo pipefail
+
+tarball=$(cd "$(dirname "${1:?usage: $0 TARBALL}")" && pwd)/$(basename "$1")
+dir=$(mktemp -d)
+tar -xzf "$tarball" -C "$dir"
+root=$(echo "$dir"/*/)
+
+missing=$(comm -23 \
+  <(git ls-files lib t script grammar | sort) \
+  <(cd "$root" && find lib t script grammar -type f | sort))
+if [[ -n $missing ]]; then
+  echo "::error::Missing from $tarball:"
+  echo "$missing"
+  exit 1
+fi
+
+cpanm --notest --quiet --installdeps "$root"
+cpanm --quiet -L "$dir/local" "$tarball"
+printf 'my %%h=(a=>1,b=>2);\n' > "$dir/x.pl"
+got=$(PERL5LIB=$dir/local/lib/perl5${PERL5LIB:+:$PERL5LIB} "$dir/local/bin/perlier" "$dir/x.pl")
+[[ $got == 'my %h = (a => 1, b => 2);' ]] || { echo "::error::installed perlier printed: $got"; exit 1; }
+echo "$tarball builds, tests and formats"

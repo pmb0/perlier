@@ -1,0 +1,14 @@
+name = "Perlier"
+module_maker = "ModuleBuild"
+
+# The tarball is for installing: the corpus, the examples and the author
+# tools stay in the repository
+[FileGatherer]
+exclude_match = ['^corpus/', '^examples/', '^author/', '^xt/', '^\.github/']
+
+[no_index]
+directory = ['t', 'xt', 'builder', 'grammar', 'share', 'author', 'corpus', 'examples']
+
+# Compiles the grammar into share/ at build time
+[build]
+build_class = "builder::MyBuilder"

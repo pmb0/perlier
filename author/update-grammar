@@ -1,0 +1,21 @@
+#!/bin/sh
+# Replaces grammar/ with the generated C sources of a tree-sitter-perl
+# commit (of its release branch, which carries them). The formatter's rules
+# follow the grammar's node shapes: review an update, t/node-types.t lists
+# node types without a rule.
+#   author/update-grammar REV
+set -eu
+rev=${1:?usage: $0 REV}
+cd "$(dirname "$0")/.."
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+git init -q "$tmp"
+git -C "$tmp" fetch -q --depth 1 https://github.com/tree-sitter-perl/tree-sitter-perl.git "$rev"
+git -C "$tmp" checkout -q FETCH_HEAD
+rm -rf grammar/tree-sitter-perl
+mkdir -p grammar/tree-sitter-perl/src/tree_sitter
+cp "$tmp/LICENSE" grammar/tree-sitter-perl/
+cp "$tmp"/src/*.c "$tmp"/src/*.h "$tmp"/src/node-types.json grammar/tree-sitter-perl/src/
+cp "$tmp"/src/tree_sitter/*.h grammar/tree-sitter-perl/src/tree_sitter/
+git -C "$tmp" rev-parse HEAD > grammar/tree-sitter-perl/REVISION
+echo "grammar/ is tree-sitter-perl $(cat grammar/tree-sitter-perl/REVISION)"

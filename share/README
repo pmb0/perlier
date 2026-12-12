@@ -1,0 +1,3 @@
+The build compiles the tree-sitter-perl grammar from grammar/ into this
+directory (tree-sitter-perl.so), which is installed as the dist's share
+directory.

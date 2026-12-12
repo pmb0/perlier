@@ -1,137 +1,21 @@
 # perlier
 
-[![test](https://github.com/pmb0/perlier/actions/workflows/test.yml/badge.svg)](https://github.com/pmb0/perlier/actions/workflows/test.yml)
+[![CI](https://github.com/pmb0/perlier/actions/workflows/ci.yml/badge.svg)](https://github.com/pmb0/perlier/actions/workflows/ci.yml)
 
-An opinionated formatter for Perl, in the spirit of Prettier: one style, no
-options except the line width, and the same output for the same code no
-matter how it was laid out before.
-
-Status: experiment. It formats the perl-sentry-sdk code base (205 files)
-with every result verified, but it has not seen much other code yet.
+Prettier for Perl. One style, 2-space indentation, no options but the line
+width. Every result is verified before it is written.
 
 ```
 perlier [--check | --write] [--width N] [-I dir]... FILE...
 ```
 
-- default: print the formatted file to stdout
-- `--check`: list files that are not formatted, exit 1 if there are any
-- `--write`: rewrite the files in place
-- `-I dir`: library path, needed to compile the code for verification
+`--check` lists unformatted files (exit 1), `--write` rewrites them. A file
+perlier cannot prove unchanged in meaning is left alone (exit 2).
 
-A file whose result perlier cannot prove equivalent is left alone (exit 2).
-
-## Rules
-
-- **Prettier wins.** Every layout question is answered the way Prettier
-  answers it for JavaScript, or would by analogy. Where Perl has no analogy,
-  or Prettier's answer would change what the code means, the owner decides.
-- **Same code, same output.** Only blank lines (at most one in a row) and
-  comments survive from the input layout. Everything else is decided anew.
-- **No options.** Only the width (default 80). The one escape hatch is a
-  `# perlier-ignore` comment, which keeps the next statement as written.
-- Named subs are always broken over several lines, like a function
-  declaration in Prettier. Anonymous subs with one statement may stay on
-  one line.
-- Quotes stay as written: `'` and `"` mean different things in Perl.
-- Heredocs, POD, `__END__`/`__DATA__`, strings, regexes, `qw` lists and
-  format pictures are printed as written.
-- Dialect: modern Perl (5.30+, signatures), no source filters, no indirect
-  object syntax.
-
-## How it works
-
-1. **Parse** with [tree-sitter-perl](https://github.com/tree-sitter-perl/tree-sitter-perl)
-   through Text::Treesitter. The syntax tree keeps every token and comment.
-2. **Describe** the layout (`lib/Perlier/Formatter.pm`): each node type
-   becomes a document of the IR in `lib/Perlier/Doc.pm`, the one Prettier
-   uses (after Wadler's "prettier printer"): text, `group`, `indent`,
-   `line` (a space or a newline), `softline` (nothing or a newline),
-   `hardline`, `if_break`, `line_suffix` (trailing comments),
-   `conditional_group` (try layouts in order, e.g. to hug a last argument).
-   A rule only says *where* the code may break.
-3. **Print** (`lib/Perlier/Printer.pm`): the printer decides per group
-   whether it fits flat into the rest of the line; if not, its lines become
-   newlines. That is the whole layout algorithm.
-
-Node types without a rule of their own are printed token by token, spaced by
-the kinds of the tokens (`$h->{a}`, `- -1`, `my ($x)`, `foo(1)`), never by
-the source. `t/node-types.t` checks that every node type of the grammar has a
-rule, so a grammar update cannot slip new syntax through unnoticed.
-
-## Safety
-
-perlier refuses (and leaves the file alone) unless all of these hold:
-
-1. The original and the result compile to the same op tree: `B::Deparse -p`
-   output of both must be identical. This catches changed precedence,
-   swallowed commas, a block turning into a hash and the like.
-2. Comments, POD and heredoc bodies are the same, in the same order, and the
-   result has no new parse errors.
-3. The result is stable: formatting it again changes nothing.
-
-Verification compiles the code like `perl -c`: `BEGIN` blocks and `use` run,
-so the modules it uses must be installed (or found with `-I`).
-
-## Tests
-
-- `prove -l t`: formatting rules (`t/format.t`), the printer, node type
-  coverage, and the scramble test on `t/data/constructs.pl`.
-- `perl xt/scramble.pl`: "same code, same output" over the corpus: every
-  file is formatted as written, all on one line where possible, and with
-  random whitespace; the results must be identical.
-- `perl xt/corpus.pl`: formats and verifies every file in `corpus/`, writes
-  `corpus-report.txt` and the results to `corpus-out/`.
-- `perl xt/readme.pl`: regenerates the comparison below (`--check` tells
-  whether it is out of date).
-- Debug aids: `perl xt/tree.pl 'code'` prints the syntax tree,
-  `perl xt/why.pl FILE` shows why a file is refused.
-
-## Setup
-
-Needs perl 5.36+ and libtree-sitter (Homebrew: `brew install tree-sitter`).
-
-```
-git clone https://github.com/pmb0/perlier.git && cd perlier
-cpanm --installdeps .
-script/build-grammar        # fetches tree-sitter-perl, builds share/tree-sitter-perl.so
-prove -l t
-bin/perlier FILE
-```
-
-The comparison below also needs perltidy (`perl xt/readme.pl`).
-
-## Known limits
-
-- Code using `__LINE__` is refused as soon as its lines move: `__LINE__ + 1`
-  relies on the layout, and perlier cannot tell such uses from harmless ones.
-- Long strings and `qw` lists are never broken.
-- A statement the grammar cannot parse is kept as written (e.g. `_JITTER *
-  (...)`, read as a glob). A heredoc keeps its whole statement as written.
-- Comments in some places inside expressions (e.g. between a function name
-  and its arguments) keep the statement as written.
-
-## Next
-
-- More corpora: the corpus is one code base, written in one style.
-- A dist for CPAN (only with the owner's go-ahead): vendor the generated
-  grammar and build it at install, recurse into directories, a
-  `.perlierignore`, verification without running code.
-
-## License
-
-Copyright (c) 2026 Philipp Busse. Free software under the same terms as
-the Perl 5 programming language system itself: see [LICENSE](LICENSE).
-The corpus is taken from perl-sentry-sdk, see [corpus/README.md](corpus/README.md).
-
-## perlier and perltidy
-
-perltidy is a toolbox: hundreds of options, and it builds on the input's line
-breaks. perlier makes one choice for everything and ignores the input's
-layout. The examples below are regenerated with `perl xt/readme.pl` whenever
-perlier changes, so they show what it does today.
+## Examples
 
 <!-- comparison:start -->
-_Generated by `perl xt/readme.pl` with perltidy, v20260826 and perlier 0.001 at width 80._
+_Generated by `perl xt/readme.pl` with perltidy, v20260826 and perlier 0.1.0._
 
 ### Last argument hugged
 
@@ -143,19 +27,12 @@ Input:
 $app->hook(around_dispatch => sub ($next, $c) { my $span = start_span($c); $next->(); $span->finish });
 ```
 
-perltidy (defaults):
+perltidy:
 
 ```perl
 $app->hook( around_dispatch =>
       sub ( $next, $c ) { my $span = start_span($c); $next->(); $span->finish }
 );
-```
-
-perltidy (tuned to look like Prettier, see xt/perltidyrc-prettierish):
-
-```perl
-$app->hook(around_dispatch =>
-    sub ($next, $c) { my $span = start_span($c); $next->(); $span->finish });
 ```
 
 perlier:
@@ -179,33 +56,20 @@ my %defaults = (
     dsn             => undef,
     sample_rate     => 1,
     max_breadcrumbs => 100,
-    environment     => $ENV{SENTRY_ENVIRONMENT} // 'production',
+    environment     => $ENV{APP_ENVIRONMENT} // 'production',
 );
 my $id     = $tx->connection                      // return;
 my $stream = Mojo::IOLoop->singleton->stream($id) // return;
 ```
 
-perltidy (defaults):
+perltidy:
 
 ```perl
 my %defaults = (
     dsn             => undef,
     sample_rate     => 1,
     max_breadcrumbs => 100,
-    environment     => $ENV{SENTRY_ENVIRONMENT} // 'production',
-);
-my $id     = $tx->connection                      // return;
-my $stream = Mojo::IOLoop->singleton->stream($id) // return;
-```
-
-perltidy (tuned to look like Prettier, see xt/perltidyrc-prettierish):
-
-```perl
-my %defaults = (
-  dsn             => undef,
-  sample_rate     => 1,
-  max_breadcrumbs => 100,
-  environment     => $ENV{SENTRY_ENVIRONMENT} // 'production',
+    environment     => $ENV{APP_ENVIRONMENT} // 'production',
 );
 my $id     = $tx->connection                      // return;
 my $stream = Mojo::IOLoop->singleton->stream($id) // return;
@@ -218,7 +82,7 @@ my %defaults = (
   dsn => undef,
   sample_rate => 1,
   max_breadcrumbs => 100,
-  environment => $ENV{SENTRY_ENVIRONMENT} // 'production',
+  environment => $ENV{APP_ENVIRONMENT} // 'production',
 );
 my $id = $tx->connection // return;
 my $stream = Mojo::IOLoop->singleton->stream($id) // return;
@@ -234,20 +98,11 @@ Input:
 my $status = $response->is_success ? 'ok' : $response->code == 429 ? 'rate_limited' : 'internal_error';
 ```
 
-perltidy (defaults):
+perltidy:
 
 ```perl
 my $status =
     $response->is_success  ? 'ok'
-  : $response->code == 429 ? 'rate_limited'
-  :                          'internal_error';
-```
-
-perltidy (tuned to look like Prettier, see xt/perltidyrc-prettierish):
-
-```perl
-my $status
-  = $response->is_success  ? 'ok'
   : $response->code == 429 ? 'rate_limited'
   :                          'internal_error';
 ```
@@ -270,33 +125,23 @@ Arguments break from the outside in, one per line, with trailing commas.
 Input:
 
 ```perl
-my $client = Sentry::Client->new(transport => Sentry::Transport::HTTP->new(dsn => $dsn, timeout => $timeout), options => {%options});
+my $client = My::Client->new(transport => My::Transport::HTTP->new(dsn => $dsn, timeout => $timeout), options => {%options});
 ```
 
-perltidy (defaults):
+perltidy:
 
 ```perl
-my $client = Sentry::Client->new(
-    transport =>
-      Sentry::Transport::HTTP->new( dsn => $dsn, timeout => $timeout ),
-    options => {%options}
-);
-```
-
-perltidy (tuned to look like Prettier, see xt/perltidyrc-prettierish):
-
-```perl
-my $client = Sentry::Client->new(
-  transport => Sentry::Transport::HTTP->new(dsn => $dsn, timeout => $timeout),
-  options   => {%options}
+my $client = My::Client->new(
+    transport => My::Transport::HTTP->new( dsn => $dsn, timeout => $timeout ),
+    options   => {%options}
 );
 ```
 
 perlier:
 
 ```perl
-my $client = Sentry::Client->new(
-  transport => Sentry::Transport::HTTP->new(dsn => $dsn, timeout => $timeout),
+my $client = My::Client->new(
+  transport => My::Transport::HTTP->new(dsn => $dsn, timeout => $timeout),
   options => { %options },
 );
 ```
@@ -308,25 +153,14 @@ A chain of the same operator breaks as one: every operator ends its line.
 Input:
 
 ```perl
-my $name = $options{server_name} // $ENV{SENTRY_SERVER_NAME} // hostname() // 'unknown';
+my $name = $options{server_name} // $ENV{APP_SERVER_NAME} // hostname() // 'unknown';
 return 1 if $event->{level} eq 'fatal' && !$self->{options}{ignore_fatal} && $self->is_enabled;
 ```
 
-perltidy (defaults):
+perltidy:
 
 ```perl
-my $name = $options{server_name} // $ENV{SENTRY_SERVER_NAME} // hostname()
-  // 'unknown';
-return 1
-  if $event->{level} eq 'fatal'
-  && !$self->{options}{ignore_fatal}
-  && $self->is_enabled;
-```
-
-perltidy (tuned to look like Prettier, see xt/perltidyrc-prettierish):
-
-```perl
-my $name = $options{server_name} // $ENV{SENTRY_SERVER_NAME} // hostname()
+my $name = $options{server_name} // $ENV{APP_SERVER_NAME} // hostname()
   // 'unknown';
 return 1
   if $event->{level} eq 'fatal'
@@ -338,7 +172,7 @@ perlier:
 
 ```perl
 my $name =
-  $options{server_name} // $ENV{SENTRY_SERVER_NAME} // hostname() // 'unknown';
+  $options{server_name} // $ENV{APP_SERVER_NAME} // hostname() // 'unknown';
 return 1
   if $event->{level} eq 'fatal' &&
     !$self->{options}{ignore_fatal} &&
@@ -356,15 +190,7 @@ my $bytes = sum0 map { length $_->payload } grep { $_->type eq 'attachment' } $e
 my %seen = map { $_ => 1 } @names;
 ```
 
-perltidy (defaults):
-
-```perl
-my $bytes = sum0 map { length $_->payload }
-  grep { $_->type eq 'attachment' } $envelope->items->@*;
-my %seen = map { $_ => 1 } @names;
-```
-
-perltidy (tuned to look like Prettier, see xt/perltidyrc-prettierish):
+perltidy:
 
 ```perl
 my $bytes = sum0 map { length $_->payload }
@@ -392,24 +218,13 @@ my $tx = $self->ua->post($url, {'Content-Type' => 'application/json'}, json => $
 my $json = $self->ua->get($url)->result->json;
 ```
 
-perltidy (defaults):
+perltidy:
 
 ```perl
 my $tx = $self->ua->post(
     $url,
     { 'Content-Type' => 'application/json' },
     json => $payload
-)->result;
-my $json = $self->ua->get($url)->result->json;
-```
-
-perltidy (tuned to look like Prettier, see xt/perltidyrc-prettierish):
-
-```perl
-my $tx = $self->ua->post(
-  $url,
-  { 'Content-Type' => 'application/json' },
-  json => $payload
 )->result;
 my $json = $self->ua->get($url)->result->json;
 ```
@@ -433,21 +248,14 @@ Input:
 
 ```perl
 sub is_enabled ($self) { return !!$self->{dsn} }
-has transport => sub { Sentry::Transport::HTTP->new };
+has transport => sub { My::Transport::HTTP->new };
 ```
 
-perltidy (defaults):
+perltidy:
 
 ```perl
 sub is_enabled ($self) { return !!$self->{dsn} }
-has transport => sub { Sentry::Transport::HTTP->new };
-```
-
-perltidy (tuned to look like Prettier, see xt/perltidyrc-prettierish):
-
-```perl
-sub is_enabled ($self) { return !!$self->{dsn} }
-has transport => sub { Sentry::Transport::HTTP->new };
+has transport => sub { My::Transport::HTTP->new };
 ```
 
 perlier:
@@ -456,7 +264,7 @@ perlier:
 sub is_enabled ($self) {
   return !!$self->{dsn};
 }
-has transport => sub { Sentry::Transport::HTTP->new };
+has transport => sub { My::Transport::HTTP->new };
 ```
 
 ### if / elsif / else
@@ -471,7 +279,7 @@ elsif ($level eq 'warning' && $self->{options}{capture_warnings} && !$event->{ha
 else { return }
 ```
 
-perltidy (defaults):
+perltidy:
 
 ```perl
 if    ( $level eq 'error' ) { $self->capture($event) }
@@ -482,18 +290,6 @@ elsif ($level eq 'warning'
     $self->breadcrumb($event);
 }
 else { return }
-```
-
-perltidy (tuned to look like Prettier, see xt/perltidyrc-prettierish):
-
-```perl
-if    ($level eq 'error') { $self->capture($event) }
-elsif ($level eq 'warning'
-  && $self->{options}{capture_warnings}
-  && !$event->{handled}) {
-  $self->breadcrumb($event);
-}
-else {return}
 ```
 
 perlier:
@@ -529,7 +325,7 @@ my @integrations = (
 );
 ```
 
-perltidy (defaults):
+perltidy:
 
 ```perl
 my @integrations = (
@@ -538,18 +334,6 @@ my @integrations = (
 
     # only when loaded
     'DBI', 'LwpUserAgent',
-);
-```
-
-perltidy (tuned to look like Prettier, see xt/perltidyrc-prettierish):
-
-```perl
-my @integrations = (
-  'DieHandler',    # always first
-  'Logging',
-
-  # only when loaded
-  'DBI', 'LwpUserAgent',
 );
 ```
 
@@ -576,17 +360,10 @@ Input:
 return $self->_capture_exception($error, level => 'fatal', handled => 0) unless $self->{options}{disabled};
 ```
 
-perltidy (defaults):
+perltidy:
 
 ```perl
 return $self->_capture_exception( $error, level => 'fatal', handled => 0 )
-  unless $self->{options}{disabled};
-```
-
-perltidy (tuned to look like Prettier, see xt/perltidyrc-prettierish):
-
-```perl
-return $self->_capture_exception($error, level => 'fatal', handled => 0)
   unless $self->{options}{disabled};
 ```
 
@@ -607,23 +384,13 @@ Input:
 use constant { _HTTP_OK => 200, _HTTP_TOO_MANY_REQUESTS => 429, _HTTP_CONTENT_TOO_LARGE => 413 };
 ```
 
-perltidy (defaults):
+perltidy:
 
 ```perl
 use constant {
     _HTTP_OK                => 200,
     _HTTP_TOO_MANY_REQUESTS => 429,
     _HTTP_CONTENT_TOO_LARGE => 413
-};
-```
-
-perltidy (tuned to look like Prettier, see xt/perltidyrc-prettierish):
-
-```perl
-use constant {
-  _HTTP_OK                => 200,
-  _HTTP_TOO_MANY_REQUESTS => 429,
-  _HTTP_CONTENT_TOO_LARGE => 413
 };
 ```
 
@@ -637,4 +404,127 @@ use constant {
 };
 ```
 
+### Same code, same output
+
+Only blank lines and comments survive from the input's layout.
+
+Input:
+
+```perl
+for  my $x( @list ){ print  STDERR $x }
+LINE  :  while(1)
+{ last  LINE }
+my%h=(a=>1,
+      b  =>  2);
+```
+
+perltidy:
+
+```perl
+for my $x (@list) { print STDERR $x }
+LINE: while (1) {
+    last LINE;
+}
+my %h = (
+    a => 1,
+    b => 2
+);
+```
+
+perlier:
+
+```perl
+for my $x (@list) {
+  print STDERR $x;
+}
+LINE: while (1) {
+  last LINE;
+}
+my %h = (a => 1, b => 2);
+```
+
+### Comments inside expressions
+
+Stay on their line or move before the operand they precede.
+
+Input:
+
+```perl
+return $Carp::CarpInternal{$package}    ## no critic (ProhibitPackageVars)
+    || $package eq __PACKAGE__
+    # wrappers compiled into the package
+    || $package eq 'My::Patcher';
+```
+
+perltidy:
+
+```perl
+return $Carp::CarpInternal{$package}    ## no critic (ProhibitPackageVars)
+  || $package eq __PACKAGE__
+
+  # wrappers compiled into the package
+  || $package eq 'My::Patcher';
+```
+
+perlier:
+
+```perl
+return $Carp::CarpInternal{$package} || ## no critic (ProhibitPackageVars)
+  $package eq __PACKAGE__ ||
+  # wrappers compiled into the package
+  $package eq 'My::Patcher';
+```
+
 <!-- comparison:end -->
+
+## Rules
+
+- Layout follows Prettier, or what it would do by analogy.
+- Same code, same output: only blank lines (at most one) and comments
+  survive from the input's layout.
+- Named subs are always broken; quotes stay as written.
+- Strings, regexes, `qw`, heredocs, POD and formats are printed as written.
+- `# perlier-ignore` keeps the next statement as written.
+
+## Safety
+
+A result is written only if
+
+1. original and result compile to the same op tree (`B::Deparse -p`),
+2. comments, POD and heredoc bodies are unchanged,
+3. formatting the result again changes nothing.
+
+Verification compiles the code like `perl -c`: `BEGIN` and `use` run, so the
+modules must be installed (or found with `-I`).
+
+## Limits
+
+- Code whose `__LINE__` values would move is refused.
+- Long strings and `qw` lists are never broken.
+- A statement the grammar cannot parse is kept as written.
+
+## Install
+
+Needs perl 5.36+ and libtree-sitter (`brew install tree-sitter`).
+
+```
+cpanm Perlier
+```
+
+From a checkout:
+
+```
+cpanm --installdeps --with-develop .
+perl Build.PL && ./Build   # compiles the tree-sitter-perl grammar
+prove -lr t
+perl -Ilib script/perlier FILE
+```
+
+`perl xt/scramble.pl` checks "same code, same output" over `corpus/`,
+`perl xt/corpus.pl` formats and verifies it, `perl xt/readme.pl` regenerates
+the examples above from `examples/`.
+
+## License
+
+Same terms as Perl 5. Includes the generated sources of
+[tree-sitter-perl](https://github.com/tree-sitter-perl/tree-sitter-perl) (MIT).

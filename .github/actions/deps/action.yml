@@ -1,0 +1,27 @@
+# Homebrew's perl and libtree-sitter, and the dependencies of the cpanfile
+# (develop included: Minilla, perltidy for the README) in its site lib,
+# cached per cpanfile.
+name: Dependencies
+description: perl, libtree-sitter and the cpanfile's dependencies
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        brew install tree-sitter perl cpanminus
+        echo "$(brew --prefix)/bin" >> "$GITHUB_PATH"
+    - id: perl
+      shell: bash
+      run: echo "version=$(perl -e 'print $^V')" >> "$GITHUB_OUTPUT"
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/perl5
+        key: deps-${{ runner.os }}-${{ steps.perl.outputs.version }}-${{ hashFiles('cpanfile') }}
+        restore-keys: deps-${{ runner.os }}-${{ steps.perl.outputs.version }}-
+    - shell: bash
+      run: |
+        echo "PERL5LIB=$HOME/perl5/lib/perl5" >> "$GITHUB_ENV"
+        echo "$HOME/perl5/bin" >> "$GITHUB_PATH"
+        PERL5LIB=$HOME/perl5/lib/perl5 .github/ci/cpanm-retry --notest --quiet --skip-satisfied \
+          --local-lib-contained ~/perl5 --installdeps --with-develop --with-configure .

@@ -1,0 +1,155 @@
+# Releases main to CPAN with Minilla (.github/ci/minil-release), once the CI
+# of the commit has passed, after the approval of a reviewer of the
+# environment `cpan`, which alone holds the PAUSE credentials and the deploy
+# key that may push the release commit and tag. The tag push starts
+# github-release.yml.
+name: CPAN release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to release (X.Y.Z, SemVer)
+        required: true
+        type: string
+      trial:
+        description: TRIAL release (a developer release CPAN does not index as the latest)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Check the version
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read # the CI runs of the commit
+    env:
+      VERSION: ${{ inputs.version }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Only main is released
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::Releases are made from main, not $GITHUB_REF"
+          exit 1
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - run: .github/ci/check-release-version "$VERSION"
+
+      - name: The CI of the commit has passed
+        run: |
+          passed=$(gh run list --workflow ci.yml --commit "$GITHUB_SHA" \
+            --event push --status success --json databaseId --jq length)
+          if ((passed == 0)); then
+            echo "::error::No passed CI run of $GITHUB_SHA on main (yet): wait for it, or re-run it"
+            exit 1
+          fi
+
+  release:
+    name: Release to CPAN
+    needs: check
+    runs-on: macos-latest
+    timeout-minutes: 30
+    environment: cpan
+    # Pushes use the deploy key, not the GITHUB_TOKEN
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      # Without credentials: the dependency installation runs code from CPAN,
+      # which must not find the deploy key or ~/.pause
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: ./.github/actions/deps
+
+      # The approval may have waited for hours
+      - name: Check the version and that main is still the tested commit
+        run: |
+          .github/ci/check-release-version "$VERSION"
+          git fetch --quiet origin main
+          if [[ $(git rev-parse HEAD) != $(git rev-parse origin/main) ]]; then
+            echo "::error::main has moved since the tested commit $GITHUB_SHA"
+            exit 1
+          fi
+
+      # The release commit is the maintainer's, not a bot's: Minilla would
+      # list a bot as contributor of the next release
+      - name: git identity
+        env:
+          NAME: ${{ vars.RELEASE_GIT_NAME }}
+          EMAIL: ${{ vars.RELEASE_GIT_EMAIL }}
+        run: |
+          if [[ -z $NAME || -z $EMAIL ]]; then
+            echo '::error::Set RELEASE_GIT_NAME and RELEASE_GIT_EMAIL in the environment cpan'
+            exit 1
+          fi
+          git config user.name "$NAME"
+          git config user.email "$EMAIL"
+
+      # Host keys from the API over HTTPS instead of ssh-keyscan, which would
+      # trust whatever answers. The dry run fails before the upload if the key
+      # cannot push at all.
+      - name: Deploy key
+        env:
+          DEPLOY_KEY: ${{ secrets.RELEASE_DEPLOY_KEY }}
+        run: |
+          install -d -m 700 ~/.ssh
+          (umask 077 && printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/release_key)
+          curl -fsS --retry 3 https://api.github.com/meta \
+            | perl -MJSON::PP -0777 -ne 'print "github.com $_\n" for @{decode_json($_)->{ssh_keys}}' \
+            > ~/.ssh/known_hosts
+          git config core.sshCommand 'ssh -i ~/.ssh/release_key -o IdentitiesOnly=yes'
+          git remote set-url origin "git@github.com:$GITHUB_REPOSITORY.git"
+          git push --dry-run origin HEAD:refs/heads/main
+
+      - name: Write ~/.pause
+        env:
+          PAUSE_USERNAME: ${{ secrets.PAUSE_USERNAME }}
+          PAUSE_PASSWORD: ${{ secrets.PAUSE_PASSWORD }}
+        run: |
+          umask 077
+          printf 'user %s\npassword %s\n' "$PAUSE_USERNAME" "$PAUSE_PASSWORD" > ~/.pause
+
+      - name: Release
+        env:
+          TRIAL: ${{ inputs.trial }}
+        run: |
+          trial=()
+          if [[ $TRIAL == true ]]; then
+            trial=(--trial)
+          fi
+          .github/ci/minil-release "$VERSION" "${trial[@]}"
+
+      # After the upload a failed push loses the release commit with the
+      # runner, and a re-run refuses the version as already on CPAN
+      - name: Show the unpushed release commit
+        if: failure()
+        run: |
+          if git log --oneline origin/main..HEAD | grep -q .; then
+            echo "::error::Not pushed. Apply this patch to main, then tag and push: git tag -a -m $VERSION $VERSION"
+            git format-patch --stdout origin/main..HEAD
+          elif ! git diff --quiet; then
+            echo "::error::Not committed. If $VERSION is on CPAN, commit this diff to main, then tag and push: git tag -a -m $VERSION $VERSION"
+            git diff
+          fi
+
+      - name: Remove the credentials
+        if: always()
+        run: rm -f ~/.pause ~/.ssh/release_key

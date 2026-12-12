@@ -1,7 +1,7 @@
 package Perlier;
 use v5.36;
 
-our $VERSION = '0.001';
+use version; our $VERSION = version->declare('0.1.0');
 
 use Encode ();
 use File::Basename qw(dirname);
@@ -22,14 +22,18 @@ sub new ($class, %opt) {
   return $self;
 }
 
+# A checkout has it in share/, built by `perl Build.PL && ./Build`; an
+# installation in its share directory
 sub _default_grammar () {
-  my $dist = File::Spec->catdir(dirname(__FILE__), File::Spec->updir);
-  return File::Spec->catfile($dist, 'share', 'tree-sitter-perl.so');
+  my $checkout = File::Spec->catfile(dirname(__FILE__), File::Spec->updir, 'share', 'tree-sitter-perl.so');
+  return $checkout if -e $checkout;
+  require File::ShareDir;
+  return eval { File::ShareDir::dist_file('Perlier', 'tree-sitter-perl.so') } // $checkout;
 }
 
 sub _ts ($self) {
   return $self->{ts} //= do {
-    die "grammar not built: $self->{grammar} (run script/build-grammar)\n"
+    die "grammar not built: $self->{grammar} (run perl Build.PL && ./Build)\n"
       if !-e $self->{grammar};
     Text::Treesitter->new(
       lang_name => 'perl',
@@ -97,3 +101,59 @@ sub is_refused ($self) { return $self->{status} eq 'refused' }
 sub changed  ($self) { return $self->{status} eq 'formatted' }
 
 1;
+
+__END__
+
+=encoding utf-8
+
+=head1 NAME
+
+Perlier - an opinionated formatter for Perl, in the spirit of Prettier
+
+=head1 SYNOPSIS
+
+  perlier --write lib/My/Module.pm
+
+  use Perlier;
+  my $result = Perlier->new->format_source($bytes);
+  print $result->output if !$result->is_refused;
+
+=head1 DESCRIPTION
+
+One style, no options except the line width (default 80, indentation 2):
+the same code always comes out the same, however it was laid out. Layout
+decisions follow Prettier. Each result is verified: the original and the
+formatted code must compile to the same op tree (L<B::Deparse>), keep every
+comment, POD and heredoc, and format to themselves again. A file that fails
+is left alone.
+
+See L<perlier> for the command line, and the README at
+L<https://github.com/pmb0/perlier> for examples.
+
+=head1 METHODS
+
+=head2 new
+
+  my $perlier = Perlier->new(width => 80, inc => \@dirs, verify => 1);
+
+C<inc>: library paths for compiling the code to verify it.
+
+=head2 format_source
+
+  my $result = $perlier->format_source($bytes);
+
+Returns a result with C<status> (C<formatted>, C<unchanged> or C<refused>),
+C<output> (bytes) and, if refused, C<reason>.
+
+=head1 LICENSE
+
+Copyright (C) 2026 Philipp Busse.
+
+This library is free software; you can redistribute it and/or modify it
+under the same terms as Perl itself.
+
+=head1 AUTHOR
+
+Philipp Busse E<lt>pmb@heise.deE<gt>
+
+=cut
