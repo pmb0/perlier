@@ -2,6 +2,8 @@ Revision history for Perlier
 
 {{$NEXT}}
 
+1.1.0 2026-12-12T09:46:02Z
+
     - A comment after { stays on that line, so `## no critic` keeps
       applying to it.
     - A bare block with comments inside is laid out like any block; it
