@@ -23,6 +23,13 @@ Revision history for Perlier
     - Each node is formatted once, and only --check and --list-different
       format the result a second time to see that it stays: the
       formatter takes about a third of the time.
+    - Verification is fast where it can be: a file whose tokens and syntax
+      tree stay the same, with whitespace changed only where perl does not
+      read it, passes without compiling; others are compiled with
+      B::Deparse as before. --verify full compiles every changed file.
+      A real-world project's --write went from about 10 s to under 2 s.
+      Such files no longer need their modules installed to be formatted.
+    - Files are handed to workers on demand, largest first.
     - ^C stops perlier: it reached only the perl that verifies, so files
       were refused and perlier went on.
     - `like dies { short }, qr/long/` keeps the block on the line and

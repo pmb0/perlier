@@ -18,6 +18,7 @@ GetOptions(
   'check|c' => \$opt{check},
   'list-different|l' => \$opt{list},
   'stdin-filepath=s' => \$opt{stdin_filepath},
+  'verify=s' => \($opt{verify} = 'fast'),
   'write|w' => \$opt{write},
   'config!' => \($opt{config} = 1),
   'ignore-path=s' => \my @ignore_paths,
@@ -39,6 +40,7 @@ if ($opt{version}) {
   exit 0;
 }
 usage(2) if 1 < grep { $opt{$_} } qw(check write list);
+usage(2) if $opt{verify} !~ /\A(?:fast|full)\z/;
 usage(2) if defined $opt{stdin_filepath} ? @ARGV || $opt{write} : !@ARGV;
 delete @format{grep { !defined $format{$_} } keys %format};
 
@@ -83,6 +85,10 @@ sub usage ($code) {
 
       -I <dir>                 A library path for compiling the code, to verify
                                it. lib and t/lib are always searched.
+      --verify <fast|full>     fast: where the tokens show that only layout
+                               changed, the code is not compiled. full:
+                               compile every changed file with B::Deparse.
+                               Defaults to fast.
 
     Other options:
 
@@ -112,6 +118,7 @@ sub perlier_for ($file) {
   return $perlier{$key} //= Perlier->new(
     %o,
     inc => \@dirs,
+    verify => $opt{verify},
     check_stable => !!($opt{check} || $opt{list}),
   );
 }
@@ -392,6 +399,15 @@ are any.
 =item --write, -w
 
 Rewrite the files in place, and list them.
+
+=item --verify fast|full
+
+How to prove that a result means the same as the original. C<fast>
+(default): a file whose tokens and syntax tree stay the same, with
+whitespace changed only where perl does not read it, passes; any other
+file is compiled before and after with B::Deparse and the op trees are
+compared. C<full>: every changed file is compiled that way, for the
+strictest check, as in CI.
 
 =item --stdin-filepath PATH
 

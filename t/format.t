@@ -662,6 +662,38 @@ subtest "Prettier's options" => sub {
   );
 };
 
+subtest 'fast verification: tokens, tree and safe whitespace' => sub {
+  my $p = Perlier->new;
+  my $same = sub ($x, $y) {
+    my ($ta, $tb) = map { $p->parse($_) } $x, $y;
+    return Perlier::Verify::_same_tokens(
+      $ta->root_node,
+      $x,
+      $tb->root_node,
+      $y,
+    );
+  };
+  is(
+    [
+      $same->("f( 1, 2 );\n", "f(1, 2);\n"),
+      $same->("f(1,\n  2,\n);\n", "f(1, 2);\n"),
+      $same->("if (\$x) { g() }\n", "if (\$x) {\n  g();\n}\n"),
+      $same->("my \$x =\n  1;\n", "my \$x = 1;\n"),
+      $same->("print \$fh -1;\n", "print \$fh - 1;\n"),
+      $same->("my \$x=1;\n", "my \$x = 1;\n"),
+      $same->("f(1, 2);\n", "f(1, 3);\n"),
+      $same->("use Encode::KR::2022_KR;\n", "use Encode::KR:: 2022 _KR;\n"),
+    ],
+    [T(), T(), T(), T(), F(), T(), F(), F()],
+    'whitespace may change except where perl reads it, after a word',
+  );
+  is(
+    Perlier->new->format_source("use No::Such::Module;\nf( 1 );\n")->status,
+    'formatted',
+    'where tokens prove it, the code is not compiled',
+  );
+};
+
 subtest 'verification' => sub {
   my $verified = Perlier->new;
   my $moved = $verified->format_source("my \$x = 1; my \$l = __LINE__;\n");
@@ -672,7 +704,7 @@ subtest 'verification' => sub {
   );
   my $missing;
   is(
-    warnings { $missing = $verified->format_source(
+    warnings { $missing = Perlier->new(verify => 'full')->format_source(
       "use No::Such::Module;\nmy  \$x;\n",
     ); },
     [],
