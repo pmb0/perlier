@@ -92,6 +92,9 @@ Revision history for Perlier
       arguments in a chain; no space after !! before grep/map; a broken
       { %h } keeps its trailing comma; a block with one statement, like
       dies { my $x = f() }, gets none, and a hash after it expands.
+    - As Prettier: a binary operator that is not part of a chain keeps a
+      short right operand on the line where a broken left one closes,
+      `}) // {};`.
 
     - Files are formatted in parallel, one process per CPU core (--jobs to
       choose): --check over 490 files of a real-world project went from 88 s to

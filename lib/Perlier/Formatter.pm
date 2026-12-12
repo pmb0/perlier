@@ -1470,6 +1470,38 @@ sub _filehandle_and_sign ($n, $left, $op, $right) {
     $arg->start_char == $first->start_char;
 }
 
+my %BINARY = map { $_ => 1 } qw(
+  binary_expression lowprec_logical_expression equality_expression
+  relational_expression
+);
+my %LOGICAL = map { $_ => 1 } qw(|| // && or and xor);
+
+# Prettier tells logical from other binary operators by node type, and
+# parentheses are no node to it
+sub _chain_kind ($n) {
+  ($n) = grep { $_->type ne 'comment' } inside($n, '(', ')')
+    while $n && $n->type eq 'parenthesized_expression';
+  return undef if !$n || !$PRECEDENCE{_operator($n)} || !$BINARY{$n->type};
+  return $LOGICAL{_operator($n)} ? 'logical' : 'binary';
+}
+
+# Neither part of a chain of its kind nor, if logical, a condition, which
+# Prettier breaks as a whole, as it does around a comment
+sub _lone_operator ($n) {
+  return !!0 if grep { $_->type eq 'comment' } kids($n);
+  my $kind = _chain_kind($n);
+  my $parent = $n->parent;
+  $parent = $parent->parent
+    while $parent && $parent->type eq 'parenthesized_expression';
+  return !!0
+    if $kind eq 'logical' &&
+      $parent &&
+      $parent->type =~ /^(?:conditional_statement|elsif|loop_statement)$/;
+  my ($left, $right) = grep { $_->is_named } kids($n);
+  my @neighbours = map { _chain_kind($_) // '' } $parent, $left, $right;
+  return !grep { $_ eq $kind } @neighbours;
+}
+
 sub binary ($self, $n) {
   my @kids = grep { $_->type ne 'comment' } kids($n);
   return $self->generic($n) if @kids != 3;
@@ -1492,6 +1524,9 @@ sub binary ($self, $n) {
     my ($o, $operand) = splice @flat, 0, 2;
     push @rest, " $o", line(), $operand;
   }
+  # As Prettier's printBinaryishExpression: a lone operator keeps its right
+  # operand on the line where a broken left operand closes, `}) || [];`
+  @rest = group([@rest]) if _lone_operator($n);
   my $parent = $n->parent;
   # Where the chain gets its own indentation, its operands align
   my $no_indent =
@@ -1502,10 +1537,7 @@ sub binary ($self, $n) {
   return group([$first, $no_indent ? @rest : indent(\@rest)]);
 }
 
-$PRINTER{binary_expression} = \&binary;
-$PRINTER{lowprec_logical_expression} = \&binary;
-$PRINTER{equality_expression} = \&binary;
-$PRINTER{relational_expression} = \&binary;
+$PRINTER{$_} = \&binary for keys %BINARY;
 
 my %BREAKS_ITSELF = map { $_ => 1 } qw(
   anonymous_hash_expression anonymous_array_expression

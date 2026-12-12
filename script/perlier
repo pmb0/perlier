@@ -34,8 +34,7 @@ GetOptions(
   'trailing-comma=s' => \$format{trailing_comma},
   'bracket-spacing!' => \$format{bracket_spacing},
   'end-of-line=s' => \$format{end_of_line},
-) or
-  usage(2);
+) or usage(2);
 usage(0) if $opt{help};
 if ($opt{version}) {
   say $Perlier::VERSION;

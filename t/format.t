@@ -437,6 +437,49 @@ my @cases = (
     } or do { warn $@ };
     OUT
 
+  ['a lone operator stays where its broken left operand closes', <<~'IN', <<~'OUT'],
+    return $self->search({ id => $id, name => $name }) // {};
+    return $self->search({ id => $id, name => $name }) // $self->fallback_value_for_this_one;
+    IN
+    return $self->search({
+      id => $id,
+      name => $name,
+    }) // {};
+    return $self->search({
+      id => $id,
+      name => $name,
+    }) //
+      $self->fallback_value_for_this_one;
+    OUT
+
+  ['a chain, a condition or a comment still breaks after each operator', <<~'IN', <<~'OUT'],
+    return $self->search({ id => $id, name => $name }) # c
+      // {};
+    return $self->search({ id => $id, name => $name }) // $default || [];
+    if ($self->search({ id => $id, name => $name }) || $f) { 1 }
+    IN
+    return $self->search({
+      id => $id,
+      name => $name,
+    }) // # c
+      {};
+    return $self->search({
+      id => $id,
+      name => $name,
+    }) //
+      $default ||
+      [];
+    if (
+      $self->search({
+        id => $id,
+        name => $name,
+      }) ||
+      $f
+    ) {
+      1;
+    }
+    OUT
+
   ['tokens spaced by kind, not by the source', <<~'IN', <<~'OUT'],
     LINE  :  while(1){ last  LINE }
     my %y = % $h{qw(a b)};
