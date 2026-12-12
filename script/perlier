@@ -11,6 +11,7 @@ use POSIX ();
 use Getopt::Long qw(:config bundling no_ignore_case);
 use Perlier;
 use Perlier::Cache;
+use Perlier::Config;
 use Perlier::Ignore;
 
 my (%opt, %format);
@@ -40,6 +41,7 @@ usage(2) if 1 < grep { $opt{$_} } qw(check write list);
 my $range = ranges();
 usage(2) if defined $opt{stdin_filepath} ? @ARGV || $opt{write} : !@ARGV;
 delete @format{grep { !defined $format{$_} } keys %format};
+check_width();
 
 # The n-th --range-start with the n-th --range-end; without any of one
 # kind, those default to the start and the end of the file. Offsets of one
@@ -53,6 +55,19 @@ sub ranges() {
   usage(2)
     if grep { $_->[0] < 0 || (defined $_->[1] && $_->[1] < $_->[0]) } @ranges;
   return \@ranges;
+}
+
+# A bad width is the caller's, not one file's: no file is formatted
+sub check_width() {
+  my $ok = eval {
+    defined $format{print_width}
+      ? Perlier::Config::valid_width('--print-width', $format{print_width})
+      : Perlier::Config::from_env();
+    1;
+  };
+  return if $ok;
+  print STDERR "[error] $@";
+  exit 2;
 }
 
 sub usage($code) {

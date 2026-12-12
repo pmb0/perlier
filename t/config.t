@@ -134,10 +134,26 @@ subtest 'what EditorConfig would not read is skipped' => sub {
     max_line_length = 50
     [*.t]
     max_line_length=OFF
+    [huge.pl]
+    max_line_length = 99999999999999999999
+    [wide.pl]
+    max_line_length = 10001
+    [widest.pl]
+    max_line_length = 10000
+    [half.pl]
+    max_line_length = 80.5
     INI
   is(
-    widths(qw(A.pm x.pl a.t)),
-    { 'A.pm' => 100, 'x.pl' => 100, 'a.t' => undef },
+    widths(qw(A.pm x.pl a.t huge.pl wide.pl widest.pl half.pl)),
+    {
+      'A.pm' => 100,
+      'x.pl' => 100,
+      'a.t' => undef,
+      'huge.pl' => 100,
+      'wide.pl' => 100,
+      'widest.pl' => 10_000,
+      'half.pl' => 100,
+    },
     'case, a byte order mark and \r\n do not matter; bad values and globs are skipped',
   );
 };
@@ -165,11 +181,16 @@ subtest 'PERLIER_PRINT_WIDTH wins over .editorconfig; arguments over both' => su
     { print_width => 50 },
     { print_width => 100 },
   ]);
-  local $ENV{PERLIER_PRINT_WIDTH} = 'wide';
-  like(
-    dies { Perlier::Config::for_file($file) },
-    qr/^PERLIER_PRINT_WIDTH: not a positive integer/,
+  is(
+    [
+      map {
+        local $ENV{PERLIER_PRINT_WIDTH} = $_;
+        dies { Perlier::Config::for_file($file) };
+      } 'wide', '99999999999999999999', '10001',
+    ],
+    [("PERLIER_PRINT_WIDTH: not a whole number from 1 to 10000\n") x 3],
   );
+  local $ENV{PERLIER_PRINT_WIDTH} = 'wide';
   is(
     Perlier->for_file($file, print_width => 50)->options,
     { print_width => 50 },
@@ -216,12 +237,16 @@ subtest 'tab_width: else a numeric indent_size, else 2' => sub {
 
     [bad/*]
     tab_width = wide
+
+    [huge/*]
+    tab_width = 99999999999999999999
     INI
   put('own/.editorconfig', "[*.pm]\ntab_width = 6\n");
   put('near/.editorconfig', "[*.t]\ntab_width = 5\n");
   put('other/.editorconfig', "root = true\n[*.pl]\nmax_line_length = 90\n");
   my @files = qw(
-    x.pl x.t tabs/x.pl unset/x.pl bad/x.pl own/x.pm own/x.t near/x.t other/x.pl
+    x.pl x.t tabs/x.pl unset/x.pl bad/x.pl huge/x.pl own/x.pm own/x.t near/x.t
+    other/x.pl
   );
   is(
     {
@@ -236,6 +261,7 @@ subtest 'tab_width: else a numeric indent_size, else 2' => sub {
       'tabs/x.pl' => 2,
       'unset/x.pl' => 4,
       'bad/x.pl' => 4,
+      'huge/x.pl' => 4,
       'own/x.pm' => 6,
       'own/x.t' => 8,
       'near/x.t' => 5,
@@ -264,10 +290,10 @@ is(
   ],
   'Perlier->new takes only the width',
 );
-like(
-  dies { Perlier->new(print_width => 0) },
-  qr/^print_width: not a positive integer/,
-  'Perlier->new takes only the width',
+is(
+  [map { dies { Perlier->new(print_width => $_) } } 0, 1e20, '1e3', 10_001],
+  [("print_width: not a whole number from 1 to 10000\n") x 4],
+  'Perlier->new takes only a width',
 );
 
 done_testing;

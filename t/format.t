@@ -2677,7 +2677,7 @@ subtest 'a range: only the statements it touches' => sub {
       $call,
       $call,
       "sub f {\n\tg(\n\t  aaaaaaaa,\n\t  bbbbbbbb,\n\t);\n}\n",
-      "tab_width: not a positive integer\n",
+      "tab_width: not a whole number from 1 to 10000\n",
     ],
     'a kept tab counts tab_width columns, 2 by default',
   );

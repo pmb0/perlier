@@ -187,6 +187,30 @@ is(
     \my $out,
     \my $err;
   is([$err, $? >> 8], ['', 0]);
+
+  # A bad width stops the run before any file
+  my @bad;
+  for my $width ('99999999999999999999', '10001', '-1') {
+    run3 [$^X, 'script/perlier', '--check', '--print-width', $width, "$d/d.pl"],
+      undef,
+      \my $out,
+      \my $err;
+    push @bad, [$out, $err, $? >> 8];
+    local $ENV{PERLIER_PRINT_WIDTH} = $width;
+    run3 [$^X, 'script/perlier', '--check', "$d/d.pl"], undef, \$out, \$err;
+    push @bad, [$out, $err, $? >> 8];
+  }
+  my $bad = 'not a whole number from 1 to 10000';
+  is(
+    \@bad,
+    [
+      (
+        ['', "[error] --print-width: $bad\n", 2],
+        ['', "[error] PERLIER_PRINT_WIDTH: $bad\n", 2],
+      ) x 3,
+    ],
+    'a width out of bounds is an error of the call',
+  );
 }
 
 {

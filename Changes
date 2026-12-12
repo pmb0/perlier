@@ -2,6 +2,12 @@ Revision history for Perlier
 
 {{$NEXT}}
 
+    - A width is a whole number from 1 to 10000. A bigger one in
+      .editorconfig, as `max_line_length = 99999999999999999999`, which perl
+      read as 1e+20, is ignored like any value that is no width, instead of
+      failing every file; `--print-width` or PERLIER_PRINT_WIDTH out of
+      bounds is an error of the call: perlier says so once and exits 2
+      before any file. The same bound holds for the width of a tab.
     - A comment on a line of its own after the last item of a list in
       parentheses, brackets or braces, written without a comma, as in
       `(1, 2, 3\n  # c\n)`, no longer leaves the statement as written: the

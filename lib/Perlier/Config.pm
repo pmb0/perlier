@@ -18,6 +18,10 @@ use Time::HiRes ();
 
 my %DEFAULTS = (print_width => 80);
 
+# Wider than any screen: more is a mistake, and past 64 bits a float to
+# perl, such as 1e+20
+my $MAX_WIDTH = 10_000;
+
 # Files of a project share their configuration: what exists where is looked
 # up once per directory, as Prettier does. A changed file is read again;
 # clear_cache forgets which exist.
@@ -32,7 +36,7 @@ sub clear_cache() {
 sub layout(%opt) {
   for my $key (sort keys %opt) {
     die "unknown option '$key'\n" if !exists $DEFAULTS{$key};
-    $opt{$key} = _positive($opt{$key}) // die "$key: not a positive integer\n";
+    $opt{$key} = valid_width($key, $opt{$key});
   }
   return (%DEFAULTS, %opt);
 }
@@ -48,10 +52,7 @@ sub for_file($file) {
 sub from_env() {
   my $width = $ENV{PERLIER_PRINT_WIDTH};
   return {} if !defined $width || $width eq '';
-  return {
-    print_width =>
-      _positive($width) // die "PERLIER_PRINT_WIDTH: not a positive integer\n",
-  };
+  return { print_width => valid_width('PERLIER_PRINT_WIDTH', $width) };
 }
 
 # max_line_length for $file in .editorconfig (see _editorconfig)
@@ -72,7 +73,7 @@ sub tab_width($file) {
 
 # The value of $key in the .editorconfig sections that match $file: the
 # nearest file's last matching section wins, up to a file with
-# `root = true`. Undef where none sets it, or it is `unset` or not a number.
+# `root = true`. Undef where none sets it, or it is `unset` or not a width.
 sub _editorconfig($file, $key) {
   my $path = _real_path($file);
   for my $config (_found('.editorconfig', dirname($path))) {
@@ -128,7 +129,7 @@ sub _read_text($file) {
   return scalar(<$fh>) // '';
 }
 
-# The words each key takes besides a positive number; they mean the
+# The words each key takes besides a width; they mean the
 # default, as `unset` does
 my %WORDS = (
   max_line_length => ['off'],
@@ -156,7 +157,7 @@ sub _parse_editorconfig($text) {
       next;
     }
     my $words = $WORDS{$key} or next;
-    my $n = (grep { $_ eq $value } 'unset', @$words) ? 0 : _positive($value);
+    my $n = (grep { $_ eq $value } 'unset', @$words) ? 0 : _width($value);
     my $re = _section_regex($section);
     push @{$ec{settings}}, [$re, $key, $n] if defined $n && $re;
   }
@@ -171,8 +172,15 @@ sub _section_regex($glob) {
   return eval { glob_regex($glob) };
 }
 
-sub _positive($v) {
-  return defined $v && !ref $v && $v =~ /\A[1-9][0-9]*\z/ ? 0 + $v : undef;
+# $v as a number of columns, undef if it is none perlier takes
+sub _width($v) {
+  return undef if !defined $v || ref $v || $v !~ /\A[1-9][0-9]*\z/;
+  return $v <= $MAX_WIDTH ? 0 + $v : undef;
+}
+
+# $v as a number of columns; dies, naming it $what, if it is none
+sub valid_width($what, $v) {
+  return _width($v) // die "$what: not a whole number from 1 to $MAX_WIDTH\n";
 }
 
 1;

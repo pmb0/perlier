@@ -518,7 +518,7 @@ sub _unit_at($list, $path) {
 #     tab_width => $tab_width }
 sub _range($root, $text, $ranges, $tab_width) {
   $tab_width //= 2;
-  die "tab_width: not a positive integer\n" if $tab_width !~ /\A[1-9][0-9]*\z/;
+  Perlier::Config::valid_width(tab_width => $tab_width);
   return undef if !$ranges;
   my $length = length $text;
   my @ranges = map {
@@ -736,7 +736,9 @@ C<for_file> takes it from the environment variable
 C<PERLIER_PRINT_WIDTH>, else from C<max_line_length> in F<.editorconfig>,
 as editors read it: the F<.editorconfig> nearest to the file first, up to
 one with C<root = true>, and in each the last section that matches the
-file and sets it. C<off> and C<unset> mean the default.
+file and sets it. C<off> and C<unset> mean the default. A width is a
+whole number from 1 to 10000; F<.editorconfig> ignores any other, as
+editors do with values they cannot read.
 
 =head1 METHODS
 
