@@ -672,10 +672,26 @@ my @cases = (
     $z = -$x;
     OUT
 
-  ['a filetest with parentheses prints like a call', <<~'IN', <<~'OUT'],
-    $z = -f ($y) && -s($f);
+  ['a filetest drops parentheses around a plain operand', <<~'IN', <<~'OUT'],
+    $z = -f ($y) && -s($h{x}) > 9 || -d("a");
+    $z = -t(STDIN) || -e($x->{y}[0]);
     IN
-    $z = -f($y) && -s($f);
+    $z = -f $y && -s $h{x} > 9 || -d "a";
+    $z = -t STDIN || -e $x->{y}[0];
+    OUT
+
+  ['a filetest keeps parentheses around anything else, apart', <<~'IN', <<~'OUT'],
+    $z = -f($dir . "/x") && -e($x->path);
+    # perl reads -M($f * 24): the parentheses do not end the operand
+    $z = -M($f) * 24;
+    $z = -f($some_long_directory . "/and/file");
+    IN
+    $z = -f ($dir . "/x") && -e ($x->path);
+    # perl reads -M($f * 24): the parentheses do not end the operand
+    $z = -M ($f) * 24;
+    $z = -f (
+      $some_long_directory . "/and/file"
+    );
     OUT
 
   ['lc(...) breaks inside its parentheses first', <<~'IN', <<~'OUT'],

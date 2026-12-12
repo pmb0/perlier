@@ -102,8 +102,10 @@ Revision history for Perlier
       short right operand on the line where a broken left one closes,
       `}) // {};`.
     - lc(...), -f(...) and other named operators with parentheses break
-      inside them like a call; @{ $x || [] } breaks inside its braces;
-      a filetest prints like a call, -f($x), not -f ($x).
+      inside them like a call; @{ $x || [] } breaks inside its braces.
+    - A filetest drops the parentheses around a plain operand, -f $x, and
+      keeps others apart from it, -f ($a . $b): they only group, and look
+      like a call's, but -f($x) . 'z' is -f($x . 'z').
     - As Prettier: an assigned ternary that does not fit keeps a condition
       that is no operator chain beside the =, with ? and : below it.
     - An assigned map/grep/sort { short } LIST that does not fit goes on a

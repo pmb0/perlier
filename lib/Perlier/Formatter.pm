@@ -1307,23 +1307,72 @@ $PRINTER{function_call_expression} = sub ($self, $n) {
   return [(map { $self->generic_or_text($_) } @head), $self->_args($n)];
 };
 
-# lc(...), -f(...): the parentheses break like a call's. Without a trailing
-# comma: these take one argument, and a filetest's parentheses are no
-# call's at all (-M($f) * 24 is -M($f * 24)).
+# lc(...): the parentheses break like a call's. Without a trailing comma:
+# these take one argument. A filetest's parentheses only group, and mislead:
+# -f($y) . 'z' is -f($y . 'z'). As Prettier turns typeof(x) into typeof x,
+# they are dropped around a plain operand; others keep them, apart from the
+# operator.
 $PRINTER{func1op_call_expression} = sub ($self, $n) {
-  return $self->generic($n) if !_is_call($n);
+  my ($op) = kids($n);
+  return $self->generic($n) if !_in_parens($n);
+  my $plain = _plain_filetest_operand($n);
+  return [$op->text, ' ', $self->fmt($plain)] if $plain;
   return [
-    (kids($n))[0]->text,
+    $op->text,
+    $op->type eq '-x' ? ' ' : '',
     $self->list_doc('(', ')', [inside($n, '(', ')')], hug => 1),
   ];
 };
 
-# f(...), and lc(...), -f(...) with parentheses
+# lc(...), -f(...): a named operator with its operand in parentheses
+sub _in_parens ($n) {
+  my (undef, $open, @rest) = kids($n);
+  return $open && is_tok($open, '(') && is_tok($rest[-1] // $open, ')');
+}
+
+my %PLAIN_OPERAND = map { $_ => 1 } qw(
+  scalar string_literal interpolated_string_literal filehandle
+);
+
+# -f($x), -d($h{dir}), -e("a"), -t(STDIN): the operand, which reads the
+# same without the parentheses
+sub _plain_filetest_operand ($n) {
+  my ($op, @inner) = grep { !is_tok($_, '(') && !is_tok($_, ')') } kids($n);
+  return undef
+    if $op->type ne '-x' || @inner != 1 || _tighter_operator_follows($n);
+  my $operand = $inner[0];
+  my $base = $operand;
+  $base = (kids($base))[0]
+    while $base->type =~ /\A(?:hash|array)_element_expression\z/;
+  return $operand
+    if $PLAIN_OPERAND{$base->type} ||
+      $base->type eq 'container_variable' &&
+        $operand->type =~ /_element_expression\z/ ||
+      $base->type eq 'bareword' && $base->text =~ /\A[A-Z_][A-Z0-9_]*\z/;
+  return undef;
+}
+
+# Operators binding tighter than a filetest: perl takes what follows them
+# into the operand, -f($y) . 'z' is -f($y . 'z'), where the grammar reads
+# (-f $y) . 'z'. Without the parentheses it would read the other, so the
+# next run would lay out another tree.
+my %BINDS_TIGHTER = map { $_ => 1 } qw(** =~ !~ * / % x + - . << >>);
+
+sub _tighter_operator_follows ($n) {
+  for (my $x = $n; my $parent = $x->parent; $x = $parent) {
+    my ($next) = grep {
+      $_->start_char >= $x->end_char && $_->type ne 'comment'
+    } kids($parent);
+    return !$next->is_named && $BINDS_TIGHTER{$next->text} if $next;
+  }
+  return !!0;
+}
+
+# f(...), and lc(...) with parentheses
 sub _is_call ($n) {
   my $t = $n->type;
   return $t eq 'function_call_expression' if $t ne 'func1op_call_expression';
-  my (undef, $open, @rest) = kids($n);
-  return $open && is_tok($open, '(') && is_tok($rest[-1] // $open, ')');
+  return _in_parens($n) && !_plain_filetest_operand($n);
 }
 
 sub generic_or_text ($self, $n) {
