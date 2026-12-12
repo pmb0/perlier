@@ -10,11 +10,10 @@ use File::Find ();
 sub new ($class, %args) {
   # The phrase CPAN testers report as NA (not supported) instead of FAIL
   die "OS unsupported\n" if $^O eq 'MSWin32';
-  return $class->SUPER::new(
-    %args,
-    c_source     => ['csrc'],
-    include_dirs => ['vendor/tree-sitter/include', 'vendor/tree-sitter/src'],
-    extra_compiler_flags => ['-std=gnu11'],    # tree-sitter is C11
+  return $class->SUPER::new(%args, c_source => ['csrc'], include_dirs => [
+    'vendor/tree-sitter/include',
+    'vendor/tree-sitter/src',
+  ], extra_compiler_flags => ['-std=gnu11'] # tree-sitter is C11
   );
 }
 

@@ -1,7 +1,8 @@
 package Perlier;
 use v5.36;
 
-use version; our $VERSION = version->declare('0.1.0');
+use version;
+our $VERSION = version->declare('0.1.0');
 
 use Encode ();
 
@@ -15,11 +16,14 @@ sub new ($class, %opt) {
     width => $opt{width} // 80,
     inc => $opt{inc} // [],
     verify => $opt{verify} // !!1,
-  }, $class;
+  },
+    $class;
   return $self;
 }
 
-sub parse ($self, $text) { return Perlier::Tree->parse($text) }
+sub parse ($self, $text) {
+  return Perlier::Tree->parse($text);
+}
 
 # Text in, text out (decoded characters), no checks.
 sub format_text ($self, $text) {
@@ -37,14 +41,24 @@ sub format_source ($self, $bytes, $file = undef) {
   my $out_bytes = Encode::encode($encoding, $out);
   my %res = (input => $bytes, output => $out_bytes, verbatim => $verbatim);
 
-  return Perlier::Result->new(%res, status => 'unchanged') if $out_bytes eq $bytes;
+  return Perlier::Result->new(%res, status => 'unchanged')
+    if $out_bytes eq $bytes;
   return Perlier::Result->new(%res, status => 'formatted') if !$self->{verify};
 
   my ($again) = $self->format_text($out);
-  return Perlier::Result->new(%res, status => 'refused', reason => 'not idempotent', second => $again)
+  return Perlier::Result->new(
+    %res,
+    status => 'refused',
+    reason => 'not idempotent',
+    second => $again,
+  )
     if $again ne $out;
 
-  my $v = Perlier::Verify->new(perlier => $self, inc => $self->{inc}, file => $file);
+  my $v = Perlier::Verify->new(
+    perlier => $self,
+    inc => $self->{inc},
+    file => $file,
+  );
   if (my $why = $v->differences($text, $out, $bytes, $out_bytes)) {
     return Perlier::Result->new(%res, status => 'refused', reason => $why);
   }
@@ -64,18 +78,34 @@ use v5.36;
 use constant STATUS => { map { $_ => $_ } qw(formatted unchanged refused) };
 
 sub new ($class, %f) {
-  die "unknown status $f{status}" if !STATUS->{ $f{status} };
-  return bless {%f}, $class;
+  die "unknown status $f{status}" if !STATUS->{$f{status}};
+  return bless { %f }, $class;
 }
 
-sub status   ($self) { return $self->{status} }
-sub reason   ($self) { return $self->{reason} }
-sub output   ($self) { return $self->{output} }
-sub input    ($self) { return $self->{input} }
-sub verbatim ($self) { return @{ $self->{verbatim} } }
-sub second   ($self) { return $self->{second} }
-sub is_refused ($self) { return $self->{status} eq 'refused' }
-sub changed  ($self) { return $self->{status} eq 'formatted' }
+sub status ($self) {
+  return $self->{status};
+}
+sub reason ($self) {
+  return $self->{reason};
+}
+sub output ($self) {
+  return $self->{output};
+}
+sub input ($self) {
+  return $self->{input};
+}
+sub verbatim ($self) {
+  return @{$self->{verbatim}};
+}
+sub second ($self) {
+  return $self->{second};
+}
+sub is_refused ($self) {
+  return $self->{status} eq 'refused';
+}
+sub changed ($self) {
+  return $self->{status} eq 'formatted';
+}
 
 1;
 

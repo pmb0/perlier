@@ -5,7 +5,13 @@ use FindBin;
 use lib "$FindBin::RealBin/../lib", "$FindBin::RealBin/../blib/arch";
 use Perlier;
 
-my $src = @ARGV ? join(' ', @ARGV) : do { local $/; <STDIN> };
+my $src =
+  @ARGV
+    ? join(' ', @ARGV)
+    : do {
+      local $/;
+      <STDIN>;
+    };
 dump_node(Perlier->new->parse($src)->root_node, 0);
 
 sub dump_node ($n, $depth) {

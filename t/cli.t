@@ -15,7 +15,7 @@ for my $f (qw(lib/A.pm lib/B/C.pm t/a.t bin/run.pl app.psgi README.md .git/hook.
 run3 [$^X, 'script/perlier', '--check', $dir], undef, \my $out, \my $err;
 is(
   [split /\n/, $out],
-  [map {"$dir/$_"} qw(app.psgi bin/run.pl lib/A.pm lib/B/C.pm t/a.t)],
+  [map { "$dir/$_" } qw(app.psgi bin/run.pl lib/A.pm lib/B/C.pm t/a.t)],
   'a directory stands for its Perl files, without hidden directories and build output',
 );
 is($? >> 8, 1, 'unformatted files exit 1');

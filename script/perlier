@@ -7,12 +7,13 @@ use Perlier;
 
 my %opt = (width => 80, inc => []);
 GetOptions(
-  'check'    => \$opt{check},
-  'write|w'  => \$opt{write},
-  'width=i'  => \$opt{width},
-  'I=s@'     => $opt{inc},
-  'help|h'   => \$opt{help},
-) or usage(2);
+  'check' => \$opt{check},
+  'write|w' => \$opt{write},
+  'width=i' => \$opt{width},
+  'I=s@' => $opt{inc},
+  'help|h' => \$opt{help},
+) or
+  usage(2);
 usage(0) if $opt{help};
 usage(2) if !@ARGV || ($opt{check} && $opt{write});
 
@@ -32,7 +33,7 @@ sub usage ($code) {
 }
 
 # Like prove -l: the project's own modules
-my @inc = (@{ $opt{inc} }, grep { -d } 'lib', 't/lib');
+my @inc = (@{$opt{inc}}, grep { -d } 'lib', 't/lib');
 my $perlier = Perlier->new(width => $opt{width}, inc => \@inc);
 my $exit = 0;
 for my $file (map { -d $_ ? perl_files($_) : $_ } @ARGV) {
@@ -49,16 +50,17 @@ for my $file (map { -d $_ ? perl_files($_) : $_ } @ARGV) {
     next;
   }
   if ($opt{check}) {
-    if ($res->changed) { say $file; $exit ||= 1 }
-  }
-  elsif ($opt{write}) {
+    if ($res->changed) {
+      say $file;
+      $exit ||= 1;
+    }
+  } elsif ($opt{write}) {
     next if !$res->changed;
     open my $fh, '>:raw', "$file.perlier-tmp" or die "$file: $!\n";
     print {$fh} $res->output;
     close $fh or die "$file: $!\n";
     rename "$file.perlier-tmp", $file or die "$file: $!\n";
-  }
-  else {
+  } else {
     binmode STDOUT, ':raw';
     print $res->output;
   }
@@ -72,7 +74,9 @@ sub perl_files ($dir) {
   File::Find::find(
     {
       no_chdir => 1,
-      preprocess => sub { sort grep { !/^\./ && !/^(?:blib|local|_build|node_modules)\z/ } @_ },
+      preprocess => sub {
+        sort grep { !/^\./ && !/^(?:blib|local|_build|node_modules)\z/ } @_;
+      },
       wanted => sub { push @files, $_ if -f && /\.(?:pm|pl|t|psgi)\z/ },
     },
     $dir,

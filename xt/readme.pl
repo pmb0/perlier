@@ -13,17 +13,19 @@ my $root = "$FindBin::RealBin/..";
 my $readme = "$root/README.md";
 my $check = @ARGV && $ARGV[0] eq '--check';
 
-
 my $perlier = Perlier->new(verify => 0);
 my $text = slurp($readme);
 my ($start, $end) = ('<!-- comparison:start -->', '<!-- comparison:end -->');
-die "README.md lacks the $start/$end markers\n" if $text !~ /\Q$start\E.*\Q$end\E/s;
+die "README.md lacks the $start/$end markers\n"
+  if $text !~ /\Q$start\E.*\Q$end\E/s;
 
 my $section = "$start\n" . comparison() . "$end";
 (my $new = $text) =~ s/\Q$start\E.*\Q$end\E/$section/s;
 
 if ($check) {
-  say $new eq $text ? 'README.md is up to date' : 'README.md is out of date: run perl xt/readme.pl';
+  say $new eq $text
+    ? 'README.md is up to date'
+    : 'README.md is out of date: run perl xt/readme.pl';
   exit($new eq $text ? 0 : 1);
 }
 open my $fh, '>:raw', $readme or die "$readme: $!";
@@ -38,8 +40,11 @@ sub comparison () {
     $src =~ s/^#:.*\n//mg;
     my $tidy = run(['perltidy', '-npro', '-st', '-se'], $src);
     my ($formatted) = $perlier->format_text($src);
-    $out .= "### $title\n\n<table>\n<tr><th>perltidy</th><th>perlier</th></tr>\n<tr>\n"
-      . cell($tidy) . cell($formatted) . "</tr>\n</table>\n\n";
+    $out .=
+      "### $title\n\n<table>\n<tr><th>perltidy</th><th>perlier</th></tr>\n<tr>\n" .
+      cell($tidy) .
+      cell($formatted) .
+      "</tr>\n</table>\n\n";
   }
   return $out;
 }

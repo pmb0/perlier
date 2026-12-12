@@ -5,7 +5,12 @@ use Perlier::Doc qw(:all);
 use Perlier::Printer qw(print_doc);
 
 sub args (@items) {
-  return group(['f(', indent([softline(), join_docs([',', line()], @items), if_break(',')]), softline(), ')']);
+  return group([
+    'f(',
+    indent([softline(), join_docs([',', line()], @items), if_break(',')]),
+    softline(),
+    ')',
+  ]);
 }
 
 subtest 'a group is flat when it fits, else every line of it breaks' => sub {
@@ -17,7 +22,8 @@ subtest 'nested groups break from the outside in' => sub {
   my $doc = args('x', args('yyyy', 'zzzz'));
   is print_doc($doc, width => 19), "f(x, f(yyyy, zzzz))";
   is print_doc($doc, width => 18), "f(\n  x,\n  f(yyyy, zzzz),\n)";
-  is print_doc($doc, width => 12), "f(\n  x,\n  f(\n    yyyy,\n    zzzz,\n  ),\n)";
+  is print_doc($doc, width => 12),
+    "f(\n  x,\n  f(\n    yyyy,\n    zzzz,\n  ),\n)";
 };
 
 subtest 'the rest of the line counts towards fitting' => sub {
@@ -36,11 +42,22 @@ subtest 'line suffixes wait for the next newline' => sub {
 };
 
 subtest 'conditional group: first alternative that fits' => sub {
-  my $body = group(['{', indent([hardline(), 'body;']), hardline(), '}'], break => 1);
+  my $body = group(
+    ['{', indent([hardline(), 'body;']), hardline(), '}'],
+    break => 1,
+  );
   my $doc = conditional_group(
     ['call(a, sub ', $body, ')'],
     ['call(a, sub ', $body, ')'],
-    group(['call(', indent([softline(), 'a,', line(), 'sub ', $body, ',']), softline(), ')'], break => 1),
+    group(
+      [
+        'call(',
+        indent([softline(), 'a,', line(), 'sub ', $body, ',']),
+        softline(),
+        ')',
+      ],
+      break => 1,
+    ),
   );
   is print_doc($doc, width => 80), "call(a, sub {\n  body;\n})";
   is print_doc($doc, width => 10), "call(\n  a,\n  sub {\n    body;\n  },\n)";
@@ -48,7 +65,11 @@ subtest 'conditional group: first alternative that fits' => sub {
 
 subtest 'indent_if_break follows another group' => sub {
   my $id = group_id();
-  my $doc = group(['$x =', group(indent(line()), id => $id), indent_if_break(args('aaaa'), $id)]);
+  my $doc = group([
+    '$x =',
+    group(indent(line()), id => $id),
+    indent_if_break(args('aaaa'), $id),
+  ]);
   is print_doc($doc, width => 80), '$x = f(aaaa)';
   is print_doc($doc, width => 6), "\$x =\n  f(\n    aaaa,\n  )";
 };
@@ -58,7 +79,11 @@ subtest 'flat_doc removes the chance to break' => sub {
 };
 
 subtest 'no trailing whitespace, literal lines start at column 0' => sub {
-  my $doc = ['x', indent([hardline(), hardline(), 'y', literalline(), '=pod']), ''];
+  my $doc = [
+    'x',
+    indent([hardline(), hardline(), 'y', literalline(), '=pod']),
+    '',
+  ];
   is print_doc($doc), "x\n\n  y\n=pod";
 };
 

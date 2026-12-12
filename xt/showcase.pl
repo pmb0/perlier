@@ -13,32 +13,46 @@ use Getopt::Long;
 use IPC::Run3 qw(run3);
 
 my %opt = (max => 15, lines => 14);
-GetOptions(\%opt, 'since=s', 'max=i', 'lines=i') or die "usage: $0 [--since REV] [--max N] [--lines N]\n";
+GetOptions(\%opt, 'since=s', 'max=i', 'lines=i') or
+  die "usage: $0 [--since REV] [--max N] [--lines N]\n";
 
 my $root = "$FindBin::RealBin/..";
 my @files;
-find(sub { push @files, $File::Find::name =~ s{^\Q$root\E/corpus/}{}r if /\.p[ml]\z/ }, "$root/corpus");
+find(
+  sub {
+    push @files, $File::Find::name =~ s{^\Q$root\E/corpus/}{}r if /\.p[ml]\z/;
+  },
+  "$root/corpus",
+);
 @files = sort @files;
 
 my $tmp = tempdir(CLEANUP => 1);
 my $new = format_all(["$root/lib", "$root/blib/arch"], "$tmp/new");
-my $old = $opt{since} ? format_all(checkout($opt{since}), "$tmp/old") : "$root/corpus";
+my $old =
+  $opt{since} ? format_all(checkout($opt{since}), "$tmp/old") : "$root/corpus";
 
 my @excerpts;
 for my $f (@files) {
   push @excerpts, map { { file => $f, %$_ } } hunks("$old/$f", "$new/$f");
 }
 # The ones that change the shape of the code, not only its spacing
-@excerpts = grep { $_->{old} ne $_->{new} && $_->{old} =~ tr/\n// != $_->{new} =~ tr/\n// } @excerpts;
-@excerpts = grep { ($_->{old} =~ tr/\n//) <= $opt{lines} && ($_->{new} =~ tr/\n//) <= $opt{lines} } @excerpts;
+@excerpts = grep {
+  $_->{old} ne $_->{new} && $_->{old} =~ tr/\n// != $_->{new} =~ tr/\n//
+} @excerpts;
+@excerpts = grep {
+  ($_->{old} =~ tr/\n//) <= $opt{lines} && ($_->{new} =~ tr/\n//) <= $opt{lines}
+} @excerpts;
 my $total = @excerpts;
 # Spread over the corpus instead of the first files only
 my $step = @excerpts > $opt{max} ? @excerpts / $opt{max} : 1;
-@excerpts = map { $excerpts[int($_ * $step)] } 0 .. ($opt{max} < @excerpts ? $opt{max} : @excerpts) - 1;
+@excerpts = map { $excerpts[int($_ * $step)] } 0 ..
+  ($opt{max} < @excerpts ? $opt{max} : @excerpts) - 1;
 
 my $from = $opt{since} ? "perlier at `$opt{since}`" : 'the corpus as written';
 say "# perlier: before / after\n";
-say "From $from to perlier now. $total excerpts change the shape of the code; ", scalar(@excerpts), " shown.\n";
+say "From $from to perlier now. $total excerpts change the shape of the code; ",
+  scalar(@excerpts),
+  " shown.\n";
 for my $e (@excerpts) {
   say "## $e->{file}\n";
   say "```perl\n# before\n$e->{old}```\n";
@@ -71,7 +85,7 @@ sub format_all ($inc, $out) {
       print {$fh} $p->format_source($bytes)->output;
     }
     PERL
-  run([$^X, (map {"-I$_"} @$inc), '-e', $script, $root, $out, @files]);
+  run([$^X, (map { "-I$_" } @$inc), '-e', $script, $root, $out, @files]);
   return $out;
 }
 

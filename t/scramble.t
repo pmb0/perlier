@@ -10,7 +10,11 @@ use Perlier::Test::Scramble qw(scramble);
 # xt/scramble.pl runs the same check over the whole corpus.
 my $perlier = Perlier->new(verify => 0);
 my $file = "$FindBin::RealBin/data/constructs.pl";
-my $src = do { open my $fh, '<:encoding(UTF-8)', $file or die "$file: $!"; local $/; <$fh> };
+my $src = do {
+  open my $fh, '<:encoding(UTF-8)', $file or die "$file: $!";
+  local $/;
+  <$fh>;
+};
 my ($want) = $perlier->format_text($src);
 
 for my $variant (['oneline'], map { ['random', $_] } 1 .. 5) {

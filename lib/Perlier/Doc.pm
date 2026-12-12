@@ -29,7 +29,9 @@ sub group ($doc, %opt) {
 }
 
 my $next_id = 0;
-sub group_id () { return 'g' . ++$next_id }
+sub group_id () {
+  return 'g' . ++$next_id;
+}
 
 # Tries each alternative in order and takes the first that fits; the last
 # one is used, broken, when none does. Prettier uses this for "hug the
@@ -38,16 +40,24 @@ sub conditional_group (@states) {
   return { t => 'cgroup', states => \@states, brk => !!0 };
 }
 
-sub indent ($doc) { return { t => 'indent', c => $doc } }
+sub indent ($doc) {
+  return { t => 'indent', c => $doc };
+}
 
 # A space when flat, a newline plus indentation when broken.
-sub line () { return { t => 'line' } }
+sub line () {
+  return { t => 'line' };
+}
 
 # Nothing when flat, a newline plus indentation when broken.
-sub softline () { return { t => 'line', soft => !!1 } }
+sub softline () {
+  return { t => 'line', soft => !!1 };
+}
 
 # Always a newline; breaks every enclosing group.
-sub hardline () { return [{ t => 'line', hard => !!1 }, break_parent()] }
+sub hardline () {
+  return [{ t => 'line', hard => !!1 }, break_parent()];
+}
 
 # A newline without indentation, for text that must start at column 0 (POD).
 sub literalline () {
@@ -55,17 +65,28 @@ sub literalline () {
 }
 
 sub if_break ($broken, $flat = '', %opt) {
-  return { t => 'if_break', brk => $broken, flat => $flat, group => $opt{group} };
+  return {
+    t => 'if_break',
+    brk => $broken,
+    flat => $flat,
+    group => $opt{group},
+  };
 }
 
 # Indented only if the group with the given id broke.
-sub indent_if_break ($doc, $id) { return if_break(indent($doc), $doc, group => $id) }
+sub indent_if_break ($doc, $id) {
+  return if_break(indent($doc), $doc, group => $id);
+}
 
 # Deferred until the next newline: trailing comments stay at the end of
 # their line however the rest of the line is laid out.
-sub line_suffix ($doc) { return { t => 'line_suffix', c => $doc } }
+sub line_suffix ($doc) {
+  return { t => 'line_suffix', c => $doc };
+}
 
-sub break_parent () { return { t => 'break_parent' } }
+sub break_parent () {
+  return { t => 'break_parent' };
+}
 
 sub join_docs ($sep, @docs) {
   my @out;
@@ -98,7 +119,10 @@ sub will_break ($doc) {
   while (@todo) {
     my $d = pop @todo;
     next if !ref $d;
-    if (ref $d eq 'ARRAY') { push @todo, @$d; next }
+    if (ref $d eq 'ARRAY') {
+      push @todo, @$d;
+      next;
+    }
     my $t = $d->{t};
     return !!1 if $t eq 'break_parent';
     return !!1 if ($t eq 'group' || $t eq 'cgroup') && $d->{brk};

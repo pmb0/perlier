@@ -19,10 +19,10 @@ sub print_doc ($doc, %opt) {
   my $pos = 0;
   my @suffix;
   my @cmds = ([0, BREAK, $doc]);
-  my %modes;    # group id => the mode it was printed in
+  my %modes; # group id => the mode it was printed in
 
   while (@cmds) {
-    my ($ind, $mode, $d) = @{ pop @cmds };
+    my ($ind, $mode, $d) = @{pop @cmds};
     if (!ref $d) {
       push @out, $d;
       $pos = _advance($pos, $d);
@@ -35,25 +35,29 @@ sub print_doc ($doc, %opt) {
     my $t = $d->{t};
     if ($t eq 'indent') {
       push @cmds, [$ind + 2, $mode, $d->{c}];
-    }
-    elsif ($t eq 'group') {
-      my $m = $mode == FLAT && !$d->{brk} ? FLAT
-        : !$d->{brk} && _fits([$ind, FLAT, $d->{c}], \@cmds, $width - $pos, \%modes) ? FLAT
-        : BREAK;
-      $modes{ $d->{id} } = $m if defined $d->{id};
+    } elsif ($t eq 'group') {
+      my $m =
+        $mode == FLAT && !$d->{brk}
+          ? FLAT
+          : !$d->{brk} &&
+            _fits([$ind, FLAT, $d->{c}], \@cmds, $width - $pos, \%modes)
+            ? FLAT
+            : BREAK;
+      $modes{$d->{id}} = $m if defined $d->{id};
       push @cmds, [$ind, $m, $d->{c}];
-    }
-    elsif ($t eq 'cgroup') {
-      my @states = @{ $d->{states} };
+    } elsif ($t eq 'cgroup') {
+      my @states = @{$d->{states}};
       if ($mode == FLAT && !$d->{brk}) {
         push @cmds, [$ind, FLAT, $states[0]];
         next;
       }
       my $chosen;
-      if (!$d->{brk} && _fits([$ind, FLAT, $states[0]], \@cmds, $width - $pos, \%modes)) {
+      if (
+        !$d->{brk} &&
+        _fits([$ind, FLAT, $states[0]], \@cmds, $width - $pos, \%modes)
+      ) {
         $chosen = [$ind, FLAT, $states[0]];
-      }
-      else {
+      } else {
         # Like Prettier: an alternative is tried as printed flat; groups
         # inside it that must break still do.
         for my $i (1 .. $#states - 1) {
@@ -66,15 +70,12 @@ sub print_doc ($doc, %opt) {
         $chosen //= [$ind, BREAK, $states[-1]];
       }
       push @cmds, $chosen;
-    }
-    elsif ($t eq 'if_break') {
-      my $m = defined $d->{group} ? $modes{ $d->{group} } // FLAT : $mode;
+    } elsif ($t eq 'if_break') {
+      my $m = defined $d->{group} ? $modes{$d->{group}} // FLAT : $mode;
       push @cmds, [$ind, $mode, $m == BREAK ? $d->{brk} : $d->{flat}];
-    }
-    elsif ($t eq 'line_suffix') {
+    } elsif ($t eq 'line_suffix') {
       push @suffix, [$ind, $mode, $d->{c}];
-    }
-    elsif ($t eq 'line') {
+    } elsif ($t eq 'line') {
       if ($mode == FLAT && !$d->{hard}) {
         next if $d->{soft};
         push @out, ' ';
@@ -91,16 +92,13 @@ sub print_doc ($doc, %opt) {
       if ($d->{literal}) {
         push @out, "\n";
         $pos = 0;
-      }
-      else {
+      } else {
         push @out, "\n" . (' ' x $ind);
         $pos = $ind;
       }
-    }
-    elsif ($t eq 'break_parent') {
+    } elsif ($t eq 'break_parent') {
       # only a marker for _propagate_breaks
-    }
-    else {
+    } else {
       die "unknown doc command '$t'";
     }
 
@@ -138,7 +136,7 @@ sub _fits ($next, $rest, $width, $modes) {
       push @todo, $rest->[--$rest_idx];
       next;
     }
-    my ($ind, $mode, $d) = @{ pop @todo };
+    my ($ind, $mode, $d) = @{pop @todo};
     if (!ref $d) {
       my $nl = index $d, "\n";
       return !!1 if $nl >= 0 && $nl <= $width;
@@ -152,19 +150,15 @@ sub _fits ($next, $rest, $width, $modes) {
     my $t = $d->{t};
     if ($t eq 'indent') {
       push @todo, [$ind + 2, $mode, $d->{c}];
-    }
-    elsif ($t eq 'group') {
+    } elsif ($t eq 'group') {
       push @todo, [$ind, $d->{brk} ? BREAK : $mode, $d->{c}];
-    }
-    elsif ($t eq 'cgroup') {
+    } elsif ($t eq 'cgroup') {
       my $m = $d->{brk} ? BREAK : $mode;
       push @todo, [$ind, $m, $m == BREAK ? $d->{states}[-1] : $d->{states}[0]];
-    }
-    elsif ($t eq 'if_break') {
-      my $m = defined $d->{group} ? $modes->{ $d->{group} } // FLAT : $mode;
+    } elsif ($t eq 'if_break') {
+      my $m = defined $d->{group} ? $modes->{$d->{group}} // FLAT : $mode;
       push @todo, [$ind, $mode, $m == BREAK ? $d->{brk} : $d->{flat}];
-    }
-    elsif ($t eq 'line') {
+    } elsif ($t eq 'line') {
       return !!1 if $mode == BREAK || $d->{hard};
       $width-- if !$d->{soft};
     }
@@ -182,27 +176,29 @@ sub _propagate_breaks ($doc) {
     return $seen{$d} if exists $seen{$d};
     my $brk = !!0;
     if (ref $d eq 'ARRAY') {
-      for (@$d) { $brk = !!1 if $walk->($_) }
-    }
-    else {
+      for (@$d) {
+        $brk = !!1 if $walk->($_);
+      }
+    } else {
       my $t = $d->{t};
-      if ($t eq 'break_parent') { $brk = !!1 }
-      elsif ($t eq 'group') {
+      if ($t eq 'break_parent') {
+        $brk = !!1;
+      } elsif ($t eq 'group') {
         $d->{brk} = !!1 if $walk->($d->{c});
         $brk = $d->{brk};
-      }
-      elsif ($t eq 'cgroup') {
+      } elsif ($t eq 'cgroup') {
         # Never marked broken from inside: the alternatives exist precisely
         # to choose among layouts whose parts break.
-        $walk->($_) for @{ $d->{states} };
-      }
-      elsif ($t eq 'if_break') {
+        $walk->($_) for @{$d->{states}};
+      } elsif ($t eq 'if_break') {
         my $b = $walk->($d->{brk});
         my $f = $walk->($d->{flat});
         $brk = $b || $f;
+      } elsif ($t eq 'indent') {
+        $brk = $walk->($d->{c});
+      } elsif ($t eq 'line_suffix') {
+        $walk->($d->{c});
       }
-      elsif ($t eq 'indent') { $brk = $walk->($d->{c}) }
-      elsif ($t eq 'line_suffix') { $walk->($d->{c}) }
     }
     return $seen{$d} = $brk;
   };

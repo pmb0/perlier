@@ -10,18 +10,24 @@ use File::Temp;
 my ($file, @inc) = @ARGV;
 @inc = ("$FindBin::RealBin/../corpus") if !@inc;
 my $p = Perlier->new(inc => \@inc);
-my $bytes = do { open my $fh, '<:raw', $file or die; local $/; <$fh> };
+my $bytes = do {
+  open my $fh, '<:raw', $file or die;
+  local $/;
+  <$fh>;
+};
 my $res = $p->format_source($bytes);
 say $res->status, ': ', $res->reason // '';
 my $v = Perlier::Verify->new(inc => \@inc);
 my ($a, $b);
 if (($res->reason // '') eq 'not idempotent') {
   ($a, $b) = ($res->output, Encode::encode('UTF-8', $res->second));
-}
-else {
+} else {
   (undef, $a) = $v->deparse($bytes);
   (undef, $b) = $v->deparse($res->output);
 }
 my ($fa, $fb) = (File::Temp->new, File::Temp->new);
-print $fa $a; print $fb $b; close $fa; close $fb;
+print $fa $a;
+print $fb $b;
+close $fa;
+close $fb;
 system 'diff', '-u', $fa->filename, $fb->filename;

@@ -46,7 +46,7 @@ sub scramble ($perlier, $src, $style, $seed = 1) {
 
 sub _leaves ($n, $out) {
   my @kids = $n->child_nodes;
-  if (!@kids || $OPAQUE{ $n->type } || $n->is_missing) {
+  if (!@kids || $OPAQUE{$n->type} || $n->is_missing) {
     push @$out, $n if $n->end_char > $n->start_char;
     return;
   }
@@ -55,7 +55,11 @@ sub _leaves ($n, $out) {
 
 sub _mutable ($gap, $prev, $leaf, $frozen) {
   return !!0 if $gap eq '' || $gap =~ /\S/;
-  return !!0 if grep { $_->type =~ /^(?:pod|eof_marker|data_section|heredoc_content)$/ } $prev, $leaf;
+  return !!0
+    if grep {
+      $_->type =~ /^(?:pod|eof_marker|data_section|heredoc_content)$/
+    } $prev,
+      $leaf;
   my $pos = $leaf->start_char;
   return !!0 if grep { $pos > $_->[0] && $pos < $_->[1] } @$frozen;
   return !!1;
@@ -68,7 +72,8 @@ sub _new_gap ($gap, $prev, $leaf, $style) {
   # A line starting with `=word` would begin POD
   my $may_break = !$comment_edge && $leaf->text !~ /^=/;
   if ($comment_edge) {
-    return $newlines ? "\n" . (' ' x int rand 6) : ' ' x (1 + int rand 4) if $style eq 'random';
+    return $newlines ? "\n" . (' ' x int rand 6) : ' ' x (1 + int rand 4)
+      if $style eq 'random';
     return $newlines ? "\n" : ' ';
   }
   return ' ' if $style eq 'oneline' || !$may_break;
@@ -83,14 +88,21 @@ sub _frozen_ranges ($root, $src) {
   my @todo = ($root);
   while (my $n = shift @todo) {
     my $t = $n->type;
-    if ($t eq 'ERROR' || $t =~ /^(?:command_)?heredoc_token$/ || $n->is_missing) {
+    if (
+      $t eq 'ERROR' || $t =~ /^(?:command_)?heredoc_token$/ || $n->is_missing
+    ) {
       my $stmt = $n;
-      $stmt = $stmt->parent while $stmt->parent && $stmt->parent->type ne 'source_file';
+      $stmt = $stmt->parent
+        while $stmt->parent && $stmt->parent->type ne 'source_file';
       my $from = _sibling($stmt, -1) // $stmt;
       push @ranges, [$from->start_char, _heredoc_end($stmt, $src)];
       next;
     }
-    if ($t eq 'comment' && $n->text =~ /^#\s*perlier-ignore\b/ && (my $next = _sibling($n, 1))) {
+    if (
+      $t eq 'comment' &&
+      $n->text =~ /^#\s*perlier-ignore\b/ &&
+      (my $next = _sibling($n, 1))
+    ) {
       push @ranges, [$next->start_char, $next->end_char];
     }
     push @todo, $n->child_nodes;
@@ -102,14 +114,19 @@ sub _frozen_ranges ($root, $src) {
 sub _heredoc_end ($stmt, $src) {
   my $end = $stmt->end_char;
   my $n = $stmt;
-  while (($n = _sibling($n, 1)) && $n->type eq 'heredoc_content') { $end = $n->end_char }
+  while (($n = _sibling($n, 1)) && $n->type eq 'heredoc_content') {
+    $end = $n->end_char;
+  }
   return $end;
 }
 
 sub _sibling ($n, $step) {
   my $parent = $n->parent or return;
   my @kids = $parent->child_nodes;
-  my ($i) = grep { $kids[$_]->start_char == $n->start_char && $kids[$_]->end_char == $n->end_char } 0 .. $#kids;
+  my ($i) = grep {
+    $kids[$_]->start_char == $n->start_char &&
+      $kids[$_]->end_char == $n->end_char
+  } 0 .. $#kids;
   my $j = $i + $step;
   return $j >= 0 && $j <= $#kids ? $kids[$j] : undef;
 }

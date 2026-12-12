@@ -17,10 +17,15 @@ my $unchecked = Perlier->new(verify => 0);
 my @files;
 find(sub { push @files, $File::Find::name if /\.p[ml]\z/ }, "$root/corpus");
 
-printf "%-48s %5s %-10s %4s %7s %7s  %s\n", qw(file lines status verb fmt_ms total_ms reason);
+printf "%-48s %5s %-10s %4s %7s %7s  %s\n",
+  qw(file lines status verb fmt_ms total_ms reason);
 my %sum;
 for my $f (sort @files) {
-  my $bytes = do { open my $fh, '<:raw', $f or die; local $/; <$fh> };
+  my $bytes = do {
+    open my $fh, '<:raw', $f or die;
+    local $/;
+    <$fh>;
+  };
   my $t0 = time;
   my $fast = $unchecked->format_source($bytes);
   my $t1 = time;
@@ -33,10 +38,18 @@ for my $f (sort @files) {
   print {$fh} $fast->output;
   my @v = $res->verbatim;
   my $vlines = 0;
-  $vlines += $_->[2] - $_->[1] + 1 for grep { $_->[0] ne 'pod' && $_->[0] ne '__END__' } @v;
+  $vlines += $_->[2] - $_->[1] + 1
+    for grep { $_->[0] ne 'pod' && $_->[0] ne '__END__' } @v;
   my $lines = () = $bytes =~ /\n/g;
-  printf "%-48s %5d %-10s %4d %7.0f %7.0f  %s\n", $rel, $lines, $res->status, $vlines,
-    ($t1 - $t0) * 1000, ($t2 - $t1) * 1000, $res->reason // join ', ', map { "$_->[0]\@$_->[1]" } grep { $_->[0] ne 'pod' } @v;
-  $sum{ $res->status }++;
+  printf "%-48s %5d %-10s %4d %7.0f %7.0f  %s\n",
+    $rel,
+    $lines,
+    $res->status,
+    $vlines,
+    ($t1 - $t0) * 1000,
+    ($t2 - $t1) * 1000,
+    $res->reason //
+      join ', ', map { "$_->[0]\@$_->[1]" } grep { $_->[0] ne 'pod' } @v;
+  $sum{$res->status}++;
 }
 say join ', ', map { "$_: $sum{$_}" } sort keys %sum;

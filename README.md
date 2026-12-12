@@ -21,13 +21,13 @@ cpanm Perlier
 ## Use
 
 ```sh
-perlier --write -I lib lib t     # format files and directories in place
-perlier --check -I lib lib t     # list unformatted files, exit 1 if any
-perlier lib/My/App.pm            # print the formatted file
+perlier --write lib t        # format files and directories in place
+perlier --check lib t        # list unformatted files, exit 1 if any
+perlier lib/My/App.pm        # print the formatted file
 ```
 
-To check the result, perlier compiles your code like `perl -c` does: `-I`
-tells it where your modules are. `# perlier-ignore` keeps the next
+To check the result, perlier compiles your code like `perl -c` does, with
+`lib` and `t/lib` on the path; `-I dir` adds more. `# perlier-ignore` keeps the next
 statement as written. Strings, regexes, heredocs and POD are never touched.
 `--width N` changes the line width.
 
@@ -41,7 +41,6 @@ repos:
     rev: 1.0.0
     hooks:
       - id: perlier
-        args: [-I, lib]
 ```
 
 Or as a plain git hook, `.git/hooks/pre-commit` (executable):
@@ -49,7 +48,7 @@ Or as a plain git hook, `.git/hooks/pre-commit` (executable):
 ```sh
 #!/bin/sh
 files=$(git diff --cached --name-only --diff-filter=ACM -- '*.pm' '*.pl' '*.t')
-[ -z "$files" ] || exec perlier --check -I lib $files
+[ -z "$files" ] || exec perlier --check $files
 ```
 
 ## perltidy and perlier side by side

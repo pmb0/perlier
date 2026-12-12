@@ -7,8 +7,12 @@ use XSLoader;
 XSLoader::load(__PACKAGE__, $VERSION);
 
 # A tree owns its TSTree: a copy in a new thread would free it twice
-sub CLONE_SKIP { 1 }
-sub Perlier::Tree::Node::CLONE_SKIP { 1 }
+sub CLONE_SKIP {
+  1;
+}
+sub Perlier::Tree::Node::CLONE_SKIP {
+  1;
+}
 
 1;
 
