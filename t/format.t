@@ -812,17 +812,36 @@ my @cases = (
       3;
     OUT
 
-  ['a literal over several lines breaks what holds it', <<~'IN', <<~'OUT'],
+  ['a literal over several lines breaks the list it leaves items after', <<~'IN', <<~'OUT'],
     my @x = ([qw(a b
       c)], 1);
+    my $re = qr{
+      a
+    }x;
+    $s =~ s{a}{
+      b
+    }e;
     IN
     my @x = (
-      [
-        qw(a b
-      c),
-      ],
+      [qw(a b
+      c)],
       1,
     );
+    my $re = qr{
+      a
+    }x;
+    $s =~ s{a}{
+      b
+    }e;
+    OUT
+
+  ['a modifier after eval or do stays on the closing line', <<~'IN', <<~'OUT'],
+    return eval { g(); 1 } if $x;
+    IN
+    return eval {
+      g();
+      1;
+    } if $x;
     OUT
 
   ['a block after a name breaks like any block', <<~'IN', <<~'OUT'],

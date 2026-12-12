@@ -15,8 +15,7 @@ sub put ($file, $text = "1;\n") {
   open my $fh, '>', "$dir/$file" or die $!;
   print {$fh} $text;
 }
-put($_)
-  for qw(
+put($_) for qw(
   lib/A.pm lib/B.pm lib/gen/C.pm t/lines.t t/fixtures/x.pl t/fixtures/keep.pl
   sub/lines.t local/lib/X.pm
 );

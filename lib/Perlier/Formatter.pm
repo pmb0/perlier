@@ -137,10 +137,31 @@ sub leaf_text ($self, $n) {
   if ($n->type eq 'ERROR' || $n->is_missing) {
     die { unformattable => 'parse error' };
   }
-  my $text = $n->text;
-  # A literal over several lines breaks what holds it, as Prettier's
-  # multi-line template literals do: else qw(a\n b) sits in a flat list
-  return index($text, "\n") >= 0 ? [$text, break_parent()] : $text;
+  return $n->text;
+}
+
+# qw(a\n b), qr{\n...}x: a literal over several lines, printed as written
+sub _multiline_literal ($n) {
+  return $VERBATIM{$n->type} && index($n->text, "\n") >= 0;
+}
+
+sub _holds_multiline_literal ($item) {
+  my @todo = grep { index($_->text, "\n") >= 0 } @{$item->{parts}};
+  while (my $n = shift @todo) {
+    return !!1 if _multiline_literal($n);
+    push @todo, grep { index($_->text, "\n") >= 0 } kids($n)
+      if !$VERBATIM{$n->type};
+  }
+  return !!0;
+}
+
+# $s =~ s{\n...}{...}: the right side of a binding that is such a literal
+sub _starts_multiline_literal ($n) {
+  return !!1 if _multiline_literal($n);
+  my @kids = grep { $_->type ne 'comment' } kids($n);
+  return $n->type eq 'binary_expression' &&
+    @kids == 3 &&
+    _multiline_literal($kids[2]);
 }
 
 # Children in source order, with the original text in between.
@@ -818,6 +839,7 @@ sub item_doc ($self, $item, $expand_last = !!0) {
 # A huggable node printed in its broken form, for "last argument
 # expansion": foo($x, sub {\n ...\n}) instead of breaking every argument.
 sub expanded ($self, $n) {
+  return $self->fmt($n) if _multiline_literal($n);
   return $self->anon_sub($n, break => 1)
     if $n->type eq 'anonymous_subroutine_expression';
   return $self->delimited($n, break => 1);
@@ -825,6 +847,7 @@ sub expanded ($self, $n) {
 
 sub _huggable_item ($item) {
   my $last = $item->{parts}[-1];
+  return !!1 if _multiline_literal($last);
   return !!0 if !$HUGGABLE{$last->type};
   # [] and {} have nothing to expand
   return $last->type eq 'anonymous_subroutine_expression' ||
@@ -875,13 +898,22 @@ sub list_doc ($self, $open, $close, $nodes, %opt) {
     push @body, line() if $i < $#items;
   }
   push @body, map { [hardline(), $_] } @dangling;
+  # A literal over several lines before the last item would leave the
+  # items after it hanging on its last line, as Prettier's literal lines
+  # break the list around them
+  my $multiline = grep { _holds_multiline_literal($_) } @items[0 ..
+    $#items - 1];
   my $broken = group(
     [$open, indent([$pad, @body]), $pad, $close],
-    break => !!$opt{break},
+    break => !!$opt{break} || $multiline,
   );
 
   return $broken
-    if $comments || !$opt{hug} || $opt{break} || !_hugs_last(@items);
+    if $comments ||
+      !$opt{hug} ||
+      $opt{break} ||
+      $multiline ||
+      !_hugs_last(@items);
   return $broken if $self->_breaks_before_hug(\@items, \@docs);
 
   my $sp = $opt{spaced} ? ' ' : '';
@@ -1446,6 +1478,8 @@ sub binary ($self, $n) {
   return $n->text if _filehandle_and_sign($n, @kids);
   my $level = $PRECEDENCE{$op};
   return $self->generic($n) if !defined $level;
+  return [$self->fmt($kids[0]), " $op ", $self->fmt($kids[2])]
+    if _multiline_literal($kids[2]);
   my @flat;
   $self->_flatten_binary($n, $level, \@flat);
   my $first = shift @flat;
@@ -1491,6 +1525,9 @@ $PRINTER{assignment_expression} = sub ($self, $n) {
   # Prettier rarely breaks the left side; Perl's are short lists at most
   my $lhs = flat_doc($self->fmt($l));
   my $rhs = $self->fmt($r);
+  # As Prettier's template literals: what starts a literal over several
+  # lines stays beside the operator, its lines stay where they are
+  return [$lhs, ' ', $op->text, ' ', $rhs] if _starts_multiline_literal($r);
   if ($BREAKS_ITSELF{$r->type}) {
     # Prettier's "fluid" layout: break after the operator only if not even
     # the first line of the value fits beside it.
@@ -1586,7 +1623,7 @@ sub _ends_in_list ($n) {
   my $t = $n->type;
   return !!1
     if $t =~
-      /^(?:anonymous_(?:hash|array|subroutine)|(?:coderef_|function_)call|parenthesized)_expression$/;
+      /^(?:anonymous_(?:hash|array|subroutine)|(?:coderef_|function_)call|parenthesized|do|eval)_expression$/;
   return !!0 if $t ne 'method_call_expression' || !is_tok((kids($n))[-1], ')');
   my $calls = 0;
   for (; $n->type eq 'method_call_expression'; $n = (kids($n))[0]) {
