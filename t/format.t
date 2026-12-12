@@ -603,6 +603,41 @@ my @cases = (
     exit 1;
     OUT
 
+  ['comments in a method call\'s arguments stay with them', <<~'IN', <<~'OUT'],
+    my $y = Foo->new(
+      a => 1, # c
+    );
+    $c->m(
+      a => 1,
+      # own line
+    );
+    IN
+    my $y = Foo->new(
+      a => 1, # c
+    );
+    $c->m(
+      a => 1,
+      # own line
+    );
+    OUT
+
+  ['-name keys keep their minus', <<~'IN', <<~'OUT'],
+    my $h = {-abc => 1, -de => 2};
+    IN
+    my $h = { -abc => 1, -de => 2 };
+    OUT
+
+  ['operands of a chain below its key align', <<~'IN', <<~'OUT'],
+    my %o = (top => $data->{teaser} || $data->{push} || 0);
+    IN
+    my %o = (
+      top =>
+        $data->{teaser} ||
+        $data->{push} ||
+        0,
+    );
+    OUT
+
   ['quotes go from names before =>, as Prettier does', <<~'IN', <<~'OUT'],
     my %h = ('foo' => 1, "bar" => 2, 'a-b' => 3, '1' => 4, "$v" => 5);
     IN

@@ -34,6 +34,12 @@ Revision history for Perlier
       531 unchanged files takes 0.12 s instead of 0.54 s. Entries are
       content digests per perlier and options, so renames, branch
       switches and fresh clones keep them. --no-cache, --cache-location.
+    - A comment among the arguments of a method call flattened the call
+      and left `)` alone on a line; the arguments now break around it,
+      as in other calls.
+    - The first -name key in braces, {-abc => 1}, no longer becomes
+      { - abc => 1 }.
+    - The operands of a chain below its key align, as after =.
     - As Prettier's quoteProps "as-needed": 'name' => becomes name =>.
       Numbers keep their quotes: '1' and 1 differ in a list.
     - As Prettier: a key whose value is an operator chain that does not

@@ -273,7 +273,12 @@ sub _separator ($self, $n, $prev, $k, $tight, $prev_doc, $doc) {
     # Not sure what meets: a space never fuses tokens
     return ' ' if !defined $last || !defined $first;
     return ' ' if $last =~ /\w/ && $first =~ /\w/ || $FUSES{"$last$first"};
-    # - f($x) is minus a call, -f($x) a filetest
+    # - f($x) is minus a call, -f($x) a filetest. -abc => is a string
+    # either way, as long as it is no single letter, which a filetest is.
+    return ''
+      if $last eq '-' &&
+        $k->type eq 'autoquoted_bareword' &&
+        length $k->text > 1;
     return $last eq '-' && $first =~ /[A-Za-z_]/ ? ' ' : '';
   }
   return ' ' if $k->type eq 'block';
@@ -1197,7 +1202,12 @@ $PRINTER{method_call_expression} = sub ($self, $n) {
   my $head = $n;
   while ($head->type eq 'method_call_expression') {
     my @kids = kids($head);
-    return $self->generic($n) if grep { $_->type eq 'comment' } @kids;
+    # Comments among the arguments are the argument list's; others, as in
+    # `$x # c\n->m`, are not placed
+    for my $k (@kids) {
+      last if is_tok($k, '(');
+      return $self->generic($n) if $k->type eq 'comment';
+    }
     my $inv = shift @kids;
     my $arrow = shift @kids;
     my $method = shift @kids;
@@ -1296,6 +1306,16 @@ sub _ends_in_block ($n) {
 }
 
 # a && b && c: one group, broken after each operator.
+# A pair's value, which item_doc indents below its key
+sub _after_fat_comma ($n) {
+  my $before;
+  for my $k (kids($n->parent)) {
+    last if $k->start_char == $n->start_char;
+    $before = $k if $k->type ne 'comment';
+  }
+  return $before && is_tok($before, '=>');
+}
+
 # 1.0.0 is a v-string to perl, "\1\0\0"; the grammar reads numbers joined
 # by `.`. A space would make them that.
 sub _v_string ($left, $dot, $right) {
@@ -1353,10 +1373,12 @@ sub binary ($self, $n) {
     push @rest, " $o", line(), $operand;
   }
   my $parent = $n->parent;
+  # Where the chain gets its own indentation, its operands align
   my $no_indent =
     $parent &&
-    $parent->type =~
-      /^(?:assignment_expression|conditional_statement|elsif|loop_statement)$/;
+    ($parent->type =~
+      /^(?:assignment_expression|conditional_statement|elsif|loop_statement)$/ ||
+      _after_fat_comma($n));
   return group([$first, $no_indent ? @rest : indent(\@rest)]);
 }
 
