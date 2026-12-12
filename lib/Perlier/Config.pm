@@ -55,6 +55,11 @@ sub for_file ($file) {
   return \%opt;
 }
 
+# All layout options, the defaults where %opt has none
+sub layout (%opt) {
+  return (%DEFAULTS, checked(%opt));
+}
+
 # Options by perlier's names, as Perlier->new takes them: checked, with
 # true and false as perl's
 sub checked (%opt) {

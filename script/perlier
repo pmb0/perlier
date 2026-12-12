@@ -10,6 +10,7 @@ use List::Util qw(min);
 use POSIX ();
 use Getopt::Long qw(:config bundling no_ignore_case);
 use Perlier;
+use Perlier::Cache;
 use Perlier::Ignore;
 
 my (%opt, %format);
@@ -20,6 +21,8 @@ GetOptions(
   'stdin-filepath=s' => \$opt{stdin_filepath},
   'write|w' => \$opt{write},
   'config!' => \($opt{config} = 1),
+  'cache!' => \($opt{cache} = 1),
+  'cache-location=s' => \$opt{cache_location},
   'ignore-path=s' => \my @ignore_paths,
   'I=s' => \@inc,
   'help|h' => \$opt{help},
@@ -86,6 +89,12 @@ sub usage ($code) {
 
     Other options:
 
+      --no-cache               Format every file, also those that were
+                               formatted before with the same perlier and
+                               options.
+      --cache-location <dir>   Where to remember which files are formatted.
+                               Defaults to perlier in the user's cache
+                               directory.
       --stdin-filepath <path>  Format stdin as the file at <path>: with its
                                configuration, ignore files and name.
       -j, --jobs <int>         How many files are formatted at once.
@@ -101,18 +110,37 @@ sub usage ($code) {
 
 # Like prove -l: the project's own modules
 push @inc, grep { -d } 'lib', 't/lib';
-my %perlier; # per configuration, not per file
-sub perlier_for ($file) {
+my $cache = cache();
+my %setup; # per configuration, not per file
+
+# How to format $file: a Perlier for its options and library paths, and the
+# cache's name for its layout
+sub setup_for ($file) {
   my $config = $opt{config} ? Perlier::Config::for_file($file) : {};
   my %o = (%$config, %format);
   my @dirs = (@inc, @{delete $o{inc} // []});
   my $key = join "\0", (map { "$_=$o{$_}" } sort keys %o), @dirs;
-  # Formatting the result again, to see it stays, costs as much as the
-  # formatting: worth it where a report is the point, as in CI
-  return $perlier{$key} //= Perlier->new(
-    %o,
-    inc => \@dirs,
-    check_stable => !!($opt{check} || $opt{list}),
+  return $setup{$key} //= do {
+    # Formatting the result again, to see it stays, costs as much as the
+    # formatting: worth it where a report is the point, as in CI
+    my $perlier = Perlier->new(
+      %o,
+      inc => \@dirs,
+      check_stable => !!($opt{check} || $opt{list}),
+    );
+    {
+      perlier => $perlier,
+      profile => $cache && $cache->profile_id($perlier->options),
+    };
+  };
+}
+
+sub cache () {
+  return undef if !$opt{cache} || defined $opt{stdin_filepath};
+  my $dir = $opt{cache_location} // Perlier::Cache->default_dir // return undef;
+  return Perlier::Cache->new(
+    dir => $dir,
+    warn_on_failure => defined $opt{cache_location},
   );
 }
 
@@ -136,8 +164,8 @@ if (defined(my $path = $opt{stdin_filepath})) {
     print $bytes;
     exit 0;
   }
-  my $perlier = eval { perlier_for($path) } || die "$path: $@";
-  my $r = check_bytes($path, $perlier, $bytes);
+  my $setup = eval { setup_for($path) } || die "$path: $@";
+  my $r = check_bytes($path, $setup, $bytes);
   print STDERR $r->{err};
   print $r->{out};
   exit $r->{exit};
@@ -146,7 +174,7 @@ if (defined(my $path = $opt{stdin_filepath})) {
 # Every file's configuration first: a broken one stops before any write
 my @jobs = map {
   my $file = $_;
-  [$file, eval { perlier_for($file) } || die "$file: $@"];
+  { file => $file, setup => eval { setup_for($file) } || die "$file: $@" };
 }
   grep { !$ignore->ignores($_) }
   map { -d $_ ? perl_files($_) : $_ }
@@ -159,18 +187,26 @@ binmode $_, ':raw' for *STDOUT, *STDERR;
 say 'Checking formatting...' if $opt{check};
 my $exit = 0;
 my $unformatted = 0;
-my $report = sub ($r) {
+my $report = sub ($job, $r) {
+  $cache->add($job->{setup}{profile}, $r->{fixed_point}) if $r->{fixed_point};
   print STDERR $r->{err} if length $r->{err};
   print $r->{out} if length $r->{out};
   $unformatted++ if $r->{unformatted};
   $exit = $r->{exit} if $r->{exit} > $exit;
 };
-my $workers = min($opt{jobs} // cores(), scalar @jobs);
+# What the cache knows needs no formatting; the rest goes to the workers
+my %known = map {
+  my $result = known($jobs[$_]);
+  $result ? ($_ => $result) : ();
+} 0 .. $#jobs;
+my @todo = grep { !$known{$_} } 0 .. $#jobs;
+my $workers = min($opt{jobs} // cores(), scalar @todo);
 if ($workers > 1) {
-  in_parallel($workers, $report);
+  in_parallel($workers, \@todo, \%known, $report);
 } else {
-  $report->(run_job(@$_)) for @jobs;
+  $report->($jobs[$_], $known{$_} // run_job($jobs[$_])) for 0 .. $#jobs;
 }
+$cache->save if $cache;
 if ($opt{check}) {
   if ($unformatted) {
     my $files = $unformatted == 1 ? 'the above file' : "$unformatted files";
@@ -181,8 +217,32 @@ if ($opt{check}) {
 }
 exit $exit;
 
+# The result of a file the cache knows, as if formatted; else undef
+sub known ($job) {
+  my $profile = $job->{setup}{profile} // return undef;
+  my $file = $job->{file};
+  open my $fh, '<:raw', $file or return undef;
+  my $bytes =
+    do {
+      local $/;
+      <$fh>;
+    } // return undef;
+  return undef if !$cache->knows($profile, $cache->digest($bytes));
+  return {
+    err => '',
+    exit => 0,
+    unformatted => 0,
+    out => $opt{write}
+      ? "$file (unchanged)\n"
+      : ($opt{check} || $opt{list})
+        ? ''
+        : $bytes,
+  };
+}
+
 # One file: what to print, and the exit code it asks for
-sub run_job ($file, $perlier) {
+sub run_job ($job) {
+  my $file = $job->{file};
   my %r = (out => '', err => '', exit => 0, unformatted => 0);
   my $bytes = eval {
     open my $fh, '<:raw', $file or die "$file: $!\n";
@@ -190,12 +250,16 @@ sub run_job ($file, $perlier) {
     <$fh>;
   };
   return { %r, err => "[error] $@", exit => 2 } if !defined $bytes;
-  return check_bytes($file, $perlier, $bytes);
+  return check_bytes($file, $job->{setup}, $bytes);
 }
 
-sub check_bytes ($file, $perlier, $bytes) {
+sub check_bytes ($file, $setup, $bytes) {
   my %r = (out => '', err => '', exit => 0, unformatted => 0);
-  my $res = $perlier->format_source($bytes, $file);
+  my $res = $setup->{perlier}->format_source($bytes, $file);
+  # Formatted already: worth remembering, as it holds for these bytes.
+  # Not what --write wrote: nothing checked that it stays.
+  $r{fixed_point} = $cache->digest($bytes)
+    if $setup->{profile} && $res->status eq 'unchanged';
   if ($res->is_refused) {
     $r{err} = "[error] $file: refused: " . $res->reason . "\n";
     $r{out} = $bytes if !grep { $opt{$_} } qw(check list write);
@@ -228,13 +292,13 @@ sub check_bytes ($file, $perlier, $bytes) {
 # at the end while one works through a long file. Messages are frames of a
 # length and Storable bytes, read with sysread: select never misses one
 # that a buffer already holds.
-sub in_parallel ($workers, $report) {
+sub in_parallel ($workers, $todo, $known, $report) {
   require IO::Select;
   require Storable;
   my @queue = map { $_->[1] }
     sort { $b->[0] <=> $a->[0] || $a->[1] <=> $b->[1] }
-    map { [-s $jobs[$_][0] // 0, $_] }
-    0 .. $#jobs;
+    map { [-s $jobs[$_]{file} // 0, $_] }
+    @$todo;
   my (%worker, %pid);
   for (1 .. $workers) {
     pipe my $results, my $results_w or die "pipe: $!";
@@ -245,8 +309,8 @@ sub in_parallel ($workers, $report) {
       close $_ for $results, $tasks;
       while (defined(my $i = read_frame($tasks_r))) {
         my $res =
-          eval { run_job(@{$jobs[$i]}) } //
-          { out => '', err => "[error] $jobs[$i][0]: $@", exit => 2 };
+          eval { run_job($jobs[$i]) } //
+          { out => '', err => "[error] $jobs[$i]{file}: $@", exit => 2 };
         write_frame($results_w, [$i, $res]);
       }
       POSIX::_exit(0);
@@ -273,8 +337,12 @@ sub in_parallel ($workers, $report) {
   };
   $give->($_) for values %worker;
   my $select = IO::Select->new(map { $_->{results} } values %worker);
-  my (%done, $next);
-  $next = 0;
+  my %done = %$known;
+  my $next = 0;
+  my $flush = sub {
+    $report->($jobs[$next], delete $done{$next++}) while exists $done{$next};
+  };
+  $flush->();
   while ($select->count) {
     for my $fh ($select->can_read) {
       my $item = read_frame($fh);
@@ -285,7 +353,7 @@ sub in_parallel ($workers, $report) {
       }
       $give->($worker{fileno $fh});
       $done{$item->[0]} = $item->[1];
-      $report->(delete $done{$next++}) while exists $done{$next};
+      $flush->();
     }
   }
   waitpid $_, 0 for keys %pid;
@@ -392,6 +460,17 @@ are any.
 =item --write, -w
 
 Rewrite the files in place, and list them.
+
+=item --no-cache, --cache-location DIR
+
+perlier remembers which file contents it found formatted, for the same
+perlier and the same options, and skips them next time. Entries are
+digests of the contents, so a rename, a branch switch or a fresh clone
+keeps them, and a changed file is never taken for formatted. Files that
+perlier changes or refuses are not remembered. The cache is in
+F<perlier> under C<$XDG_CACHE_HOME>, F<~/Library/Caches> on macOS or
+F<~/.cache>; C<--cache-location> puts it elsewhere, such as a directory
+CI keeps between runs. C<--no-cache> neither reads nor writes it.
 
 =item --stdin-filepath PATH
 

@@ -35,10 +35,17 @@ perlier lib/My/App.pm        # print the formatted file
 perlier --stdin-filepath lib/My/App.pm < code   # editors: code as that file
 ```
 
-To check the result, perlier compiles your code like `perl -c` does, with
-`lib` and `t/lib` on the path; `-I dir` adds more. It needs the modules
-your code uses: when you set `PERL5LIB` for perlier, add to it rather than
-replace it. Strings, regexes, heredocs and POD are never touched.
+perlier checks every result. When only layout changed, its tokens show
+that; otherwise perlier compiles your code like `perl -c` does, with `lib`
+and `t/lib` on the path, and compares the op trees; `-I dir` adds to the
+path. That needs the modules your code uses: when you set `PERL5LIB` for
+perlier, add to it rather than replace it. Strings, regexes, heredocs and
+POD are never touched.
+
+perlier remembers which file contents are formatted already, by their
+digest, in the user's cache directory (`--cache-location` to move it,
+`--no-cache` to turn it off): a second run over unchanged files takes a
+fraction of a second, also after a fresh clone or a branch switch.
 
 As with Prettier, `# perlier-ignore` keeps the next statement as written,
 and files listed in `.perlierignore` or `.gitignore` are skipped:

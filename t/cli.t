@@ -12,6 +12,8 @@ use IPC::Run3 qw(run3);
 use Perlier ();
 
 my $dir = tempdir(CLEANUP => 1);
+# Runs here remember nothing in the user's cache
+$ENV{XDG_CACHE_HOME} = tempdir(CLEANUP => 1);
 for my $f (qw(lib/A.pm lib/B/C.pm t/a.t bin/run.pl app.psgi README.md .git/hook.pl blib/lib/A.pm local/lib/X.pm)) {
   make_path($dir . '/' . ($f =~ s{/?[^/]+\z}{}r));
   open my $fh, '>', "$dir/$f" or die;
@@ -184,5 +186,75 @@ is(
   [0, 'went on'],
   'a crashed verification lets perlier go on',
 );
+
+subtest 'the cache: formatted contents are not formatted again' => sub {
+  my $d = tempdir(CLEANUP => 1);
+  my $cache = "$d/cache";
+  my $put = sub ($file, $code) {
+    open my $fh, '>', "$d/$file" or die;
+    print {$fh} $code;
+    close $fh;
+  };
+  my $run = sub (@args) {
+    run3 [$^X, 'script/perlier', '--cache-location', $cache, @args],
+      undef,
+      \my $out,
+      \my $err;
+    return [$out, $err, $? >> 8];
+  };
+  my $entries = sub () {
+    my @files = glob "$cache/*.cache";
+    return [map { ((-s $_) - length "perlier-cache 1\n") / 36 } @files];
+  };
+  my $file = "$d/a.pl";
+
+  $put->('a.pl', "my \$x=1;\n");
+  my $unformatted = $run->('--check', $file);
+  is($entries->(), [], 'a file that is not formatted is not remembered');
+
+  # Formatted and unformatted files, refused and missing ones, in order,
+  # in parallel and one by one
+  $put->('a.pl', "my \$x = 1;\n");
+  $put->('b.pl', "my \$y=2;\n");
+  $put->('c.pl', "f(\n");
+  $put->("d$_.pl", "f($_);\n") for 1 .. 5;
+  my @files = (map("$d/$_.pl", qw(a b c), map("d$_", 1 .. 5)), "$d/none.pl");
+  my @modes = ([], ['--check'], ['--list-different'], ['-j1', '--check']);
+  my @fresh = map { $run->('--no-cache', @$_, @files) } @modes;
+  is($entries->(), [], '--no-cache writes nothing');
+  $run->('--check', @files);
+  is($entries->(), [6], 'each formatted content is remembered once');
+  is(
+    [map { $run->(@$_, @files) } @modes],
+    \@fresh,
+    'what the cache knows is reported as without it',
+  );
+  is(
+    [$run->('--write', $file), $run->('--no-cache', '--write', $file)],
+    [map { ["$file (unchanged)\n", '', 0] } 1 .. 2],
+    'and written as without it',
+  );
+
+  $put->('a.pl', "my \$x=1;\n");
+  is($run->('--check', $file), $unformatted, 'changed contents are formatted');
+  $put->('a.pl', "if (1) {\n  f();\n}\n");
+  $run->('--check', $file);
+  is(
+    $run->('--check', '--tab-width', '4', $file)->[2],
+    1,
+    'other options are another profile',
+  );
+
+  for my $f (glob "$cache/*.cache") {
+    open my $fh, '>', $f or die;
+    print {$fh} "garbage";
+  }
+  $run->('--check', $file);
+  is(
+    [grep { $_ >= 0 } @{$entries->()}],
+    [1],
+    'a damaged cache file is written anew, the other one left alone',
+  );
+};
 
 done_testing;

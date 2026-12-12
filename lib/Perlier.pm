@@ -18,7 +18,7 @@ use Perlier::Verify;
 sub new ($class, %arg) {
   my ($inc, $verify, $stable) = delete @arg{qw(inc verify check_stable)};
   return bless {
-    options => { %Perlier::Config::DEFAULTS, Perlier::Config::checked(%arg) },
+    options => { Perlier::Config::layout(%arg) },
     inc => $inc // [],
     verify => $verify // !!1,
     check_stable => $stable // !!1,
