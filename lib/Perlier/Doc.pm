@@ -43,8 +43,13 @@ sub group_id() {
 #             would go unmeasured.
 #   variants  tried in order, printed as they are: each breaks the part
 #             that sets it apart (group(..., break => 1), hardline). One
-#             fits if its first line does.
+#             fits if its first line does, unless whole.
 #   expanded  the fallback, printed broken.
+#   whole     flat and each variant fit only if their other lines fit,
+#             too: those they break themselves, a literal's last one, and
+#             the last one with what follows there (`}) || $default;`). A
+#             line inside a group that breaks is that group's to lay out,
+#             unless the variant's own text continues on it.
 # Without flat, the first variant tells enclosing groups whether they must
 # break: leave flat out only where every layout breaks anyway.
 sub best_fitting(%opt) {
@@ -54,7 +59,12 @@ sub best_fitting(%opt) {
     @{$opt{variants} // []},
   );
   return group($opt{expanded}, break => !!1) if !@states;
-  return { t => 'cgroup', states => [@states, $opt{expanded}], brk => !!0 };
+  return {
+    t => 'cgroup',
+    states => [@states, $opt{expanded}],
+    brk => !!0,
+    whole => !!$opt{whole},
+  };
 }
 
 # Content and separators, alternating, as Prettier's fill: a separator

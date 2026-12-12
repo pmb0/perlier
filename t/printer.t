@@ -118,6 +118,72 @@ subtest 'an alternative fits past a measured hardline only if what follows does'
   is print_doc($doc, width => 9), 'x = fallback;';
 };
 
+subtest 'a whole variant fits only if its last line does' => sub {
+  my $body = sub ($line) {
+    group(['f({', indent([hardline(), $line]), hardline(), '})'], break => 1);
+  };
+  my $doc = sub ($line, $tail, %opt) {
+    [
+      best_fitting(
+        variants => [[$body->($line), " // $tail"]],
+        expanded => 'fallback',
+        %opt,
+      ),
+      ';',
+    ];
+  };
+  my $short = $doc->('x', 'y', whole => 1);
+  is print_doc($short, width => 10), "f({\n  x\n}) // y;";
+  # The rest of the closing line overflows: the next layout
+  is print_doc($doc->('x', 'yyyyyy', whole => 1), width => 10), 'fallback;';
+  # Measured up to the first line only, it would not
+  is print_doc($doc->('x', 'yyyyyy'), width => 10), "f({\n  x\n}) // yyyyyy;";
+  # A line inside the group that breaks is that group's to lay out
+  is print_doc($doc->('a_long_line', 'y', whole => 1), width => 10),
+    "f({\n  a_long_line\n}) // y;";
+  # So is its closing line, with what follows the variant there
+  my $closing = [
+    best_fitting(
+      variants => [['f(', group(indent([softline(), 'arg']), break => 1)]],
+      expanded => 'fallback',
+      whole => 1,
+    ),
+    '_and_more;',
+  ];
+  is print_doc($closing, width => 12), "f(\n  arg_and_more;";
+  # Only text of the variant's own makes the line its own
+  my $empty_tail = best_fitting(
+    variants => [
+      [
+        'f(',
+        group(indent([softline(), 'a_long_arg']), break => 1),
+        softline(),
+        '',
+        break_parent(),
+      ],
+    ],
+    expanded => 'fallback',
+    whole => 1,
+  );
+  is print_doc($empty_tail, width => 8), "f(\n  a_long_arg";
+  # The last line of a literal in flat counts, too
+  my $literal = best_fitting(
+    flat => ["q(a\nlong_text)", ' if $x'],
+    expanded => ["q(a\nlong_text)", indent([hardline(), 'if $x'])],
+    whole => 1,
+  );
+  is print_doc($literal, width => 16), "q(a\nlong_text) if \$x";
+  is print_doc($literal, width => 14), "q(a\nlong_text)\n  if \$x";
+  # Lines the variant breaks itself are measured, each
+  my $own = best_fitting(
+    variants => [['x', indent([hardline(), 'a_long_line']), hardline(), 'y']],
+    expanded => 'fallback',
+    whole => 1,
+  );
+  is print_doc($own, width => 10), 'fallback';
+  is print_doc($own, width => 13), "x\n  a_long_line\ny";
+};
+
 subtest 'indent_if_break follows another group' => sub {
   my $id = group_id();
   my $doc = group([

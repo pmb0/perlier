@@ -10,6 +10,7 @@ no warnings qw(experimental::signatures);
 # lines break - all of them, never some. Only a fill breaks some of its
 # lines: those before content that does not fit.
 
+use List::Util qw(first);
 use Exporter 'import';
 our @EXPORT_OK = qw(print_doc columns);
 
@@ -67,25 +68,21 @@ sub print_doc($doc, %opt) {
         push @cmds, [$ind, FLAT, $states[0]];
         next;
       }
-      my $chosen;
-      if (
-        !$d->{brk} &&
-        _fits([$ind, FLAT, $states[0]], \@cmds, $width - $pos, \%layout)
-      ) {
-        $chosen = [$ind, FLAT, $states[0]];
-      } else {
-        # Like Prettier: an alternative is tried as printed flat; groups
-        # inside it that must break still do.
-        for my $i (1 .. $#states - 1) {
-          my $try = [$ind, FLAT, $states[$i]];
-          if (_fits($try, \@cmds, $width - $pos, \%layout)) {
-            $chosen = $try;
-            last;
-          }
-        }
-        $chosen //= [$ind, BREAK, $states[-1]];
-      }
-      push @cmds, $chosen;
+      # Like Prettier: an alternative is tried as printed flat; groups
+      # inside it that must break still do.
+      my $fits = sub ($state) {
+        _fits(
+          [$ind, FLAT, $state],
+          \@cmds,
+          $width - $pos,
+          \%layout,
+          whole => $d->{whole},
+        );
+      };
+      my $chosen =
+        first { $fits->($_) } @states[($d->{brk} ? 1 : 0) .. $#states - 1];
+      push @cmds,
+        defined $chosen ? [$ind, FLAT, $chosen] : [$ind, BREAK, $states[-1]];
     } elsif ($t eq 'fill') {
       push @cmds, _fill($ind, $mode, $d, $width - $pos, \%layout);
     } elsif ($t eq 'if_break') {
@@ -139,7 +136,9 @@ sub _fill($ind, $mode, $d, $rem, $layout) {
   my $left = @$parts - $from;
   return if $left <= 0;
   my ($content, $separator, $next) = @$parts[$from .. $from + 2];
-  my $fits = sub ($doc) { _fits([$ind, FLAT, $doc], [], $rem, $layout, 1) };
+  my $fits = sub ($doc) {
+    _fits([$ind, FLAT, $doc], [], $rem, $layout, must_be_flat => !!1);
+  };
   my $content_mode = $fits->($content) ? FLAT : BREAK;
   return [$ind, $content_mode, $content] if $left == 1;
   my $separator_mode =
@@ -178,23 +177,40 @@ sub _trim_trailing($out) {
 }
 
 # Whether $next, followed by the rest of the current line from @$rest,
-# fits in $width columns; with $must_be_flat, never if a group in it must
-# break. Stops at the first line that is broken anyway,
-# unless that line asks for the line after it to be measured, too.
-sub _fits($next, $rest, $width, $layout, $must_be_flat = !!0) {
+# fits in $width columns. Stops at the first line that is broken anyway,
+# unless whole.
+# Options: must_be_flat, never if a group in it must break; whole, $next
+# fits only if its other lines fit, too, up to the end of its last line
+# with the rest that follows there. A line counts only if $next lays out
+# text on it itself: the lines of a group breaking in $next are that
+# group's to lay out, also with what follows them.
+sub _fits($next, $rest, $width, $layout, %opt) {
   my @todo = ($next);
   my $rest_idx = @$rest;
-  while ($width >= 0) {
+  my $in_rest = !!0;
+  # Past the first line of $next; whether the current line holds text
+  # that $next lays out itself
+  my ($broke, $own) = (!!0, !!0);
+  while (1) {
+    return !!0 if $width < 0 && ($own || !$broke);
     if (!@todo) {
       return !!1 if $rest_idx == 0;
       push @todo, $rest->[--$rest_idx];
+      $in_rest = !!1;
       next;
     }
     my ($ind, $mode, $d) = @{pop @todo};
     if (!ref $d) {
+      $own ||= !$in_rest && $mode == FLAT if length $d;
       my $nl = index $d, "\n";
-      return !!1 if $nl >= 0 && $nl <= $width;
-      $width -= length $d;
+      if ($nl < 0) {
+        $width -= length $d;
+        next;
+      }
+      return !!0 if $nl > $width && ($own || !$broke);
+      return !!1 if !$opt{whole} || $in_rest;
+      ($broke, $own) = (!!1, $mode == FLAT);
+      $width = $layout->{width} - (length($d) - rindex($d, "\n") - 1);
       next;
     }
     if (ref $d eq 'ARRAY') {
@@ -205,10 +221,10 @@ sub _fits($next, $rest, $width, $layout, $must_be_flat = !!0) {
     if ($t eq 'indent') {
       push @todo, [$ind + STEP, $mode, $d->{c}];
     } elsif ($t eq 'group') {
-      return !!0 if $must_be_flat && $d->{brk};
+      return !!0 if $opt{must_be_flat} && $d->{brk};
       push @todo, [$ind, $d->{brk} ? BREAK : $mode, $d->{c}];
     } elsif ($t eq 'cgroup') {
-      return !!0 if $must_be_flat && $d->{brk};
+      return !!0 if $opt{must_be_flat} && $d->{brk};
       my $m = $d->{brk} ? BREAK : $mode;
       push @todo, [$ind, $m, $m == BREAK ? $d->{states}[-1] : $d->{states}[0]];
     } elsif ($t eq 'fill') {
@@ -221,13 +237,16 @@ sub _fits($next, $rest, $width, $layout, $must_be_flat = !!0) {
         : $mode;
       push @todo, [$ind, $mode, $m == BREAK ? $d->{brk} : $d->{flat}];
     } elsif ($t eq 'line' && ($mode == BREAK || $d->{hard})) {
-      return !!1 if !$d->{measured};
-      $width = $layout->{width} - $ind;
-    } elsif ($t eq 'line') {
-      $width-- if !$d->{soft};
+      if (!$d->{measured}) {
+        return !!1 if !$opt{whole} || $in_rest;
+        ($broke, $own) = (!!1, !!0);
+      }
+      $width = $layout->{width} - ($d->{literal} ? 0 : $ind);
+    } elsif ($t eq 'line' && !$d->{soft}) {
+      $width--;
+      $own ||= !$in_rest;
     }
   }
-  return !!0;
 }
 
 # A group containing a forced break (hardline, broken group) can never be
