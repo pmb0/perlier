@@ -2,6 +2,16 @@ Revision history for Perlier
 
 {{$NEXT}}
 
+    - Lists of numbers, in brackets or parentheses, fill their lines as
+      Prettier's arrays of numbers do: when they break, as many numbers
+      go on each line as fit, instead of one per line; the list still
+      ends with a comma, its closing bracket on a line of its own. Signed
+      numbers count, `undef` and anything else does not. A comment on a
+      line of its own stays there, a blank line stays and breaks the
+      list; a comment after a number keeps one number per line. As in
+      Prettier, an array of numbers after other arguments no longer
+      expands on their line, as in `f($x, [`: the arguments break, one
+      per line, instead.
     - .prettierrc and .perlierrc are no longer read, in any form, nor
       their overrides and perlier's includePaths. The line width, the one
       setting left, comes from --print-width, else the environment

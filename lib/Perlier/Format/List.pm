@@ -44,6 +44,8 @@ use constant {
   AFTER_CLOSING_LINE => 'after_closing_line',
   # on one line, else one item per line
   PLAIN => 'plain',
+  # numbers: as many per line as fit, as Prettier's concise arrays
+  FILL => 'fill',
 };
 
 my %HUGGABLE = map { $_ => 1 } qw(
@@ -197,12 +199,39 @@ sub huggable_item($item) {
   return $last->child_count > 2;
 }
 
+# As Prettier's isConciselyPrintedArray: two numbers or more, signed or
+# not, and comments only on lines of their own: one after an item would
+# end up after the last item of its filled line
+sub _numbers(@items) {
+  return @items > 1 && !grep {
+    @{$_->{trailing}} || @{$_->{parts}} > 1 || !_number($_->{parts}[0])
+  } @items;
+}
+
+sub _number($n) {
+  return !!1 if $n->type eq 'number';
+  my ($sign, $number, @more) = kids($n);
+  return (
+    $n->type eq 'unary_expression' &&
+    !@more &&
+    $sign->text =~ /\A[-+]\z/ &&
+    $number &&
+    $number->type eq 'number'
+  );
+}
+
 # As Prettier: the last item expands, unless the one before it is of the
-# same kind, ([1, 2], [3, 4]), which would then look unlike it
-sub _hugs_last(@items) {
+# same kind, ([1, 2], [3, 4]), which would then look unlike it, or it is
+# an array of numbers after others, which would hide them in its fill
+sub _hugs_last($self, @items) {
   return !!0 if !huggable_item($items[-1]);
-  return !!1 if @items < 2 || @{$items[-2]{parts}} != 1;
-  return $items[-2]{parts}[0]->type ne $items[-1]{parts}[-1]->type;
+  return !!1 if @items < 2;
+  my $last = $items[-1]{parts}[-1];
+  return !!0
+    if $last->type eq 'anonymous_array_expression' &&
+      _numbers(@{$self->list_items(inside($last, '[', ']'))->{items}});
+  return !!1 if @{$items[-2]{parts}} != 1;
+  return $items[-2]{parts}[0]->type ne $last->type;
 }
 
 # The grammar reads `like dies {...}, qr//` as dies({...}, qr//), but qr//
@@ -232,9 +261,11 @@ sub _hugs_first(@items) {
 # The tactic for a list split by list_items, with its items' docs. Where
 # it stands: head, the doc before a list without delimiters (`die`, `map
 # {...}`); may_hug, a list in delimiters whose last item may expand (a
-# call's arguments); forced, one that must break.
+# call's arguments); may_fill, an array's, whose numbers may fill lines;
+# forced, one that must break.
 sub list_tactic($self, $list, $docs, %where) {
   my @items = @{$list->{items}};
+  return FILL if $where{may_fill} && _numbers(@items);
   return ONE_PER_LINE
     if @{$list->{dangling}} ||
       grep { @{$_->{leading}} || @{$_->{trailing}} } @items;
@@ -249,7 +280,7 @@ sub list_tactic($self, $list, $docs, %where) {
     return PLAIN;
   }
   return HUG_LAST
-    if _hugs_last(@items) && !$self->breaks_before_hug(\@items, $docs);
+    if $self->_hugs_last(@items) && !$self->breaks_before_hug(\@items, $docs);
   return PLAIN;
 }
 
@@ -266,7 +297,8 @@ sub breaks_before_hug($self, $items, $docs) {
 # open + items + close, Prettier style: flat if it fits, else one item
 # per line, with a trailing comma if trailing_comma. Braces pad with a
 # space: `{ a => 1 }`. may_hug: the last item may expand, as a call's;
-# expanded: the list is its parent's hugged item, printed broken.
+# may_fill: numbers fill lines, as in an array; expanded: the list is its
+# parent's hugged item, printed broken.
 sub list_doc($self, $open, $close, $nodes, %opt) {
   my $l = $self->list_items(@$nodes);
   my @items = @{$l->{items}};
@@ -287,26 +319,24 @@ sub list_doc($self, $open, $close, $nodes, %opt) {
     $opt{written_broken},
     $opt{expanded},
     $multiline;
-  my @body = @own;
-  for my $i (0 .. $#items) {
-    push @body, softline() if $i && $items[$i]{blank};
-    push @body, map { [$_, hardline()] } @{$items[$i]{leading}};
-    push @body, $docs[$i];
-    # After `map {...} @x` too: reparsed, the comma ends map's list, which
-    # means the same and prints the same (a bare list drops its own).
-    push @body, $i < $#items ? ',' : $opt{trailing_comma} ? if_break(',') : '';
-    push @body,
-      map { (line_suffix(" $_"), break_parent()) } @{$items[$i]{trailing}};
-    push @body, line() if $i < $#items;
-  }
-  push @body, map { [hardline(), $_] } @dangling;
   my $tactic = $self->list_tactic(
     $l,
     \@docs,
     may_hug => $opt{may_hug},
+    may_fill => $opt{may_fill},
     forced => will_break(\@own),
   );
-  my $broken = group([$open, indent([$pad, @body]), $pad, $close]);
+  # The last item of a fill is measured on its own, not with the list
+  my $id = group_id();
+  my $last_comma = $opt{trailing_comma} ? if_break(',', '', group => $id) : '';
+  my @body = (
+    @own,
+    $tactic eq FILL
+      ? _filled(\@items, \@docs, $last_comma)
+      : _one_per_line(\@items, \@docs, $last_comma),
+    map { [hardline(), $_] } @dangling,
+  );
+  my $broken = group([$open, indent([$pad, @body]), $pad, $close], id => $id);
   return $broken if $tactic ne HUG_LAST;
 
   my $sp = $open eq '{' ? ' ' : '';
@@ -317,13 +347,48 @@ sub list_doc($self, $open, $close, $nodes, %opt) {
     variants => [
       [$open, $sp, @init, group($hugged, break => !!1), $sp, $close],
     ],
-    expanded => group([
-      $open,
-      indent([$pad, break_parent(), @body]),
-      $pad,
-      $close,
-    ]),
+    expanded => group(
+      [$open, indent([$pad, break_parent(), @body]), $pad, $close],
+      id => $id,
+    ),
   );
+}
+
+sub _one_per_line($items, $docs, $last_comma) {
+  my @body;
+  for my $i (0 .. $#$items) {
+    push @body, softline() if $i && $items->[$i]{blank};
+    push @body, map { [$_, hardline()] } @{$items->[$i]{leading}};
+    push @body, $docs->[$i];
+    # After `map {...} @x` too: reparsed, the comma ends map's list, which
+    # means the same and prints the same (a bare list drops its own).
+    push @body, $i < $#$items ? ',' : $last_comma;
+    push @body,
+      map { (line_suffix(" $_"), break_parent()) } @{$items->[$i]{trailing}};
+    push @body, line() if $i < $#$items;
+  }
+  return @body;
+}
+
+# As Prettier's concise arrays: a blank line stays, and breaks the list
+sub _filled($items, $docs, $last_comma) {
+  my @parts;
+  for my $i (0 .. $#$items) {
+    my $item = $items->[$i];
+    push @parts, _before_filled($item) if $i;
+    push @parts, [
+      (map { [$_, hardline()] } @{$item->{leading}}),
+      $docs->[$i],
+      $i < $#$items ? ',' : $last_comma,
+    ];
+  }
+  return fill(@parts);
+}
+
+sub _before_filled($item) {
+  return [hardline(), hardline()] if $item->{blank};
+  return hardline() if @{$item->{leading}};
+  return line();
 }
 
 # dies { X->new }, lives { my $x = f() }: one item in braces that makes no
@@ -364,6 +429,7 @@ sub delimited($self, $n, %opt) {
       trailing_comma => !$block_like,
       written_broken => $open eq '{' && _written_broken($kids[0], \@inner),
       may_hug => $words,
+      may_fill => $open eq '[',
       expanded => $opt{expanded},
     ),
   ];
@@ -402,6 +468,7 @@ $PRINTER{parenthesized_expression} = sub ($self, $n) {
     \@inner,
     trailing_comma => $is_list,
     may_hug => 1,
+    may_fill => 1,
     written_broken => $pairs && _written_broken((kids($n))[0], \@inner),
   );
 };

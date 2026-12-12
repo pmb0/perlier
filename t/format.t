@@ -1297,6 +1297,72 @@ my @cases = (
       alpha beta gamma delta epsilon
     )]);
     for my $x ([
+      1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
+    ]) {
+      g($x);
+    }
+    OUT
+
+  ['numbers fill lines, as in Prettier', <<~'IN', <<~'OUT'],
+    my @a = (-1, +2, 0x1F, 0b101, 017, 1_000, 1.5e-3, .5, 7, 8, 9);
+    my $b = [
+      1,
+      2,
+    ];
+    my @c = (10, 20, 30, 40, 50, 60, 70, 80, 90,
+      # own line
+      100, 110,
+
+      120);
+    my @d = (10, 20, 30, 40, 50, 60, 70, 80, 90, 100);
+    my @e = (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, # trailing
+      11);
+    my @f = (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, undef);
+    my $h = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 };
+    IN
+    my @a = (
+      -1, +2, 0x1F, 0b101, 017, 1_000,
+      1.5e-3, .5, 7, 8, 9,
+    );
+    my $b = [1, 2];
+    my @c = (
+      10, 20, 30, 40, 50, 60, 70, 80, 90,
+      # own line
+      100, 110,
+
+      120,
+    );
+    my @d = (
+      10, 20, 30, 40, 50, 60, 70, 80, 90,
+      100,
+    );
+    my @e = (
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10, # trailing
+      11,
+    );
+    my @f = (
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      undef,
+    );
+    my $h = {
       1,
       2,
       3,
@@ -1308,9 +1374,25 @@ my @cases = (
       9,
       10,
       11,
-    ]) {
-      g($x);
-    }
+      12,
+    };
+    OUT
+
+  ['an array of numbers expands alone, not after others', <<~'IN', <<~'OUT'],
+    f([10, 20, 30, 40, 50, 60, 70, 80, 90, 100]);
+    f($x, [10, 20, 30, 40, 50, 60, 70, 80, 90]);
+    ok $x, [10, 20, 30, 40, 50, 60, 70, 80, 90];
+    IN
+    f([
+      10, 20, 30, 40, 50, 60, 70, 80, 90,
+      100,
+    ]);
+    f(
+      $x,
+      [10, 20, 30, 40, 50, 60, 70, 80, 90],
+    );
+    ok $x,
+      [10, 20, 30, 40, 50, 60, 70, 80, 90];
     OUT
 
   ['qw broken with odd delimiters, brackets and backslashes', <<~'IN', <<~'OUT'],
@@ -2012,10 +2094,10 @@ subtest 'a range: only the statements it touches' => sub {
     'perlier-ignore holds over other comments; a format keeps its newline',
   );
   is(
-    ($perlier->format_text("my \$s=\"ä\";\nmy  \$x=1;\n", range => [
-      11,
-      11,
-    ]))[0],
+    ($perlier->format_text(
+      "my \$s=\"ä\";\nmy  \$x=1;\n",
+      range => [11, 11],
+    ))[0],
     "my \$s=\"ä\";\nmy \$x = 1;\n",
     'offsets count characters',
   );
