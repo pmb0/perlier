@@ -51,6 +51,8 @@ sub postfix($self, $n) {
       : $in_parens
         ? [$kw->text, ' ', $self->condition(inside($c, '(', ')'))]
         : [$kw->text, ' ', $self->fmt($c)];
+  # As Prettier's do {...} while (...): never on a line of its own
+  return [$expr, ' ', $modifier] if _do_block_loop($n);
   my $one_line = !will_break($expr);
   my @variants = (
     # The modifier on one line below the expression
@@ -84,6 +86,12 @@ sub postfix($self, $n) {
     expanded => [$expr, ' ', $modifier],
     whole => !!1,
   );
+}
+
+sub _do_block_loop($n) {
+  return !!0 if $n->type ne 'postfix_loop_expression';
+  my ($body) = grep { $_->type ne 'comment' } kids($n);
+  return $body->type eq 'do_expression' && (kids($body))[-1]->type eq 'block';
 }
 
 # The statement ends in a list or block: itself, assigned, returned or as

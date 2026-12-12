@@ -28,6 +28,10 @@ Revision history for Perlier
       does not fit goes on lines of its own, `);` below it, after the
       modifier on the statement's line, instead of breaking after its
       operators within the parentheses below the statement.
+    - As Prettier's: the `while` or `until` of `do {...} while (...)`
+      stays on the line of the closing brace, `do { $x++ } while (` with a
+      block on one line, instead of going below the block where the
+      condition then fits.
     - Statements with heredocs are formatted like any other: spacing,
       quotes, line breaks. Each body follows the line that holds its
       `<<`, byte for byte, also when breaking moves `<<` to another line;

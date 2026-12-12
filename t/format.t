@@ -380,11 +380,12 @@ my @cases = (
     OUT
 
   [
-    'do {...} while (COND) breaks its condition as if (COND)',
+    'do {...} while (COND) breaks its condition as if (COND), never below',
     <<~'IN',
       do { $x++; $y-- } while ($alpha_value && $beta_value_too);
       do { $x++ } until ($alpha_value || $beta_value_too || $gamma);
       do { $x++ } while ($alpha_vv && $beta_vv);
+      do { $x++ } until $alpha_value || $beta_value_too;
       IN
     <<~'OUT',
       do {
@@ -398,8 +399,11 @@ my @cases = (
         $beta_value_too ||
         $gamma
       );
-      do { $x++ }
-        while ($alpha_vv && $beta_vv);
+      do { $x++ } while (
+        $alpha_vv && $beta_vv
+      );
+      do { $x++ } until $alpha_value ||
+        $beta_value_too;
       OUT
   ],
 
