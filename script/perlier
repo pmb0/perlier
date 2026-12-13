@@ -493,14 +493,24 @@ sub cores() {
 
 # In place, as Prettier: the inode stays, so hardlinks, ownership, ACLs and
 # file watchers keep working, and a symbolic link writes its target.
-# Truncating last, not on open, leaves no moment with an empty file.
+# Truncating last, not on open, leaves no moment with an empty file. Until
+# then the file holds new text before old, so ^C waits for the file to be
+# whole and stops perlier after it.
 sub replace($file, $bytes) {
-  open my $fh, '+<:raw', $file or die "$file: $!\n";
-  print {$fh} $bytes or die "$file: $!\n";
-  $fh->flush or die "$file: $!\n";
-  truncate $fh, length $bytes or die "$file: $!\n";
-  $fh->sync or die "$file: $!\n";
-  close $fh or die "$file: $!\n";
+  my @caught;
+  my $ok = eval {
+    local @SIG{qw(INT TERM HUP)} = (sub ($sig) { push @caught, $sig }) x 3;
+    open my $fh, '+<:raw', $file or die "$file: $!\n";
+    print {$fh} $bytes or die "$file: $!\n";
+    $fh->flush or die "$file: $!\n";
+    truncate $fh, length $bytes or die "$file: $!\n";
+    $fh->sync or die "$file: $!\n";
+    close $fh or die "$file: $!\n";
+    1;
+  };
+  my $err = $@;
+  kill $caught[0], $$ if @caught;
+  die $err if !$ok;
 }
 
 sub perl_files($dir) {
@@ -553,7 +563,12 @@ are any.
 
 =item --write, -w
 
-Rewrite the files in place, and list them.
+Rewrite the files in place, and list them. Each file keeps its inode, so
+links, owner and permissions stay. Only once every file is formatted and
+proven does perlier write, one file at a time: the new text over the old,
+then the old text's tail cut off. Interrupted by ^C or C<kill>, perlier
+first finishes the file it writes; only a crash or C<kill -9> in between
+can leave a file with the new text followed by part of the old.
 
 =item --no-cache, --cache-location DIR
 

@@ -67,8 +67,9 @@ clone or a branch switch. In a project of 530 files, `--write` takes
 
 `--write` writes nothing until every file is formatted and proven, so a
 run that fails halfway leaves no half-formatted project behind. It
-overwrites each file in place: links, owner and permissions stay. A
-second run changes nothing, which makes `perlier --check` a CI gate.
+overwrites each file in place: links, owner and permissions stay, and
+^C stops it only between files, never with one half written. A second
+run changes nothing, which makes `perlier --check` a CI gate.
 
 As with Prettier, `# perlier-ignore` keeps the next statement as written,
 and files listed in `.perlierignore` or `.gitignore` are skipped:
