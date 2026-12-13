@@ -2,6 +2,8 @@ Revision history for Perlier
 
 {{$NEXT}}
 
+1.2.0 2026-12-13T07:46:50Z
+
     [Incompatible changes]
     - .prettierrc and .perlierrc are no longer read. The line width is the
       one setting left: --print-width, else PERLIER_PRINT_WIDTH, else
