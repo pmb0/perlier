@@ -2,363 +2,107 @@ Revision history for Perlier
 
 {{$NEXT}}
 
-    - A comment between the calls of a method chain keeps the chain's
-      indent: in `$x->a`, a comment line, `->b`, the comment and `->b`
-      went to the indent of the statement, at the top level column 0.
-      Such a chain now breaks like a long one, the comment above the call
-      it precedes, or at the end of its line if written there.
-    - A name and `(` after print, printf, say, exec or system keep the
-      space between them, or its absence, as written: `print OUT ("x")`
-      prints to the filehandle OUT, `print OUT("x")` what sub OUT
-      returns. perlier dropped the space and verification passed the
-      result unchecked; `print STDERR(1)` got a space and became a print
-      to STDERR. Such a call glued to a filehandle's name stays as
-      written, and verification compiles any change of that space.
-    - Verification compiles a change of the space before `<<` after a
-      name or the filehandle of print: `print $fh <<EOF` prints a heredoc,
-      `print $fh<<EOF` a shift. The grammar reads a heredoc in both, so
-      perlier added the space and the fast check passed it.
-    - Likewise for a number that starts with a dot: `print $fh.5` prints
-      `$fh . 5`, `print $fh .5` prints 0.5 to $fh. A comment between print
-      and a filehandle's name no longer hides the name from the check.
-    - perlier no longer adds that space: a statement with `print $fh<<EOF`
-      or `print $fh.5` stays as written, without a warning.
-    - `CORE::print $fh -1`, `CORE::print {$fh} ...` and `CORE::print $x%2`
-      format like their plain print: the first stayed as written with a
-      warning, the others got spaced as if not after print.
-    - A `# line 42 "file"` comment on a line of its own keeps the column
-      it was written in. Perl reads it only at column 0: indented in a
-      block, it stopped setting the line number of what follows, and an
-      indented one moved to column 0 started to. Verification refuses
-      any such comment that moves to or from column 0; where the
-      formatter would move one, as among the items of a list, the
-      statement stays as written.
-    - An error of the call says what is wrong in one `[error]` line and
-      points to `--help`, exit 2: a range with two files, unequal numbers
-      of `--range-start` and `--range-end`, `--check` with `--write`, an
-      unknown option. Before, perlier printed the whole help and nothing
-      of what was wrong.
-    - A `--stdin-filepath` in a directory that does not exist formats
-      stdin, as Prettier does, with the .editorconfig of the nearest
-      directory that exists. perlier died with a bare message and
-      whatever exit code perl's error number gave; so it did for a file
-      named in such a directory, which is now missing like any other.
-    - `--write` finishes the file it writes before ^C, TERM or HUP stop
-      it: a file is rewritten in place, new text over old, then cut to
-      length, and in between it held the new text followed by the old
-      one's tail.
-    - A statement with a heredoc that shares its line with `__END__`, as
-      in `print <<EOT; __END__`, whose body perl reads from the next line,
-      stays as written: an empty line got added after the body, and the
-      file failed verification.
-    - A range over a statement with a heredoc whose line holds `__END__`
-      after it, as in `  1);  __END__ x` below a body, no longer takes
-      `__END__` in: the data after it went missing, so verification left
-      the statement as written with a warning. `__END__` goes on a line of
-      its own, as when the whole file is formatted.
-    - A width is a whole number from 1 to 10000. A bigger one in
-      .editorconfig, as `max_line_length = 99999999999999999999`, which perl
-      read as 1e+20, is ignored like any value that is no width, instead of
-      failing every file; `--print-width` or PERLIER_PRINT_WIDTH out of
-      bounds is an error of the call: perlier says so once and exits 2
-      before any file, for `--print-width` with the pointer to `--help`
-      that other errors of the call get. The same bound holds for the
-      width of a tab.
-    - A comment on a line of its own after the last item of a list in
-      parentheses, brackets or braces, written without a comma, as in
-      `(1, 2, 3\n  # c\n)`, no longer leaves the statement as written: the
-      item gets its trailing comma, the comment stays below it. Before a
-      comma further on, as in `(1\n  # c\n  , 2)`, the comment goes with
-      the next item, as Prettier attaches it.
-    - As that of `if (...)`, the parenthesized condition of a statement
-      modifier, as in `f() if ($x && $y);` or `$i++ while (...);`, that
-      does not fit goes on lines of its own, `);` below it, after the
-      modifier on the statement's line, instead of breaking after its
-      operators within the parentheses below the statement.
-    - As Prettier's: the `while` or `until` of `do {...} while (...)`
-      stays on the line of the closing brace, `do { $x++ } while (` with a
-      block on one line, instead of going below the block where the
-      condition then fits.
-    - A block with semicolons at the start of a list without parentheses,
-      as in `like dies {\n$m->call(1);\n}, qr/.../;`, lays out as one
-      without: written broken it stays so, the rest after its closing
-      line. A block of one statement went on one line where it fit; one of
-      several put the head alone on its line, the block and the rest
-      below it.
-    - A comment among the items of a call without parentheses that the
-      grammar reads as the call's own, as after the block of
-      `like dies {...}, # c\n  qr//;`, is placed as in any list: the next
-      item went to column 0.
-    - `bless {...}, ref $self` and `bless {...}, ref($self) || $self`
-      expand their hash, the rest after the closing brace, as with
-      `$class`: a function of at most a variable, as `ref $self` or
-      `shift`, is as short as a variable, and so are two such joined by
-      `||` or `//`. The hash went on a line of its own, the rest below it.
-    - A hash made by `map`, `grep` or `sort` alone, as in
-      `is_deeply {\n  map {...} keys %h\n}, \\%h;`, goes on one line where
-      it fits, written broken or not: it has no keys of its own to keep one
-      per line. It spread over four lines, with a trailing comma.
-    - A hash written broken stays so only where it holds a pair, as
-      Prettier keeps an object of properties broken: `{\n  $o->settings\n}`,
-      `{\n  %defaults\n}` or `{\n  'a', 1\n}` go on one line where they
-      fit, as does `is_deeply {\n  $o->settings\n}, {...};`. Braces after
-      a name that leads another call's items, as in `like dies {...}, qr//;`,
-      are a block and stay as written.
-    - Statements with heredocs are formatted like any other: spacing,
-      quotes, line breaks. Each body follows the line that holds its
-      `<<`, byte for byte, also when breaking moves `<<` to another line;
-      what a statement had below a body joins the code above it. A `<<~`
-      body keeps its indentation relative to that line where perl strips
-      the same from it: written with spaces, each line starting with the
-      terminator's, none blank but for whitespace. A statement whose
-      heredocs share it with a string or regex over several lines, or
-      that cannot be formatted, stays as written with its bodies.
-      Verification compares a `<<~` body as the string perl makes of it.
-    - A comment after a string eval or `do FILE` in an operator chain, as in
-      `eval $code # no critic\n  or die;`, breaks the chain after the
-      operator, as after any other operand: the chain stayed on one line,
-      the comment moved behind the statement and the next run broke it.
-    - A block of one expression, without semicolon, written over several
-      lines at the start of a list without parentheses, as in
-      `like dies {\n...\n}, qr/.../;`, stays so: a layout that put it on
-      one line, with the rest below, changed again on the next run. What
-      follows its closing line goes on lines of its own only where it then
-      fits.
-    - A dereference of a call, as in `@{$x->items(f($y))->{list}}`, no longer
-      loses its tight braces on the next run once perlier has added a
-      trailing comma to the call: the comma counted as a level of nesting.
-    - `bless {...}, 'Class'` keeps its hash expanded, the class after the
-      closing brace, also where the class overflows that line, unless the
-      items then fit on lines of their own: it went below the head, where
-      it overflowed just as well.
-    - As Prettier and as `if (...)`: the condition of `do {...} while (...)`
-      and `until (...)` that does not fit goes on lines of its own,
-      `);` below it, instead of breaking after its first operator on the
-      line of `while (`.
-    - Lists of numbers, in brackets or parentheses and the list of a
-      `for` loop, fill their lines as Prettier's arrays of numbers do:
-      when they break, as many numbers go on each line as fit, instead
-      of one per line (a call's arguments do not fill); the list still
-      ends with a comma, its closing bracket on a line of its own. Signed
-      numbers count, `undef` and anything else does not. A comment on a
-      line of its own stays there, a blank line stays and breaks the
-      list; a comment after a number keeps one number per line. As in
-      Prettier, an array of numbers after other arguments no longer
-      expands on their line, as in `f($x, [`: the arguments break, one
-      per line, instead.
-    - .prettierrc and .perlierrc are no longer read, in any form, nor
-      their overrides and perlier's includePaths. The line width, the one
-      setting left, comes from --print-width, else the environment
-      variable PERLIER_PRINT_WIDTH, else max_line_length in .editorconfig
-      (the nearest file first, up to root = true, the last matching
-      section winning; off means the default), else 80. --no-config is
-      gone: --print-width overrides what .editorconfig says. Modules
-      outside lib, t/lib and the directory a package name points to come
-      from -I or PERL5LIB. YAML::PP is no longer needed.
-    - The layout options tabWidth, useTabs, trailingComma, bracketSpacing
-      and endOfLine are gone, as are --tab-width, --use-tabs,
-      --trailing-comma, --no-bracket-spacing, --end-of-line and the
-      options tab_width, use_tabs, trailing_comma, bracket_spacing and
-      end_of_line of Perlier->new, which now dies on them. Code that set
-      them comes out differently: indentation is two spaces, never tabs
-      (a range keeps the indentation it starts at as written); a list
-      that breaks ends with a comma; braces are padded, `{ a => 1 }`;
-      lines end as the file's first line does, as endOfLine auto did:
-      a file with \r\n line endings keeps them instead of getting \n.
-    - Comments after commas on lines of their own, as in a signature
-      written one token per line, keep a line each: they were joined
-      onto the line of the item before them.
-    - `return -1 || $x` stays as written: perlier printed `return - 1 || $x`,
-      as the grammar reads `(return) - 1`; perl reads a negative value.
-    - A statement modifier that breaks inside brackets or a block, as in
-      `EXPR if any {\n...\n} @x;` or `EXPR for f(sub {\n...\n});`,
-      starts on the line of the expression when that line fits, as a
-      hugged last argument, instead of going below it; one that fits on
-      its own line below still goes there.
-    - `return` puts an operator chain in parentheses only when the
-      chain's operators break, each operand on its own line. When only an
-      operand breaks, as the hash in `return {\n...\n}->{$x} || 'de';` or
-      the call in `return $ok && f(sub {\n...\n});`, the operator stays
-      on its line and no parentheses are added. Prettier adds them there.
-    - A statement modifier after a list or block that breaks, as in
-      `} if COND` or `}) for LIST`, is measured from the closing line on:
-      it breaks there itself, or keeps its condition's block on that line,
-      instead of running past the line width. Such lines changed again on
-      the next run.
-    - An anonymous sub that is the last argument and returns a hash, as in
-      `f(sub { { a => 1 } })`, keeps its semicolons as written when it
-      breaks, as on one line: a semicolon after the hash was added.
-    - --range-start and --range-end, as in Prettier, and the range option of
-      format_source and format_text: only the statements a range of characters
-      touches are formatted, at their line's indentation, its tabs or spaces
-      as written; the rest of the file stays byte for byte. Both may be given
-      more than once, as pairs, for several ranges in one run. The result is
-      verified as a whole, and a statement that fails stays as written, with a
-      warning. A tab in that indentation counts as many columns as
-      tab_width in .editorconfig, else a numeric indent_size, else 2. From
-      Perl, it is the tab_width option of format_source and format_text,
-      per call; Perlier->new still rejects tab_width.
-    - A file that fails verification is no longer refused as a whole: the
-      statements that fail, found by bisection, are left as written, the rest
-      is formatted, and perlier warns about each, as
-      `[warn] FILE:LINE: left as written: REASON`. Inside a package, class or
-      sub, only the failing statement of its body is left as written. The file
-      is refused as before if that does not pass either, or if finding them
-      takes too many verifications, or if formatting the result once more, as
-      the next run would, changes it. Once formatted, such a file is cached
-      with its statements, for the same library paths, and --check repeats
-      the warnings without bisecting again; caches of earlier versions are
-      ignored.
-    - Blanks at the end of a line stay where perl reads them: in the last
-      line of the data section after __END__ or __DATA__, and in format
-      pictures. Such files were refused. A data section without a final
-      newline no longer gets one, and the line of __END__ or __DATA__ ends
-      as the code's lines do.
-    - A name part may start with a digit, as in `use Encode::KR::2022_KR`:
-      the grammar read `Encode::KR::` and the number 2022, and perlier
-      printed `Encode::KR:: 2022 _KR`. The vendored grammar is patched
-      (vendor/tree-sitter-perl/PATCHES).
-    - A statement the grammar cannot read, with an error or a missing token
-      inside, is left as written from the start, with a warning: formatted,
-      it could lose what the grammar skipped, as `match (...) {...}` of
-      Syntax::Keyword::Match came out as `match();`. Inside a package,
-      class or sub, only the statement of its body is left as written.
-    - Object::Pad classes were refused when compiled for verification: the
-      address of a class's META differs from run to run.
-    - `for my ($k, $v) (%h) {...}` (perl 5.36) is formatted like a loop
-      over one variable; it was kept as written.
-    - The modulus right after print, say or printf is spaced like other
-      operators, `print $x % 2` and `print $x % $y`: it was printed as
-      `print $x %2`, as if it printed a hash to a filehandle, which perl
-      reads only before a name, `print $fh %h`.
-    - As Prettier: the signature or prototype of a named sub or method
-      follows its name, `sub add($x, $y)`, `sub f($$)`; an anonymous sub
-      keeps the space, `sub ($x)`. A declaration without a body, `sub
-      f($$);`, no longer gets a space before its semicolon.
-    - A double-quoted string that interpolates and escapes nothing gets
-      single quotes, as Perl::Critic asks: "abc" becomes 'abc'. The fast
-      verification compares such strings by value, so files that only
-      change so are not compiled.
-    - qw(...) is formatted like a list of numbers in Prettier: on one line
-      if it fits, with single spaces, else filled, as many words per line
-      as fit, closing delimiter on its own line; as the last argument it
-      hugs, as in `use POSIX qw(`. Its delimiter stays. Verification
-      compares its words, so no B::Deparse run is needed for that.
-    - The list of a for loop hugs its last item, as Prettier's
-      `for (const x of [`: `for my $x (qw(` or `for my $x ([`.
-    - As Prettier: --write writes a file in place, keeping its inode, so
-      hardlinks, owner, ACLs and file watchers keep working.
-    - As Prettier: an operator chain after return that does not fit goes
-      between parentheses, `return (`, one operand per line; one that fits
-      loses them. A comment before what return returns puts that between
-      parentheses too.
-    - Files using __LINE__ are formatted like any other: code that depends
-      on line numbers is not the formatter's concern (refused since 1.0.2).
-    - includePaths in .perlierrc: directories for verifying, like -I.
-    - A comment between an expression and its if/unless/for modifier stays
-      on the expression's line, so `## no critic` still applies.
-    - Calls with simple arguments, like Class->new, keep a chain on one
-      line; dies {...} keeps its block, without a comma inside it.
-    - The list of a map/grep/sort that does not fit goes below it, one
-      item per line.
-    - Why B::Deparse failed is reported in full.
-    - As Prettier: -c for --check, --list-different (-l), and
-      --stdin-filepath for editors.
-    - --write replaced a symbolic link with a formatted copy, and reset the
-      permissions of the files it wrote, such as a script's executable
-      bit. Now a link stays a link and permissions stay; as in Prettier,
-      links in a directory are skipped.
-    - Long files with non-ASCII text are formatted many times faster: a
-      5600-line module took 3.2 s, now 0.4 s.
-    - Each node is formatted once, and only --check and --list-different
-      format the result a second time to see that it stays: the
-      formatter takes about a third of the time.
-    - Verification is fast where it can be: a file whose tokens and syntax
-      tree stay the same, with whitespace changed only where perl does not
-      read it, passes without compiling; others are compiled with
-      B::Deparse as before.
-      A real-world project's --write went from about 10 s to under 2 s.
-      Such files no longer need their modules installed to be formatted.
-    - Files are handed to workers on demand, largest first.
-    - A cache of formatted contents, on by default: a second --check over
-      531 unchanged files takes 0.12 s instead of 0.54 s. Entries are
-      content digests per perlier and options, so renames, branch
-      switches and fresh clones keep them. --no-cache, --cache-location.
-    - A module is compiled with the directory its package name says it
-      lies under on the path, so a project without lib/ loads its own
-      modules, not copies elsewhere in PERL5LIB.
-    - Files with `use charnames` or autodie were refused: their %^H holds
-      addresses that differ from run to run.
-    - A comment among the arguments of a method call flattened the call
-      and left `)` alone on a line; the arguments now break around it,
-      as in other calls.
-    - As in Prettier, a hash broken after its opening brace or
-      parenthesis keeps one key per line, even when it would fit on one:
-      a hash kept so for small diffs is no longer joined. Breaking it
-      also breaks what holds it, as a ternary.
-    - `EXPR if COND` whose list at the end breaks for its length puts the
-      modifier after the closing line, `} if COND`, as it did already when
-      the list broke for other reasons.
-    - A list, call or method chain that must break, as one holding such a
-      hash, breaks what holds it too, as Prettier's breakParent does; an
-      item before the last that must break puts all items below the
-      head. Both kept a second run from changing the first's result.
-    - The list of a for loop, `for my $x (LIST)` and `EXPR for LIST`,
-      breaks one item per line when it does not fit; it never broke.
-    - Comments among the items of a list without parentheses no longer
-      leave the statement as written: one item per line, comments kept.
-    - A string, qw() or regex over several lines stays beside its = or =~,
-      as Prettier keeps template literals, and hugs a closing bracket;
-      a list breaks when items follow such a literal.
-    - `eval {...} if COND` and `do {...} if COND` keep the modifier on the
-      closing line.
-    - A block after a name, stderr_of { ... }, breaks like any other
-      block instead of keeping its braces around broken contents.
-    - The first -name key in braces, {-abc => 1}, no longer becomes
-      { - abc => 1 }.
-    - The operands of a chain below its key align, as after =.
-    - As Prettier's quoteProps "as-needed": 'name' => becomes name => in
-      hashes. Numbers keep their quotes: '1' and 1 differ in a list. Call
-      arguments too, as in it 'works' => sub {...}.
-    - As Prettier: a key whose value is an operator chain that does not
-      fit breaks after =>, before the chain itself breaks.
-    - `print <<E` with its `;` below the terminator lost the heredoc: the
-      `;` joined the terminator line (refused, never written). Such a
-      statement is kept as written; statements around it, and blocks
-      that hold it, are formatted.
-    - Spaces at the end of a comment no longer make perlier refuse the
-      file; they go, as in Prettier.
-    - A refusal names the compile error, not deprecation warnings that
-      loaded modules print before it.
-    - Bare v-strings such as 1.0.0 stay as written: they became 1.0 . 0,
-      a different value. `print $fh -1` keeps its filehandle instead of
-      being refused.
-    - A perl that crashes while verifying, as some do on `#!perl -s`,
-      refuses the file instead of stopping perlier.
-    - ^C stops perlier: it reached only the perl that verifies, so files
-      were refused and perlier went on.
-    - `like dies { short }, qr/long/` keeps the block on the line and
-      breaks the arguments; pairs (a => 1) and dereferences are simple
-      arguments in a chain; no space after !! before grep/map; a broken
-      { %h } keeps its trailing comma; a block with one statement, like
-      dies { my $x = f() }, gets none, and a hash after it expands.
-    - As Prettier: a binary operator that is not part of a chain keeps a
-      short right operand on the line where a broken left one closes,
-      `}) // {};`.
-    - lc(...), -f(...) and other named operators with parentheses break
-      inside them like a call; @{ $x || [] } breaks inside its braces.
-    - A filetest drops the parentheses around a plain operand, -f $x, and
-      keeps others apart from it, -f ($a . $b): they only group, and look
-      like a call's, but -f($x) . 'z' is -f($x . 'z').
-    - As Prettier: an assigned ternary that does not fit keeps a condition
-      that is no operator chain beside the =, with ? and : below it.
-    - An assigned map/grep/sort { short } LIST that does not fit goes on a
-      line of its own below the = if it fits there, instead of breaking its
-      block around one short line.
+    [Incompatible changes]
+    - .prettierrc and .perlierrc are no longer read. The line width is the
+      one setting left: --print-width, else PERLIER_PRINT_WIDTH, else
+      max_line_length in .editorconfig, else 80. A width is a whole number
+      from 1 to 10000. --no-config is gone; YAML::PP is no longer needed.
+    - tabWidth, useTabs, trailingComma, bracketSpacing and endOfLine are
+      gone, with their command line options; Perlier->new dies on them.
+      Indentation is two spaces, a broken list ends with a comma, braces
+      are padded, and lines end as the file's first line does: a file
+      with \r\n line endings keeps them instead of getting \n.
+    - A wrong command line, such as an unknown option, says what is wrong
+      and points to --help instead of printing the whole help, exit 2.
 
-    - Files are formatted in parallel, one process per CPU core (--jobs to
-      choose): --check over 490 files of a real-world project went from 88 s to
-      8 s, and to 3.6 s once they are formatted.
+    [New]
+    - A statement whose change perlier cannot prove stays as written,
+      with a warning `[warn] FILE:LINE: left as written: REASON`, and the
+      rest of the file is formatted; before, the whole file was refused.
+      A statement the parser cannot fully read, as one with a keyword a
+      module adds, stays as written from the start.
+    - Statements with heredocs are formatted like any other; the bodies
+      stay byte for byte, a `<<~` body keeps its indentation relative to
+      its line.
+    - Files are formatted in parallel, one process per CPU core
+      (-j/--jobs to choose).
+    - A cache of formatted contents, by digest, on by default: unchanged
+      files cost next to nothing, also after a clone or branch switch.
+      --no-cache, --cache-location.
+    - Faster verification: a change of whitespace only where perl does
+      not read it passes without compiling. Such files need no installed
+      modules. Long files with non-ASCII text format many times faster.
+    - --range-start and --range-end, as in Prettier, for editors: only the
+      statements a range touches are formatted, at their indentation as
+      written. Also the range option of format_source and format_text.
+    - -c for --check, -l/--list-different, and --stdin-filepath, as in
+      Prettier.
+    - --write writes nothing until every file is formatted and verified,
+      then overwrites each in place: hardlinks, owner and ACLs stay, and
+      ^C stops it only between files.
+    - Files using __LINE__ are formatted like any other (refused since
+      1.0.2).
+    - Verification puts the directory a module's package name points to
+      on the path, so a project without lib/ loads its own modules.
+
+    [Layout]
+    - Lists of numbers and qw(...) fill their lines when they break,
+      instead of one item per line; qw keeps its delimiter.
+    - The list of a for loop breaks one item per line when it does not
+      fit, and hugs a last `qw(` or `[`.
+    - A hash written broken after its opening brace or parenthesis stays
+      so, one pair per line, as Prettier keeps objects; one without pairs,
+      as `{ %defaults }`, is still joined where it fits.
+    - `bless {...}, $class` that does not fit expands the hash, the class
+      after the closing brace, also for `ref($self) || $self`.
+    - An operator chain after return that does not fit goes into
+      `return (`, one operand per line; when only an operand breaks, no
+      parentheses are added.
+    - An assigned ternary keeps a simple condition beside the `=`, `?` and
+      `:` below it; a value after `=>` that does not fit breaks after the
+      `=>` first.
+    - An assigned `map { short } LIST` that does not fit goes below the
+      `=` instead of breaking its block.
+    - Named operators such as lc(...) and dereferences such as
+      `@{ $x || [] }` break inside their delimiters, like a call.
+    - A short right operand stays on the line where a broken left one
+      closes: `}) // {};`.
+    - The parenthesized condition of a statement modifier or of
+      `do {...} while (...)` breaks like that of `if (...)`; `while` stays
+      on the closing line of the do block. A modifier after a list or
+      block that breaks goes after its closing line, `} if COND`.
+    - A string, qw() or regex over several lines stays beside its `=` or
+      `=~`.
+    - Comments: a comment before an if/unless/for modifier stays on the
+      expression's line, so `## no critic` still applies; comments among
+      the items of a list, a call or a method chain stay where they are
+      and keep the indentation; comments on lines of their own are never
+      joined to the line above.
+    - A double-quoted string that interpolates and escapes nothing gets
+      single quotes, as Perl::Critic asks. A hash key that is a plain ASCII
+      name loses its quotes before `=>` in hashes and lists; number keys
+      keep them.
+    - A named sub's signature or prototype follows its name,
+      `sub add($x, $y)`; an anonymous sub keeps the space, `sub ($x)`.
+    - A filetest drops the parentheses around a plain operand, `-f $x`.
+    - Several layouts that changed again on a second run are now stable.
+
+    [Safety and fixes]
+    - --write replaced a symbolic link with a formatted copy and reset
+      permissions such as a script's executable bit.
+    - ^C stops perlier; it reached only the perl that verifies, so files
+      were refused and perlier went on. A perl that crashes while
+      verifying refuses the file instead of stopping perlier.
+    - Files no longer refused: v-strings such as 1.0.0, `print $fh -1`,
+      `print OUT ("x")`, a name part starting with a digit as in
+      Encode::KR::2022_KR, a `# line 42 "file"` comment (it keeps its
+      column, where perl reads it), blanks at line ends in a data section
+      or format, POD without =cut at the end, blanks after a comment (they
+      go), and modules using charnames, autodie or Object::Pad.
+    - `{ -abc => 1 }` no longer becomes `{ - abc => 1 }`, `print $x % 2`
+      no longer `print $x %2`, `return -1` no longer `return - 1`.
+    - A refusal names the compile error in full, not the deprecation
+      warnings of loaded modules.
 
 1.1.0 2026-12-12T09:46:02Z
 
