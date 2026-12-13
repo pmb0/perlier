@@ -51,6 +51,12 @@ Revision history for Perlier
       `is_deeply {\n  map {...} keys %h\n}, \\%h;`, goes on one line where
       it fits, written broken or not: it has no keys of its own to keep one
       per line. It spread over four lines, with a trailing comma.
+    - A hash written broken stays so only where it holds a pair, as
+      Prettier keeps an object of properties broken: `{\n  $o->settings\n}`,
+      `{\n  %defaults\n}` or `{\n  'a', 1\n}` go on one line where they
+      fit, as does `is_deeply {\n  $o->settings\n}, {...};`. Braces after
+      a name that leads another call's items, as in `like dies {...}, qr//;`,
+      are a block and stay as written.
     - Statements with heredocs are formatted like any other: spacing,
       quotes, line breaks. Each body follows the line that holds its
       `<<`, byte for byte, also when breaking moves `<<` to another line;

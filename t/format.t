@@ -46,6 +46,61 @@ my @cases = (
     };
     OUT
 
+  [
+    'a hash written broken stays so only where it holds a pair',
+    <<~'IN',
+      my $h = {
+        $o->settings
+      };
+      f({
+        %defaults, a => 1
+      });
+      g({
+        %defaults
+      });
+      my $l = {
+        'a', 1
+      };
+      my $s = bless {
+        a => 1
+      }, $class;
+      IN
+    <<~'OUT',
+      my $h = { $o->settings };
+      f({
+        %defaults,
+        a => 1,
+      });
+      g({ %defaults });
+      my $l = { 'a', 1 };
+      my $s = bless {
+        a => 1,
+      }, $class;
+      OUT
+  ],
+
+  [
+    'braces after a name are a block where the call leads another',
+    <<~'IN',
+      is_deeply {
+        $o->settings
+      }, { a => 1 };
+      my $e = dies {
+        $o->settings
+      };
+      like dies {
+        $o->settings
+      }, qr/x/;
+      IN
+    <<~'OUT',
+      is_deeply { $o->settings }, { a => 1 };
+      my $e = dies { $o->settings };
+      like dies {
+        $o->settings
+      }, qr/x/;
+      OUT
+  ],
+
   ['hash refs keep spaces inside braces', <<~'IN', <<~'OUT'],
     my $h = {a => [1,2]};
     IN

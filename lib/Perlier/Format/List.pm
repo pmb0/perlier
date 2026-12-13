@@ -16,7 +16,7 @@ our @EXPORT_OK = qw(
 );
 
 use Perlier::Doc qw(:all);
-use Perlier::Format::Node qw(kids is_tok last_row inside);
+use Perlier::Format::Node qw(key kids is_tok last_row inside);
 use Perlier::Format::Literal qw(
   multiline_literal holds_multiline_literal qw_parts
 );
@@ -472,7 +472,7 @@ sub delimited($self, $n, %opt) {
       trailing_comma => !$block_like,
       written_broken =>
         $open eq '{' &&
-        !_made_by_stage(\@inner) &&
+        _keeps_lines($n, \@inner) &&
         written_broken($kids[0], \@inner),
       may_hug => $words,
       may_fill => $open eq '[',
@@ -481,10 +481,47 @@ sub delimited($self, $n, %opt) {
   ];
 }
 
-# { map {...} @x }: no keys of its own to keep one per line
+# Whether a hash written broken stays so. Prettier's objects always hold
+# properties; a hash has keys to keep one per line only where it holds a
+# pair: not { $o->settings }, { %defaults } or { map {...} @x }.
+sub _keeps_lines($n, $inner) {
+  return (
+    _holds_pair($inner) ||
+    (_block_of_inner_call($n) && !_made_by_stage($inner))
+  );
+}
+
+# Read as a hash, its trailing comma would go into the block
 sub _made_by_stage($inner) {
   my @named = grep { $_->is_named && $_->type ne 'comment' } @$inner;
   return @named == 1 && $named[0]->type =~ /^(?:map_grep|sort)_expression$/;
+}
+
+sub _holds_pair($inner) {
+  my ($list) = grep { $_->is_named && $_->type ne 'comment' } @$inner;
+  return !!($list &&
+    $list->type eq 'list_expression' &&
+    grep { is_tok($_, '=>') } kids($list));
+}
+
+# like dies {...}, qr//: the grammar reads the block as a hash, as it does
+# in is_deeply {...}, {...}. A call that leads another's items takes a
+# block; one alone, a hash.
+sub _block_of_inner_call($n) {
+  my $call = $n->parent;
+  my $outer = $call->parent;
+  return (
+    _leads_call($n, $call) &&
+    $outer->type eq 'ambiguous_function_call_expression' &&
+    _leads_call($call, $outer)
+  );
+}
+
+sub _leads_call($n, $call) {
+  return (
+    $call->type eq 'ambiguous_function_call_expression' &&
+    key((kids($call))[1]) eq key($n)
+  );
 }
 
 # As Prettier's objects: a hash written with a line break after its opening
