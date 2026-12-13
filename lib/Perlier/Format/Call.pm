@@ -19,6 +19,9 @@ use Perlier::Format::Node qw(kids is_tok inside);
 
 my %PRINTER;
 
+# The functions that take a filehandle before their list
+our %TAKES_FILEHANDLE = map { $_ => 1 } qw(print printf say exec system);
+
 sub _args($self, $n) {
   my @inner = inside($n, '(', ')');
   return $self->list_doc('(', ')', \@inner, trailing_comma => 1, may_hug => 1);
@@ -39,8 +42,38 @@ $PRINTER{function_call_expression} = sub ($self, $n) {
   push @head, shift @kids while @kids && !is_tok($kids[0], '(');
   die { unformattable => 'comment in call head' }
     if grep { $_->type eq 'comment' } @head;
-  return [(map { $self->generic_or_text($_) } @head), $self->_args($n)];
+  return [
+    (map { $self->generic_or_text($_) } @head),
+    _names_filehandle($n) ? ' ' : (),
+    $self->_args($n),
+  ];
 };
+
+# `print OUT ("x")` prints to OUT, `print OUT("x")` what sub OUT returns:
+# after print and its kind, a space between name and `(` makes the name a
+# filehandle, which the grammar still reads as a call
+sub _names_filehandle($call) {
+  my ($name, $open) = kids($call);
+  return !!0
+    if $name->type ne 'function' || $name->end_char == $open->start_char;
+  # What starts with it: `print OUT (1), 2`, `print OUT (1) x 2`
+  my $first = $call;
+  $first = $first->parent
+    while $first->parent && $first->parent->start_char == $call->start_char;
+  my $list = $first->parent // return !!0;
+  return !!0 if $list->type !~ /function_call_expression\z/;
+  my ($function, $arg) =
+    grep { $_->is_named && $_->type ne 'comment' } kids($list);
+  return $arg->start_char == $call->start_char && takes_filehandle($function);
+}
+
+# Whether the function node names print or its kind, also as CORE::print
+sub takes_filehandle($function) {
+  return (
+    $function->type eq 'function' &&
+    $TAKES_FILEHANDLE{$function->text =~ s/\ACORE:://r}
+  );
+}
 
 # lc(...): the parentheses break like a call's. Without a trailing comma:
 # these take one argument. A filetest's parentheses only group, and mislead:
@@ -119,6 +152,8 @@ $PRINTER{ambiguous_function_call_expression} = sub ($self, $n) {
     if $kids[1]->type eq 'comment' ||
       grep({ $_->type eq 'comment' } @kids) &&
         grep { $_->type eq 'indirect_object' } @kids;
+  die { unformattable => 'a call perl reads in place of a filehandle' }
+    if _call_as_filehandle($n);
   return $self->stages($n) if is_stage($n);
   # No filehandle: the hash prints it as what perl reads
   splice @kids, 1, 1 if _modulus($n);
@@ -228,8 +263,19 @@ sub simple_argument($n, $depth = 0) {
   return !grep { !simple_argument($_, $depth + 1) } kids($n);
 }
 
-# The functions that take a filehandle before their list
-our %TAKES_FILEHANDLE = map { $_ => 1 } qw(print printf say exec system);
+# `print STDERR(1)` prints what sub STDERR returns: the grammar reads the
+# filehandle STDERR, which a space before `(` would make it
+sub _call_as_filehandle($call) {
+  my ($function, $object, $next) = kids($call);
+  return (
+    $next &&
+    $object->type eq 'indirect_object' &&
+    $next->start_char == $object->end_char &&
+    $next->text =~ /\A\(/ &&
+    (kids($object))[0]->type eq 'filehandle' &&
+    takes_filehandle($function)
+  );
+}
 
 # `print $x %2` prints $x % 2: perl takes the variable for a filehandle
 # only when a name follows the %, as in `print $fh %h`. The grammar reads a

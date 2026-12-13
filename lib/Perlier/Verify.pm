@@ -118,8 +118,11 @@ my %LIST_OPERATOR = map { $_ => 1 } qw(print printf say exec system);
 # - one word, as in Encode::KR::2022_KR, which the grammar may split
 # - a bare v-string: 1.0.0 is "\1\0\0", 1.0 . 0 is "10"
 # - a sigil before its block: $#{x}
+# - a name and `(` after print: `print OUT (1)` prints 1 to OUT,
+#   `print OUT(1)` what sub OUT returns, also for STDERR
 sub _spacing_matters($leaves, $i) {
   my ($left, $right) = @$leaves[$i, $i + 1];
+  return !!1 if $right->{text} eq '(' && _filehandle_name($leaves, $i);
   return !!1 if $left->{text} =~ /[\w:']\z/ && $right->{text} =~ /\A[\w:']/;
   return !!1
     if ($left->{type} eq 'number' && $right->{text} eq '.') ||
@@ -146,9 +149,27 @@ sub _after_list_operator($leaves, $i) {
   for my $k (reverse(($i > 6 ? $i - 6 : 0) .. $i - 1)) {
     my $leaf = $leaves->[$k];
     return !!0 if $leaf->{type} eq ';';
-    return !!1 if $LIST_OPERATOR{$leaf->{type}};
+    return !!1 if _list_operator($leaf);
   }
   return !!0;
+}
+
+# Whether leaf $i is a bare name in the filehandle slot of print and its
+# kind: `print OUT`, `print(OUT`
+sub _filehandle_name($leaves, $i) {
+  my $name = $leaves->[$i];
+  return !!0 if $name->{literal} || $name->{text} !~ /\A[A-Za-z_][\w:']*\z/;
+  my $k = $i - 1;
+  $k-- if $k > 0 && $leaves->[$k]{text} eq '(' && !$leaves->[$k]{literal};
+  return $k >= 0 && _list_operator($leaves->[$k]);
+}
+
+sub _list_operator($leaf) {
+  return (
+    !$leaf->{literal} &&
+    ($LIST_OPERATOR{$leaf->{type}} ||
+      $leaf->{text} =~ /\ACORE::(\w+)\z/ && $LIST_OPERATOR{$1})
+  );
 }
 
 sub _same_tokens($root_a, $text_a, $root_b, $text_b) {

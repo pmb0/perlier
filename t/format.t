@@ -1634,6 +1634,33 @@ my @cases = (
       OUT
   ],
 
+  [
+    'a name and `(` after print stay apart or together as written',
+    <<~'IN',
+      print OUT ("x\n");
+      printf OUT  ("%s", 1);
+      print OUT (1) x 2, 3;
+      say(OUT ("a"));
+      exec PROG
+        ("a");
+      CORE::system PROG ("a");
+      print STDERR (1);
+      print STDERR(1);
+      f(OUT ("x"));
+      IN
+    <<~'OUT',
+      print OUT ("x\n");
+      printf OUT ('%s', 1);
+      print OUT (1) x 2, 3;
+      say(OUT ('a'));
+      exec PROG ('a');
+      CORE::system PROG ('a');
+      print STDERR (1);
+      print STDERR(1);
+      f(OUT('x'));
+      OUT
+  ],
+
   ['for with two variables breaks like for with one', <<~'IN', <<~'OUT'],
     foreach my ( $k , $v ) ( %h ) { say $k }
     for my ($key, $value) (first($aaaa), second($bbbb)) { say $k }
@@ -2366,8 +2393,10 @@ subtest 'fast verification: tokens, tree and safe whitespace' => sub {
       $same->("my \$x=1;\n", "my \$x = 1;\n"),
       $same->("f(1, 2);\n", "f(1, 3);\n"),
       $same->("use Encode::KR::2022_KR;\n", "use Encode::KR:: 2022 _KR;\n"),
+      $same->("print \$fh (1);\n", "print \$fh(1);\n"),
+      $same->("f(OUT (1));\n", "f(OUT(1));\n"),
     ],
-    [T(), T(), T(), T(), F(), T(), F(), F()],
+    [T(), T(), T(), T(), F(), T(), F(), F(), T(), T()],
     'whitespace may change except where perl reads it, after a word',
   );
   is(
@@ -2450,6 +2479,13 @@ subtest 'fast verification: tokens, tree and safe whitespace' => sub {
     ['s{a}{$x;};', 's{a}{$x};'],
     ['my $s = q(,);', 'my $s = q();'],
     ['my @w = qw(,);', 'my @w = qw();'],
+    # A space before `(` makes the name a filehandle, else a sub
+    ['print OUT ("x");', 'print OUT("x");'],
+    ['print STDERR(1);', 'print STDERR (1);'],
+    ['print(OUT (1));', 'print(OUT(1));'],
+    ['printf OUT (1) x 2;', 'printf OUT(1) x 2;'],
+    ['exec PROG ("a");', 'exec PROG("a");'],
+    ['CORE::say OUT (1);', 'CORE::say OUT(1);'],
   );
   is(
     [map { $same->("$_->[0]\n", "$_->[1]\n") } @read_by_perl],
@@ -2486,6 +2522,34 @@ subtest 'fast verification: tokens, tree and safe whitespace' => sub {
       "use No::Such::Module;\nif (\$x) {\n  f(<<~E);\n    a\n    E\n}\n",
     ],
     'so a shifted <<~ body needs no compiling either',
+  );
+};
+
+subtest 'verification refuses what perl reads otherwise' => sub {
+  my $p = Perlier->new;
+  my $differences = sub ($was, $is) {
+    return Perlier::Verify->new(perlier => $p)->differences(
+      $was,
+      $is,
+      $was,
+      $is,
+    );
+  };
+  my @rewrites = (
+    ["print OUT (\"x\\n\");\n", "print OUT(\"x\\n\");\n"],
+    ["print STDERR(1);\n", "print STDERR (1);\n"],
+  );
+  is(
+    [map { $differences->(@$_) } @rewrites],
+    [map { 'op tree differs' } @rewrites],
+    'a name before `(` after print, glued or apart',
+  );
+  my $in = "print OUT  (\"x\\n\");\nprint STDERR(1);\n";
+  my $r = $p->format_source($in);
+  is(
+    [$r->status, $r->output, [$r->kept]],
+    ['formatted', "print OUT (\"x\\n\");\nprint STDERR(1);\n", []],
+    'and the formatter keeps them as perl reads them',
   );
 };
 
