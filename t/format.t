@@ -1661,6 +1661,26 @@ my @cases = (
       OUT
   ],
 
+  ['a `# line` directive keeps the column perl reads it in', <<~'IN', <<~'OUT'],
+    sub f {
+    #line 5 "a"
+      1;
+        # line 7
+      2;
+    }
+      # line 9
+    g(); # line 3
+    IN
+    sub f {
+    #line 5 "a"
+      1;
+        # line 7
+      2;
+    }
+      # line 9
+    g(); # line 3
+    OUT
+
   ['for with two variables breaks like for with one', <<~'IN', <<~'OUT'],
     foreach my ( $k , $v ) ( %h ) { say $k }
     for my ($key, $value) (first($aaaa), second($bbbb)) { say $k }
@@ -2546,6 +2566,25 @@ subtest 'verification refuses what perl reads otherwise' => sub {
     [map { $differences->(@$_) } @rewrites],
     [map { 'op tree differs' } @rewrites],
     'a name before `(` after print, glued or apart',
+  );
+  my @directives = (
+    ["if (\$x) {\n#line 5\n  f();\n}\n", "if (\$x) {\n  #line 5\n  f();\n}\n"],
+    ["  # line 9 \"a\"\nf();\n", "# line 9 \"a\"\nf();\n"],
+    ["f(); # line 9\n", "f();\n# line 9\n"],
+  );
+  is(
+    [map { $differences->(@$_) } @directives],
+    [map { 'line directive changed' } @directives],
+    'a `# line` directive that moves to or from column 0',
+  );
+  my $list = "f(\n#line 5\n1);\n";
+  is(
+    [
+      [$p->format_source($list)->kept],
+      scalar $differences->("# lines\n", "  # lines\n"),
+    ],
+    [[['line directive changed', 1, 3]], undef],
+    'is left as written where the formatter would move it; other comments may',
   );
   my $shift = "print \$fh<<E;\na\nE\n";
   is(

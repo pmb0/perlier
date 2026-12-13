@@ -122,6 +122,14 @@ sub print_doc($doc, %opt) {
         push @out, "\n" . $line_lead;
         $pos = $ind;
       }
+    } elsif ($t eq 'trim') {
+      _trim_trailing(\@out);
+      my $line = '';
+      for my $part (reverse @out) {
+        $line = $part . $line;
+        last if $part =~ /\n/;
+      }
+      ($pos, $line_lead) = (_advance($opt{column} // $base, $line), '');
     } elsif ($t eq 'break_parent') {
       # only a marker for _propagate_breaks
     } else {

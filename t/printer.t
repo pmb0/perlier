@@ -269,4 +269,12 @@ subtest 'no trailing whitespace, literal lines start at column 0' => sub {
   is print_doc($doc), "x\n\n  y\n=pod";
 };
 
+subtest 'trim drops the indentation of its line' => sub {
+  my $doc = group([
+    'x',
+    indent([hardline(), trim(), '#line 1', hardline(), group([' ', 'y'])]),
+  ]);
+  is print_doc($doc, width => 5), "x\n#line 1\n   y";
+};
+
 done_testing;

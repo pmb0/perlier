@@ -14,7 +14,9 @@ use List::Util ();
 our @EXPORT_OK = qw(heredoc_positions);
 
 use Perlier::Doc qw(:all);
-use Perlier::Format::Node qw(key kids is_tok last_row written lines);
+use Perlier::Format::Node qw(
+  key kids is_tok last_row written lines line_directive
+);
 use Perlier::Format::Literal qw(%VERBATIM multiline_literal);
 
 my %PRINTER;
@@ -318,7 +320,7 @@ sub statements($self, $n, %opt) {
         $prev->{last} = $k;
       } else {
         push @items, {
-          doc => [$k->text],
+          doc => [$self->_own_line_comment($k)],
           first => $k,
           last => $k,
           kind => 'comment',
@@ -486,6 +488,15 @@ sub statements($self, $n, %opt) {
     $prev = $it;
   }
   return \@out;
+}
+
+# A `# line` directive keeps the column it was written in: perl reads it
+# at column 0 only
+sub _own_line_comment($self, $k) {
+  return $k->text if !line_directive($k);
+  my $line_start = rindex($self->{src}, "\n", $k->start_char - 1) + 1;
+  my $lead = substr $self->{src}, $line_start, $k->start_char - $line_start;
+  return $lead =~ /\A[ \t]*\z/ ? [trim(), $lead, $k->text] : $k->text;
 }
 
 # Blocks of statements. 'always': broken even with one statement (sub

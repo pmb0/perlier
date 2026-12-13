@@ -24,6 +24,7 @@ use File::Spec;
 use Config ();
 use IPC::Run3 qw(run3);
 use List::Util ();
+use Perlier::Format::Node ();
 
 # Lines of warnings, plain or from a logger, before a compile error
 my $WARNING = qr/\b(?:is deprecated|is experimental)\b|\A\[[^\]]*\] /;
@@ -40,7 +41,7 @@ sub differences($self, $text, $out, $bytes, $out_bytes) {
   my $tree_b = $self->{perlier}->parse($out);
   my $after = _opaque_parts($tree_b->root_node);
   return 'new parse errors' if $after->{errors} > $was->{parts}{errors};
-  for my $kind (qw(comment pod heredoc_content)) {
+  for my $kind ('comment', 'pod', 'heredoc_content', 'line directive') {
     return "$kind changed"
       if join("\0", @{$was->{parts}{$kind}}) ne join("\0", @{$after->{$kind}});
   }
@@ -393,12 +394,21 @@ sub _string_value($n) {
 }
 
 sub _opaque_parts($root) {
-  my %parts = (errors => 0, comment => [], pod => [], heredoc_content => []);
+  my %parts = (
+    errors => 0,
+    comment => [],
+    pod => [],
+    heredoc_content => [],
+    # Whether each starts its line, where perl reads it
+    'line directive' => [],
+  );
   my @tokens;
   my @todo = ($root);
   while (my $n = shift @todo) {
     my $t = $n->type;
     $parts{errors}++ if $t eq 'ERROR' || $n->is_missing;
+    push @{$parts{'line directive'}}, $n->start_column == 0 ? 1 : 0
+      if $t eq 'comment' && Perlier::Format::Node::line_directive($n);
     push @tokens, $n->text if $t =~ /heredoc_token\z/;
     if (exists $parts{$t} && ref $parts{$t}) {
       # Line endings follow the file's first line; deparse checks those that

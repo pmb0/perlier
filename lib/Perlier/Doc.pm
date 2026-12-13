@@ -20,7 +20,7 @@ use Exporter 'import';
 our @EXPORT_OK = qw(
   group best_fitting indent line softline hardline literalline if_break
   line_suffix break_parent join_docs will_break flat_doc group_id
-  indent_if_break fill after_line
+  indent_if_break fill after_line trim
 );
 our %EXPORT_TAGS = (all => \@EXPORT_OK);
 
@@ -106,6 +106,12 @@ sub literalline(%opt) {
     },
     break_parent(),
   ];
+}
+
+# Drops the indentation of the line it is on: text after it starts where
+# it was written, as a `# line` directive must
+sub trim() {
+  return { t => 'trim' };
 }
 
 sub if_break($broken, $flat = '', %opt) {

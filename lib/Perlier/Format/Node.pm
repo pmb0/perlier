@@ -10,6 +10,7 @@ no warnings qw(experimental::signatures);
 use Exporter 'import';
 our @EXPORT_OK = qw(
   key kids is_tok last_row written lines inside modifier_condition
+  line_directive
 );
 
 # What names a node across formatters of the same source
@@ -25,6 +26,13 @@ sub kids($n) {
 
 sub is_tok($n, $text) {
   return !$n->is_named && $n->text eq $text;
+}
+
+# A comment perl reads as `# line 42 "file"` where it starts a line: it
+# sets the line number and file name of what follows. Broader than perl's
+# test, which also wants nothing after the file name.
+sub line_directive($comment) {
+  return $comment->text =~ /\A#[ \t]*line[ \t]+\d+(?![^ \t\r])/;
 }
 
 sub last_row($n) {

@@ -13,6 +13,13 @@ Revision history for Perlier
       name or the filehandle of print: `print $fh <<EOF` prints a heredoc,
       `print $fh<<EOF` a shift. The grammar reads a heredoc in both, so
       perlier added the space and the fast check passed it.
+    - A `# line 42 "file"` comment on a line of its own keeps the column
+      it was written in. Perl reads it only at column 0: indented in a
+      block, it stopped setting the line number of what follows, and an
+      indented one moved to column 0 started to. Verification refuses
+      any such comment that moves to or from column 0; where the
+      formatter would move one, as among the items of a list, the
+      statement stays as written.
     - A statement with a heredoc that shares its line with `__END__`, as
       in `print <<EOT; __END__`, whose body perl reads from the next line,
       stays as written: an empty line got added after the body, and the
