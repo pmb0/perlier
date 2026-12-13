@@ -278,6 +278,8 @@ sub _fits($next, $rest, $width, $layout, %opt) {
     } elsif ($t eq 'line' && !$d->{soft}) {
       $width--;
       $own ||= !$in_rest;
+    } elsif ($t eq 'trim' && $broke) {
+      $width = $layout->{width};
     }
   }
 }

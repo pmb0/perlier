@@ -277,4 +277,19 @@ subtest 'trim drops the indentation of its line' => sub {
   is print_doc($doc, width => 5), "x\n#line 1\n   y";
 };
 
+subtest 'a line after trim is measured from column 0' => sub {
+  my $variant = [
+    'f(',
+    indent([indent([hardline(), trim(), '#line 1 "abc"'])]),
+    hardline(),
+    ')',
+  ];
+  my $doc = best_fitting(
+    variants => [$variant],
+    expanded => 'expanded',
+    whole => !!1,
+  );
+  is print_doc($doc, width => 13), "f(\n#line 1 \"abc\"\n)";
+};
+
 done_testing;

@@ -108,8 +108,8 @@ sub literalline(%opt) {
   ];
 }
 
-# Drops the indentation of the line it is on: text after it starts where
-# it was written, as a `# line` directive must
+# Drops the indentation of the line it starts: what follows starts at
+# column 0
 sub trim() {
   return { t => 'trim' };
 }
