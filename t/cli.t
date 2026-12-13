@@ -192,7 +192,7 @@ is(
 
   # A bad width stops the run before any file
   my @bad;
-  for my $width ('99999999999999999999', '10001', '-1') {
+  for my $width ('99999999999999999999', '10001', '-1', '0') {
     run3 [$^X, 'script/perlier', '--check', '--print-width', $width, "$d/d.pl"],
       undef,
       \my $out,
@@ -203,16 +203,44 @@ is(
     push @bad, [$out, $err, $? >> 8];
   }
   my $bad = 'not a whole number from 1 to 10000';
+  my $see = "[error] See perlier --help for the options.\n";
   is(
     \@bad,
     [
       (
-        ['', "[error] --print-width: $bad\n", 2],
+        ['', "[error] --print-width: $bad\n$see", 2],
         ['', "[error] PERLIER_PRINT_WIDTH: $bad\n", 2],
-      ) x 3,
+      ) x 4,
     ],
     'a width out of bounds is an error of the call',
   );
+
+  # An .editorconfig perlier cannot read stops the run before any file
+  SKIP: {
+    delete local $ENV{PERLIER_PRINT_WIDTH};
+    $put->('locked/.editorconfig', "[*]\nmax_line_length = 30\n");
+    $put->('locked/a.pl', "f( 1 );\n");
+    chmod 0, "$d/locked/.editorconfig" or die;
+    skip 'root reads any file', 1 if -r "$d/locked/.editorconfig";
+    my @got;
+    for my $args (
+      ['--write', "$d/locked"],
+      ['--stdin-filepath', "$d/locked/b.pl"],
+    ) {
+      my $code = "f( 1 );\n";
+      run3 [$^X, 'script/perlier', '--no-cache', @$args],
+        \$code,
+        \my $out,
+        \my $err;
+      push @got, [$out, $err, $? >> 8];
+    }
+    my $locked = "[error] $d/locked/.editorconfig: Permission denied\n";
+    is(
+      [@got, slurp("$d/locked/a.pl")],
+      [['', $locked, 2], ['', $locked, 2], "f( 1 );\n"],
+      'an unreadable .editorconfig is an error of the call',
+    );
+  }
 }
 
 {

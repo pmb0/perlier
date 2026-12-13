@@ -86,13 +86,13 @@ sub usage_error(@why) {
 
 # A bad width is the caller's, not one file's: no file is formatted
 sub check_width() {
-  my $ok = eval {
-    defined $format{print_width}
-      ? Perlier::Config::valid_width('--print-width', $format{print_width})
-      : Perlier::Config::from_env();
-    1;
-  };
-  return if $ok;
+  if (defined $format{print_width}) {
+    eval {
+      Perlier::Config::valid_width('--print-width', $format{print_width});
+    } // usage_error($@ =~ s/\n\z//r);
+    return;
+  }
+  return if eval { Perlier::Config::from_env() };
   print STDERR "[error] $@";
   exit 2;
 }
@@ -164,17 +164,14 @@ push @inc, grep { -d } 'lib', 't/lib';
 my $cache = cache();
 my %setup; # per line width, not per file
 
-# How to format $file: a Perlier for its line width, and the cache's name
-# for its layout
-sub setup_for($file) {
-  my %o = defined $format{print_width}
-    ? %format
-    : %{Perlier::Config::for_file($file)};
-  return $setup{$o{print_width} // ''} //= do {
+# A Perlier for the line width of %$options, and the cache's name for its
+# layout
+sub setup_for($options) {
+  return $setup{$options->{print_width} // ''} //= do {
     # Formatting the result again, to see it stays, costs as much as the
     # formatting: worth it where a report is the point, as in CI
     my $perlier = Perlier->new(
-      %o,
+      %$options,
       inc => \@inc,
       check_stable => !!($opt{check} || $opt{list}),
     );
@@ -185,19 +182,30 @@ sub setup_for($file) {
   };
 }
 
+# How to format $file. Dies with { config => why } where its configuration
+# cannot be read, as an .editorconfig without permission to read it.
 sub job_for($file) {
-  my $job = eval {
-    +{
-      file => $file,
-      setup => setup_for($file),
+  my ($options, $tab_width) = eval {
+    (
+      defined $format{print_width}
+        ? \%format
+        : Perlier::Config::for_file($file),
       # Only the whitespace a range keeps has tabs to measure
-      tab_width => $range ? Perlier::Config::tab_width($file) : undef,
-    };
+      $range ? Perlier::Config::tab_width($file) : undef,
+    );
+  } or die { config => $@ };
+  return {
+    file => $file,
+    setup => setup_for($options),
+    tab_width => $tab_width,
   };
-  return $job if $job;
-  # An error of the call, as a file in a missing directory: no file is
-  # formatted. Perlier::Config names the path at fault.
-  print STDERR "[error] $@";
+}
+
+# A configuration job_for cannot read is the call's error, not one file's:
+# no file is formatted. Perlier::Config names the path at fault.
+sub config_error($err) {
+  die $err if ref $err ne 'HASH' || !defined $err->{config};
+  print STDERR "[error] $err->{config}";
   exit 2;
 }
 
@@ -231,17 +239,24 @@ if (defined(my $path = $opt{stdin_filepath})) {
     print $bytes;
     exit 0;
   }
-  my $r = check_bytes(job_for($path), $bytes);
+  my $job = eval { job_for($path) } // config_error($@);
+  my $r = check_bytes($job, $bytes);
   print STDERR $r->{err};
   print $r->{out};
   exit $r->{exit};
 }
 
 # Every file's configuration first: a broken one stops before any write
-my @jobs = map { job_for($_) }
-  grep { !$ignore->ignores($_) }
-  map { -d $_ ? perl_files($_) : $_ }
-  @ARGV;
+my $jobs =
+  eval {
+    [
+      map { job_for($_) }
+        grep { !$ignore->ignores($_) }
+        map { -d $_ ? perl_files($_) : $_ }
+        @ARGV,
+    ];
+  } // config_error($@);
+my @jobs = @$jobs;
 
 # Reports as Prettier's: progress on stdout, problems on stderr. Paths and
 # code are printed as the bytes they are.
