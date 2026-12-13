@@ -37,9 +37,12 @@ Revision history for Perlier
       points to `--help`, exit 2: a range with two files, unequal numbers
       of `--range-start` and `--range-end`, `--check` with `--write`, an
       unknown option. Before, perlier printed the whole help and nothing
-      of what was wrong. A file in a directory that does not exist, also
-      as `--stdin-filepath`, is an `[error]` with exit 2 instead of a bare
-      message and whatever exit code perl's error number gave.
+      of what was wrong.
+    - A `--stdin-filepath` in a directory that does not exist formats
+      stdin, as Prettier does, with the .editorconfig of the nearest
+      directory that exists. perlier died with a bare message and
+      whatever exit code perl's error number gave; so it did for a file
+      named in such a directory, which is now missing like any other.
     - `--write` finishes the file it writes before ^C, TERM or HUP stop
       it: a file is rewritten in place, new text over old, then cut to
       length, and in between it held the new text followed by the old

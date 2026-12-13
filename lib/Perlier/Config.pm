@@ -88,12 +88,21 @@ sub _editorconfig($file, $key) {
   return undef;
 }
 
-# The file's path with its directory resolved: `..` and symbolic links
+# The file's path with its directory resolved: `..` and symbolic links.
+# A directory that does not exist, as --stdin-filepath may name, holds no
+# configuration: as with Prettier, the search starts at the nearest one
+# that exists. Missing directories are no links, so their `..` is textual.
 sub _real_path($file) {
-  my $dir =
-    Cwd::abs_path(dirname(File::Spec->rel2abs($file))) //
-    die "$file: no such directory\n";
-  return File::Spec->catfile($dir, basename($file));
+  my $dir = dirname(File::Spec->rel2abs($file));
+  my (@missing, $real);
+  until (defined($real = Cwd::abs_path($dir))) {
+    unshift @missing, basename($dir);
+    $dir = dirname($dir);
+  }
+  for (@missing) {
+    $real = $_ eq '..' ? dirname($real) : File::Spec->catdir($real, $_);
+  }
+  return File::Spec->catfile($real, basename($file));
 }
 
 # The files called $name in $dir and above it, nearest first

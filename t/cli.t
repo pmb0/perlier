@@ -136,6 +136,8 @@ is(
     push @got, $run->('x.pl'), $run->('x.pl', '--print-width', 40);
   }
   push @got, $run->('plain/x.pl');
+  # As Prettier: a directory that does not exist holds no configuration
+  push @got, $run->('no/such/x.pl'), $run->('plain/no/such/../x.pl');
   # Each width lays the code out differently
   my %at = map {
     (
@@ -146,8 +148,8 @@ is(
   } 20, 30, 40, 80;
   is(
     [@got, scalar keys %{{ reverse %at }}],
-    [@at{30, 40, 20, 40, 80}, 4],
-    'command line, environment, .editorconfig, default',
+    [@at{30, 40, 20, 40, 80, 30, 80}, 4],
+    'command line, environment, nearest .editorconfig, default',
   );
 
   # A tab a range keeps is as wide as .editorconfig has it: 24 columns with
@@ -558,8 +560,6 @@ subtest 'the cache: formatted contents are not formatted again' => sub {
   my $see = "[error] See perlier --help for the options.\n";
   is(
     [
-      $run->(\$code, '--stdin-filepath', '/nonexistent/dir/x.pl'),
-      $run->(undef, '/nonexistent/dir/x.pl'),
       $run->(undef, '--range-start', 1, "$d/a.pl", "$d/b.pl"),
       $run->(
         undef,
@@ -579,8 +579,6 @@ subtest 'the cache: formatted contents are not formatted again' => sub {
       $run->(\$code, '--stdin-filepath', "$d/a.pl", "$d/b.pl"),
     ],
     [
-      ['', "[error] /nonexistent/dir/x.pl: no such directory\n", 2],
-      ['', "[error] /nonexistent/dir/x.pl: no such directory\n", 2],
       ['', "[error] a range takes one file or stdin\n$see", 2],
       ['', "[error] 2 --range-start and 1 --range-end do not pair up\n$see", 2],
       [
@@ -603,6 +601,17 @@ subtest 'the cache: formatted contents are not formatted again' => sub {
       ],
     ],
     'an error of the call says what is wrong and exits 2',
+  );
+  is(
+    [
+      $run->(undef, '/nonexistent/dir/x.pl'),
+      $run->(\$code, '--stdin-filepath', '/nonexistent/dir/x.pl'),
+    ],
+    [
+      ['', "[error] /nonexistent/dir/x.pl: No such file or directory\n", 2],
+      [$code, '', 0],
+    ],
+    'a file in a missing directory is missing; stdin named so is formatted',
   );
 }
 
