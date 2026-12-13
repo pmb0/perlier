@@ -15,31 +15,46 @@ use Perlier::Config;
 use Perlier::Ignore;
 
 my (%opt, %format);
-my @inc;
-GetOptions(
-  'check|c' => \$opt{check},
-  'list-different|l' => \$opt{list},
-  'stdin-filepath=s' => \$opt{stdin_filepath},
-  'range-start=i' => \my @range_starts,
-  'range-end=i' => \my @range_ends,
-  'write|w' => \$opt{write},
-  'cache!' => \($opt{cache} = 1),
-  'cache-location=s' => \$opt{cache_location},
-  'ignore-path=s' => \my @ignore_paths,
-  'I=s' => \@inc,
-  'help|h' => \$opt{help},
-  'version|v' => \$opt{version},
-  'jobs|j=i' => \$opt{jobs},
-  'print-width=i' => \$format{print_width},
-) or usage(2);
+my (@inc, @range_starts, @range_ends, @ignore_paths);
+# Alone, perlier shows how to call it
+usage(2) if !@ARGV;
+# Getopt::Long warns of what it does not take
+my @wrong;
+my $parsed = do {
+  local $SIG{__WARN__} = sub ($why) { push @wrong, $why =~ s/\n\z//r };
+  GetOptions(
+    'check|c' => \$opt{check},
+    'list-different|l' => \$opt{list},
+    'stdin-filepath=s' => \$opt{stdin_filepath},
+    'range-start=i' => \@range_starts,
+    'range-end=i' => \@range_ends,
+    'write|w' => \$opt{write},
+    'cache!' => \($opt{cache} = 1),
+    'cache-location=s' => \$opt{cache_location},
+    'ignore-path=s' => \@ignore_paths,
+    'I=s' => \@inc,
+    'help|h' => \$opt{help},
+    'version|v' => \$opt{version},
+    'jobs|j=i' => \$opt{jobs},
+    'print-width=i' => \$format{print_width},
+  );
+};
+usage_error(@wrong) if !$parsed;
 usage(0) if $opt{help};
 if ($opt{version}) {
   say $Perlier::VERSION;
   exit 0;
 }
-usage(2) if 1 < grep { $opt{$_} } qw(check write list);
+usage_error('use only one of --check, --list-different and --write')
+  if 1 < grep { $opt{$_} } qw(check write list);
 my $range = ranges();
-usage(2) if defined $opt{stdin_filepath} ? @ARGV || $opt{write} : !@ARGV;
+if (defined $opt{stdin_filepath}) {
+  usage_error('--stdin-filepath reads the code from stdin, not from files')
+    if @ARGV;
+  usage_error('--write cannot write to stdin') if $opt{write};
+} else {
+  usage_error('no files given') if !@ARGV;
+}
 delete @format{grep { !defined $format{$_} } keys %format};
 check_width();
 
@@ -49,12 +64,24 @@ check_width();
 sub ranges() {
   my $n = max(scalar @range_starts, scalar @range_ends);
   return undef if !$n;
-  usage(2) if @range_starts && @range_ends && @range_starts != @range_ends;
-  usage(2) if !defined $opt{stdin_filepath} && (@ARGV != 1 || -d $ARGV[0]);
+  usage_error(
+    sprintf '%d --range-start and %d --range-end do not pair up',
+      scalar @range_starts,
+      scalar @range_ends,
+  ) if @range_starts && @range_ends && @range_starts != @range_ends;
+  usage_error('a range takes one file or stdin')
+    if !defined $opt{stdin_filepath} && (@ARGV != 1 || -d $ARGV[0]);
   my @ranges = map { [$range_starts[$_] // 0, $range_ends[$_]] } 0 .. $n - 1;
-  usage(2)
+  usage_error('--range-start must be 0 or more and at most its --range-end')
     if grep { $_->[0] < 0 || (defined $_->[1] && $_->[1] < $_->[0]) } @ranges;
   return \@ranges;
+}
+
+# What is wrong with the call, and where to look
+sub usage_error(@why) {
+  print STDERR map { "[error] $_\n" } @why;
+  print STDERR "[error] See perlier --help for the options.\n";
+  exit 2;
 }
 
 # A bad width is the caller's, not one file's: no file is formatted
@@ -167,7 +194,11 @@ sub job_for($file) {
       tab_width => $range ? Perlier::Config::tab_width($file) : undef,
     };
   };
-  return $job || die "$file: $@";
+  return $job if $job;
+  # An error of the call, as a file in a missing directory: no file is
+  # formatted. Perlier::Config names the path at fault.
+  print STDERR "[error] $@";
+  exit 2;
 }
 
 # A range formats part of a file: what it leaves says nothing of the rest

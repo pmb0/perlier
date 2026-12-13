@@ -20,6 +20,13 @@ Revision history for Perlier
       any such comment that moves to or from column 0; where the
       formatter would move one, as among the items of a list, the
       statement stays as written.
+    - An error of the call says what is wrong in one `[error]` line and
+      points to `--help`, exit 2: a range with two files, unequal numbers
+      of `--range-start` and `--range-end`, `--check` with `--write`, an
+      unknown option. Before, perlier printed the whole help and nothing
+      of what was wrong. A file in a directory that does not exist, also
+      as `--stdin-filepath`, is an `[error]` with exit 2 instead of a bare
+      message and whatever exit code perl's error number gave.
     - A statement with a heredoc that shares its line with `__END__`, as
       in `print <<EOT; __END__`, whose body perl reads from the next line,
       stays as written: an empty line got added after the body, and the

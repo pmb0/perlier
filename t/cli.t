@@ -547,4 +547,63 @@ subtest 'the cache: formatted contents are not formatted again' => sub {
   );
 };
 
+{
+  # What is wrong with the call, in one line each, before any file
+  my $d = tempdir(CLEANUP => 1);
+  my $run = sub ($in, @args) {
+    run3 [$^X, 'script/perlier', '--no-cache', @args], $in, \my $out, \my $err;
+    return [$out, $err, $? >> 8];
+  };
+  my $code = "f();\n";
+  my $see = "[error] See perlier --help for the options.\n";
+  is(
+    [
+      $run->(\$code, '--stdin-filepath', '/nonexistent/dir/x.pl'),
+      $run->(undef, '/nonexistent/dir/x.pl'),
+      $run->(undef, '--range-start', 1, "$d/a.pl", "$d/b.pl"),
+      $run->(
+        undef,
+        '--range-start',
+        1,
+        '--range-start',
+        2,
+        '--range-end',
+        3,
+        "$d/a.pl",
+      ),
+      $run->(undef, '--range-start', 2, '--range-end', 1, "$d/a.pl"),
+      $run->(undef, '--bogus', "$d/a.pl"),
+      $run->(undef, '-c', '-w', "$d/a.pl"),
+      $run->(undef, '--check'),
+      $run->(\$code, '--stdin-filepath', "$d/a.pl", '--write'),
+      $run->(\$code, '--stdin-filepath', "$d/a.pl", "$d/b.pl"),
+    ],
+    [
+      ['', "[error] /nonexistent/dir/x.pl: no such directory\n", 2],
+      ['', "[error] /nonexistent/dir/x.pl: no such directory\n", 2],
+      ['', "[error] a range takes one file or stdin\n$see", 2],
+      ['', "[error] 2 --range-start and 1 --range-end do not pair up\n$see", 2],
+      [
+        '',
+        "[error] --range-start must be 0 or more and at most its --range-end\n$see",
+        2,
+      ],
+      ['', "[error] Unknown option: bogus\n$see", 2],
+      [
+        '',
+        "[error] use only one of --check, --list-different and --write\n$see",
+        2,
+      ],
+      ['', "[error] no files given\n$see", 2],
+      ['', "[error] --write cannot write to stdin\n$see", 2],
+      [
+        '',
+        "[error] --stdin-filepath reads the code from stdin, not from files\n$see",
+        2,
+      ],
+    ],
+    'an error of the call says what is wrong and exits 2',
+  );
+}
+
 done_testing;
