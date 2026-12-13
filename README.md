@@ -62,8 +62,8 @@ Files are formatted in parallel, one process per CPU core. perlier
 remembers which file contents are formatted already, by their digest, in
 the user's cache directory (`--cache-location` to move it, `--no-cache` to
 turn it off), so unchanged files cost next to nothing, also after a fresh
-clone or a branch switch. In a project of 530 files, `--write` takes
-1.7 s, and a second `--check` 0.12 s.
+clone or a branch switch. In a project of 650 files, `--write` takes
+2.5 s on 18 cores, and a second `--check` 0.16 s.
 
 `--write` writes nothing until every file is formatted and proven, so a
 run that fails halfway leaves no half-formatted project behind. It
