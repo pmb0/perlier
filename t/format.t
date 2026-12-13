@@ -2509,6 +2509,9 @@ subtest 'fast verification: tokens, tree and safe whitespace' => sub {
     # A heredoc, or a shift and a bareword
     ["print \$fh <<E;\na\nE", "print \$fh<<E;\na\nE"],
     ["print STDOUT <<'E';\na\nE", "print STDOUT<<'E';\na\nE"],
+    ["print # c\n  OUT (1);", "print # c\n  OUT(1);"],
+    # A number, or a concatenation
+    ['print $fh.5;', 'print $fh .5;'],
   );
   is(
     [map { $same->("$_->[0]\n", "$_->[1]\n") } @read_by_perl],
@@ -2561,11 +2564,13 @@ subtest 'verification refuses what perl reads otherwise' => sub {
   my @rewrites = (
     ["print OUT (\"x\\n\");\n", "print OUT(\"x\\n\");\n"],
     ["print STDERR(1);\n", "print STDERR (1);\n"],
+    ["print # c\n  OUT (1);\n", "print # c\n  OUT(1);\n"],
+    ["print \$fh.5;\n", "print \$fh .5;\n"],
   );
   is(
     [map { $differences->(@$_) } @rewrites],
     [map { 'op tree differs' } @rewrites],
-    'a name before `(` after print, glued or apart',
+    'a name before `(` after print, glued or apart, and a number after it',
   );
   my @directives = (
     ["if (\$x) {\n#line 5\n  f();\n}\n", "if (\$x) {\n  #line 5\n  f();\n}\n"],

@@ -117,7 +117,8 @@ my %LIST_OPERATOR = map { $_ => 1 } qw(print printf say exec system);
 # where the grammar does not:
 # - a sign after a name or after the filehandle of print: `print $fh -1`
 #   prints -1 to $fh, `print $fh - 1` a difference; so with <<, a heredoc
-#   or a shift: `print $fh <<EOF`, `print $fh<<EOF`
+#   or a shift: `print $fh <<EOF`, `print $fh<<EOF`, and with a number
+#   such as .5: `print $fh .5`, `print $fh.5`, which is $fh . 5
 # - one word, as in Encode::KR::2022_KR, which the grammar may split
 # - a bare v-string: 1.0.0 is "\1\0\0", 1.0 . 0 is "10"
 # - a sigil before its block: $#{x}
@@ -132,7 +133,7 @@ sub _spacing_matters($leaves, $i) {
       ($left->{text} eq '.' && $right->{type} eq 'number');
   return !!1 if $left->{text} =~ /\A[\$\@%&*]#?\z/ && $right->{text} eq '{';
   return !!1
-    if ($SIGN{$right->{text}} || $right->{text} =~ /\A(?:'|<<)/) &&
+    if ($SIGN{$right->{text}} || $right->{text} =~ /\A(?:'|<<|\.\d)/) &&
       (_word($left) || _after_list_operator($leaves, $i));
   return (
     $i > 0 &&
@@ -162,9 +163,17 @@ sub _after_list_operator($leaves, $i) {
 sub _filehandle_name($leaves, $i) {
   my $name = $leaves->[$i];
   return !!0 if $name->{literal} || $name->{text} !~ /\A[A-Za-z_][\w:']*\z/;
-  my $k = $i - 1;
-  $k-- if $k > 0 && $leaves->[$k]{text} eq '(' && !$leaves->[$k]{literal};
+  my $k = _code_before($leaves, $i);
+  $k = _code_before($leaves, $k)
+    if $k > 0 && $leaves->[$k]{text} eq '(' && !$leaves->[$k]{literal};
   return $k >= 0 && _list_operator($leaves->[$k]);
+}
+
+# The index of the leaf before leaf $i that is no comment, else -1
+sub _code_before($leaves, $i) {
+  my $k = $i - 1;
+  $k-- while $k >= 0 && $leaves->[$k]{type} eq 'comment';
+  return $k;
 }
 
 sub _list_operator($leaf) {

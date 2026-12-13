@@ -13,6 +13,9 @@ Revision history for Perlier
       name or the filehandle of print: `print $fh <<EOF` prints a heredoc,
       `print $fh<<EOF` a shift. The grammar reads a heredoc in both, so
       perlier added the space and the fast check passed it.
+    - Likewise for a number that starts with a dot: `print $fh.5` prints
+      `$fh . 5`, `print $fh .5` prints 0.5 to $fh. A comment between print
+      and a filehandle's name no longer hides the name from the check.
     - A `# line 42 "file"` comment on a line of its own keeps the column
       it was written in. Perl reads it only at column 0: indented in a
       block, it stopped setting the line number of what follows, and an
