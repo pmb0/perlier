@@ -42,10 +42,11 @@ Revision history for Perlier
       grammar reads as the call's own, as after the block of
       `like dies {...}, # c\n  qr//;`, is placed as in any list: the next
       item went to column 0.
-    - `bless {...}, ref $self` expands its hash, the rest after the
-      closing brace, as with `$class`: a function of at most a variable,
-      as `ref $self` or `shift`, is as short as a variable. The hash went
-      on a line of its own, the rest below it.
+    - `bless {...}, ref $self` and `bless {...}, ref($self) || $self`
+      expand their hash, the rest after the closing brace, as with
+      `$class`: a function of at most a variable, as `ref $self` or
+      `shift`, is as short as a variable, and so are two such joined by
+      `||` or `//`. The hash went on a line of its own, the rest below it.
     - A hash made by `map`, `grep` or `sort` alone, as in
       `is_deeply {\n  map {...} keys %h\n}, \\%h;`, goes on one line where
       it fits, written broken or not: it has no keys of its own to keep one

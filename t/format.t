@@ -78,6 +78,29 @@ my @cases = (
       ref $self->{c};
     OUT
 
+  ['bless: a default of two short operands is short, too', <<~'IN', <<~'OUT'],
+    return bless { alpha => 1, beta => 2 }, ref($self) || $self;
+    return bless { alpha => 1, beta => 2 }, $class // shift;
+    return bless { alpha => 1, beta => 2 }, $a || $b || $c;
+    return bless { alpha => 1, beta => 2 }, $a && $b;
+    return bless { alpha => 1, beta => 2 }, ref($self) || $self->{c};
+    IN
+    return bless {
+      alpha => 1,
+      beta => 2,
+    }, ref($self) || $self;
+    return bless {
+      alpha => 1,
+      beta => 2,
+    }, $class // shift;
+    return bless { alpha => 1, beta => 2 },
+      $a || $b || $c;
+    return bless { alpha => 1, beta => 2 },
+      $a && $b;
+    return bless { alpha => 1, beta => 2 },
+      ref($self) || $self->{c};
+    OUT
+
   [
     'bless: no hash expanded when the rest fits on lines of its own',
     <<~'IN',

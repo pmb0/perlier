@@ -273,12 +273,26 @@ sub _hugs_first(@items) {
 }
 
 my %VARIABLE = map { $_ => 1 } qw(scalar array hash);
+my %DEFAULT = map { $_ => 1 } qw(|| //);
 
-# Too short to leave the closing brace: an item too plain to break, or a
-# function of at most a variable, as `ref $self`, `shift`
+# Too short to leave the closing brace: a short operand, or a default of
+# two, as `ref($self) || $self`
 sub _short_rest($item) {
   return !!0 if @{$item->{parts}} > 1;
   my $n = $item->{parts}[0];
+  return _short_operand($n) if $n->type ne 'binary_expression';
+  my ($l, $op, $r, @comments) = kids($n);
+  return (
+    !@comments &&
+    $DEFAULT{$op->text} &&
+    _short_operand($l) &&
+    _short_operand($r)
+  );
+}
+
+# Too plain to break, or a function of at most a variable, as `ref $self`,
+# `shift`
+sub _short_operand($n) {
   return !!1 if $SHORT{$n->type};
   return !!0
     if $n->type !~ /^(?:func1op|ambiguous_function)_call_expression$/ ||
