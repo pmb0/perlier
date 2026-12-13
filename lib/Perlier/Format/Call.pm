@@ -15,7 +15,9 @@ our @EXPORT_OK = qw(
 );
 
 use Perlier::Doc qw(:all);
-use Perlier::Format::Node qw(kids is_tok inside filehandle_operator);
+use Perlier::Format::Node qw(
+  kids is_tok inside last_row line_directive filehandle_operator
+);
 
 my %PRINTER;
 
@@ -157,41 +159,46 @@ $PRINTER{ambiguous_function_call_expression} = sub ($self, $n) {
 
 # Method chains. Up to two calls (three after a short receiver such as
 # $self or a class name) stay on one line; longer chains that do not fit
-# put each ->call on its own line.
+# put each ->call on its own line, as do chains with comments before a
+# call.
 $PRINTER{method_call_expression} = sub ($self, $n) {
   my @segs;
   my $head = $n;
   while ($head->type eq 'method_call_expression') {
-    my @kids = kids($head);
-    # Comments among the arguments are the argument list's; others, as in
-    # `$x # c\n->m`, are not placed
-    for my $k (@kids) {
-      last if is_tok($k, '(');
-      return $self->generic($n) if $k->type eq 'comment';
-    }
-    my $inv = shift @kids;
-    my $arrow = shift @kids;
+    my ($inv, @kids) = kids($head);
+    my @comments;
+    push @comments, shift @kids while $kids[0]->type eq 'comment';
+    shift @kids; # ->
     my $method = shift @kids;
+    # `$x->\n# c\nm`, `$x->m # c\n(1)`: no line of its own to put it on.
+    # A `# line` directive must stay in the column it was written in.
+    return $self->generic($n)
+      if $method->type eq 'comment' ||
+        @kids && $kids[0]->type eq 'comment' ||
+        grep { line_directive($_) } @comments;
     my $seg = ['->', $self->generic_or_text($method)];
     push @$seg, $self->_args($head) if @kids;
-    unshift @segs, { doc => $seg, args => [inside($head, '(', ')')] };
+    my ($trailing, $leading) = _chain_comments($inv, @comments);
+    unshift @segs, {
+      doc => $seg,
+      line => [@$trailing, hardline(), @$leading, $seg],
+      commented => !!@comments,
+      args => [inside($head, '(', ')')],
+    };
     $head = $inv;
   }
   my $head_doc = $self->fmt($head);
-  my $short = short_receiver($head);
+  my $commented = grep { $_->{commented} } @segs;
   my @seg_docs = map { $_->{doc} } @segs;
   my $one_line = [$head_doc, @seg_docs];
-  return group($one_line) if short_chain(scalar @segs, $head);
+  return group($one_line) if !$commented && short_chain(scalar @segs, $head);
 
-  my @rest = @seg_docs;
-  my @merged = $short ? (shift @rest) : ();
-  my $expanded = [
-    $head_doc,
-    @merged,
-    indent([hardline(), join_docs(hardline(), @rest)]),
-  ];
+  my @rest = @segs;
+  my @merged =
+    short_receiver($head) && !$segs[0]{commented} ? (shift @rest)->{doc} : ();
+  my $expanded = [$head_doc, @merged, indent([map { @{$_->{line}} } @rest])];
   my $complex_args = grep { grep { !simple_argument($_) } @{$_->{args}} } @segs;
-  return group($expanded) if $complex_args;
+  return group($expanded) if $commented || $complex_args;
   # As Prettier's member chains: one line also when only the last call's
   # arguments must break
   my $before_last = [$head_doc, @seg_docs[0 .. $#seg_docs - 1]];
@@ -203,6 +210,20 @@ $PRINTER{method_call_expression} = sub ($self, $n) {
     expanded => $expanded,
   );
 };
+
+# The comments before a call's arrow: those that end the line of what it
+# is called on, and those on lines of their own
+sub _chain_comments($inv, @comments) {
+  my (@trailing, @leading);
+  for my $c (@comments) {
+    if ($c->start_row == last_row($inv)) {
+      push @trailing, line_suffix(' ' . $c->text);
+    } else {
+      push @leading, $c->text, hardline();
+    }
+  }
+  return (\@trailing, \@leading);
+}
 
 # Up to two calls, three after a short receiver, stay on one line
 sub short_chain($calls, $head) {

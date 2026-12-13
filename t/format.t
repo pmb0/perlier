@@ -216,6 +216,61 @@ my @cases = (
       ->json;
     OUT
 
+  ['comments between calls of a chain keep its indent', <<~'IN', <<~'OUT'],
+    $x->a
+    # own line
+    ->b;
+    my $y = $x->a # ends a line
+      # own line
+      ->b(1, 2) # ends a line
+    ->c;
+    sub f {
+      $self
+      # before the first call
+      ->a;
+    }
+    f($x->a
+    # in a list
+    ->b, 2);
+    $x->m # before the arguments
+    (1)->n;
+    my $z = $y->a(<<E) # after a heredoc
+    body
+    E
+    ->b;
+    $x->a
+    # line 42 "f"
+      ->b;
+    IN
+    $x->a
+      # own line
+      ->b;
+    my $y = $x->a # ends a line
+      # own line
+      ->b(1, 2) # ends a line
+      ->c;
+    sub f {
+      $self
+        # before the first call
+        ->a;
+    }
+    f(
+      $x->a
+        # in a list
+        ->b,
+      2,
+    );
+    $x->m # before the arguments
+    (1)->n;
+    my $z = $y->a(<<E) # after a heredoc
+    body
+    E
+      ->b;
+    $x->a
+    # line 42 "f"
+    ->b;
+    OUT
+
   [
     'a chain with simple arguments stays on its line when it fits',
     <<~'IN',

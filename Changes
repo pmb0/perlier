@@ -2,6 +2,11 @@ Revision history for Perlier
 
 {{$NEXT}}
 
+    - A comment between the calls of a method chain keeps the chain's
+      indent: in `$x->a`, a comment line, `->b`, the comment and `->b`
+      went to the indent of the statement, at the top level column 0.
+      Such a chain now breaks like a long one, the comment above the call
+      it precedes, or at the end of its line if written there.
     - A name and `(` after print, printf, say, exec or system keep the
       space between them, or its absence, as written: `print OUT ("x")`
       prints to the filehandle OUT, `print OUT("x")` what sub OUT
