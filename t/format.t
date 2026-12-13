@@ -1622,6 +1622,7 @@ my @cases = (
       our $VERSION = 1.0.0;
       my %h = (2.16.840 => "a".1);
       print $fh -1;
+      CORE::print $fh -1;
       say ${fh} +1, 2;
       my $d = $x -1;
       IN
@@ -1629,6 +1630,7 @@ my @cases = (
       our $VERSION = 1.0.0;
       my %h = (2.16.840 => 'a' . 1);
       print $fh -1;
+      CORE::print $fh -1;
       say ${fh} +1, 2;
       my $d = $x - 1;
       OUT
@@ -1646,6 +1648,8 @@ my @cases = (
       CORE::system PROG ("a");
       print STDERR (1);
       print STDERR(1);
+      CORE::say STDERR(1);
+      CORE::print {$fh}("x");
       f(OUT ("x"));
       IN
     <<~'OUT',
@@ -1657,6 +1661,8 @@ my @cases = (
       CORE::system PROG ('a');
       print STDERR (1);
       print STDERR(1);
+      CORE::say STDERR(1);
+      CORE::print {$fh} ('x');
       f(OUT('x'));
       OUT
   ],
@@ -1698,11 +1704,13 @@ my @cases = (
 
   ['a modulus after print is no filehandle and a hash', <<~'IN', <<~'OUT'],
     print $x%2;
+    CORE::print $x%2;
     say $x %$y, 3;
     print $fh %h;
     print STDERR %2;
     IN
     print $x % 2;
+    CORE::print $x % 2;
     say $x % $y, 3;
     print $fh %h;
     print STDERR %2;
@@ -2600,11 +2608,15 @@ subtest 'verification refuses what perl reads otherwise' => sub {
     ['op tree differs', [['op tree differs', 1, 1]]],
     'a shift that a space before << would make a heredoc',
   );
-  my $in = "print OUT  (\"x\\n\");\nprint STDERR(1);\n";
+  my $in = "print OUT  (\"x\\n\");\nprint STDERR(1);\nCORE::print  \$fh -1;\n";
   my $r = $p->format_source($in);
   is(
     [$r->status, $r->output, [$r->kept]],
-    ['formatted', "print OUT (\"x\\n\");\nprint STDERR(1);\n", []],
+    [
+      'formatted',
+      "print OUT (\"x\\n\");\nprint STDERR(1);\nCORE::print \$fh -1;\n",
+      [],
+    ],
     'and the formatter keeps them as perl reads them',
   );
 };

@@ -10,7 +10,7 @@ no warnings qw(experimental::signatures);
 
 use Perlier::Doc qw(:all);
 use Perlier::Format::Node qw(kids is_tok last_row);
-use Perlier::Format::Call qw(%TAKES_FILEHANDLE simple_argument);
+use Perlier::Format::Call qw(takes_filehandle simple_argument);
 
 # How generic printing spaces the tokens of the nodes without a printer of
 # their own. Tight: variables, subscripts, dereferences, unary and increment
@@ -89,8 +89,7 @@ sub _generic_child($self, $n, $k, $tight) {
   # ${ \ ... }, @{ $x }, print {$fh} ...: a deref block is no code block
   if (
     $tight ||
-    $n->type eq 'indirect_object' &&
-      $TAKES_FILEHANDLE{(kids($n->parent))[0]->text}
+    $n->type eq 'indirect_object' && takes_filehandle((kids($n->parent))[0])
   ) {
     my @stmts = grep { $_->is_named } kids($k);
     if (

@@ -10,7 +10,7 @@ no warnings qw(experimental::signatures);
 use Exporter 'import';
 our @EXPORT_OK = qw(
   key kids is_tok last_row written lines inside modifier_condition
-  line_directive
+  line_directive filehandle_operator
 );
 
 # What names a node across formatters of the same source
@@ -33,6 +33,14 @@ sub is_tok($n, $text) {
 # test, which also wants nothing after the file name.
 sub line_directive($comment) {
   return $comment->text =~ /\A#[ \t]*line[ \t]+\d+(?![^ \t\r])/;
+}
+
+my %TAKES_FILEHANDLE = map { $_ => 1 } qw(print printf say exec system);
+
+# Whether a function name, also as CORE::print, is print or its kind: the
+# functions that take a filehandle before their list
+sub filehandle_operator($name) {
+  return $TAKES_FILEHANDLE{$name =~ s/\ACORE:://r};
 }
 
 sub last_row($n) {

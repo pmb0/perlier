@@ -10,17 +10,14 @@ no warnings qw(experimental::signatures);
 
 use Exporter 'import';
 our @EXPORT_OK = qw(
-  %SHORT %TAKES_FILEHANDLE is_call simple_argument short_chain chain_calls
+  %SHORT takes_filehandle is_call simple_argument short_chain chain_calls
   is_stage lone_block_call feeds_on_stage breaks_in_brackets
 );
 
 use Perlier::Doc qw(:all);
-use Perlier::Format::Node qw(kids is_tok inside);
+use Perlier::Format::Node qw(kids is_tok inside filehandle_operator);
 
 my %PRINTER;
-
-# The functions that take a filehandle before their list
-our %TAKES_FILEHANDLE = map { $_ => 1 } qw(print printf say exec system);
 
 sub _args($self, $n) {
   my @inner = inside($n, '(', ')');
@@ -69,10 +66,7 @@ sub _names_filehandle($call) {
 
 # Whether the function node names print or its kind, also as CORE::print
 sub takes_filehandle($function) {
-  return (
-    $function->type eq 'function' &&
-    $TAKES_FILEHANDLE{$function->text =~ s/\ACORE:://r}
-  );
+  return $function->type eq 'function' && filehandle_operator($function->text);
 }
 
 # lc(...): the parentheses break like a call's. Without a trailing comma:
@@ -286,7 +280,7 @@ sub _modulus($call) {
   return
     if !$first ||
       $object->type ne 'indirect_object' ||
-      !$TAKES_FILEHANDLE{$function->text};
+      !takes_filehandle($function);
   ($first) = grep { $_->is_named } kids($first)
     if $first->type eq 'list_expression';
   my @dividend = kids($object);

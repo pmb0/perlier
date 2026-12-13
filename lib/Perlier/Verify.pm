@@ -110,7 +110,6 @@ my %LITERAL = map { $_ => 1 } qw(
   readline_expression
 );
 my %SIGN = map { $_ => 1 } qw(- + * & % < ? / .);
-my %LIST_OPERATOR = map { $_ => 1 } qw(print printf say exec system);
 
 # Whether whitespace that appears or vanishes in the gap after leaf $i
 # changes how perl reads the code. Perl guesses from spacing in a few places
@@ -179,8 +178,9 @@ sub _code_before($leaves, $i) {
 sub _list_operator($leaf) {
   return (
     !$leaf->{literal} &&
-    ($LIST_OPERATOR{$leaf->{type}} ||
-      $leaf->{text} =~ /\ACORE::(\w+)\z/ && $LIST_OPERATOR{$1})
+    (Perlier::Format::Node::filehandle_operator($leaf->{type}) ||
+      $leaf->{text} =~ /\ACORE::/ &&
+        Perlier::Format::Node::filehandle_operator($leaf->{text}))
   );
 }
 

@@ -15,7 +15,7 @@ use Perlier::Doc qw(:all);
 use Perlier::Format::Node qw(kids is_tok last_row inside modifier_condition);
 use Perlier::Format::Literal qw(multiline_literal starts_multiline_literal);
 use Perlier::Format::Call qw(
-  %TAKES_FILEHANDLE is_call is_stage feeds_on_stage breaks_in_brackets
+  takes_filehandle is_call is_stage feeds_on_stage breaks_in_brackets
 );
 
 my %PRINTER;
@@ -140,11 +140,7 @@ sub _filehandle_and_sign($n, $left, $op, $right) {
   }
   return !!0 if $call->type !~ /function_call_expression\z/;
   my ($function, $arg) = grep { $_->is_named } $call->child_nodes;
-  return (
-    $function->type eq 'function' &&
-    $TAKES_FILEHANDLE{$function->text} &&
-    $arg->start_char == $first->start_char
-  );
+  return takes_filehandle($function) && $arg->start_char == $first->start_char;
 }
 
 my %BINARY = map { $_ => 1 } qw(

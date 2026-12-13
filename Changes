@@ -16,6 +16,9 @@ Revision history for Perlier
     - Likewise for a number that starts with a dot: `print $fh.5` prints
       `$fh . 5`, `print $fh .5` prints 0.5 to $fh. A comment between print
       and a filehandle's name no longer hides the name from the check.
+    - `CORE::print $fh -1`, `CORE::print {$fh} ...` and `CORE::print $x%2`
+      format like their plain print: the first stayed as written with a
+      warning, the others got spaced as if not after print.
     - A `# line 42 "file"` comment on a line of its own keeps the column
       it was written in. Perl reads it only at column 0: indented in a
       block, it stopped setting the line number of what follows, and an
