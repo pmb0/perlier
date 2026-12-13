@@ -281,12 +281,21 @@ if ($workers > 1) {
 }
 for (@written) {
   my ($job, $r) = @$_;
-  my $ok = eval {
-    replace($job->{file}, delete $r->{write});
-    1;
-  };
-  $r = { %$r, out => '', err => $r->{err} . "[error] $@", exit => 2 } if !$ok;
-  $print->($job, $r);
+  # Half written, a file holds new text before old: ^C waits until it is
+  # whole, reported and in the cache
+  my @caught;
+  {
+    local @SIG{qw(INT TERM HUP)} = (sub ($sig) { push @caught, $sig }) x 3;
+    my $ok = eval {
+      replace($job->{file}, delete $r->{write});
+      1;
+    };
+    $r = { %$r, out => '', err => $r->{err} . "[error] $@", exit => 2 } if !$ok;
+    $print->($job, $r);
+  }
+  next if !@caught;
+  $cache->save if $cache;
+  kill $caught[0], $$;
 }
 $cache->save if $cache;
 if ($opt{check}) {
@@ -493,24 +502,17 @@ sub cores() {
 
 # In place, as Prettier: the inode stays, so hardlinks, ownership, ACLs and
 # file watchers keep working, and a symbolic link writes its target.
-# Truncating last, not on open, leaves no moment with an empty file. Until
-# then the file holds new text before old, so ^C waits for the file to be
-# whole and stops perlier after it.
+# Truncating last, not on open, leaves no moment with an empty file.
 sub replace($file, $bytes) {
-  my @caught;
-  my $ok = eval {
-    local @SIG{qw(INT TERM HUP)} = (sub ($sig) { push @caught, $sig }) x 3;
-    open my $fh, '+<:raw', $file or die "$file: $!\n";
-    print {$fh} $bytes or die "$file: $!\n";
-    $fh->flush or die "$file: $!\n";
-    truncate $fh, length $bytes or die "$file: $!\n";
-    $fh->sync or die "$file: $!\n";
-    close $fh or die "$file: $!\n";
-    1;
-  };
-  my $err = $@;
-  kill $caught[0], $$ if @caught;
-  die $err if !$ok;
+  open my $fh, '+<:raw', $file or die "$file: $!\n";
+  print {$fh} $bytes or die "$file: $!\n";
+  $fh->flush or die "$file: $!\n";
+  truncate $fh, length $bytes or die "$file: $!\n";
+  # A signal held back meanwhile interrupts fsync, not the write
+  until ($fh->sync) {
+    die "$file: $!\n" if !$!{EINTR};
+  }
+  close $fh or die "$file: $!\n";
 }
 
 sub perl_files($dir) {
