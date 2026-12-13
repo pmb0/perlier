@@ -16,6 +16,8 @@ Revision history for Perlier
     - Likewise for a number that starts with a dot: `print $fh.5` prints
       `$fh . 5`, `print $fh .5` prints 0.5 to $fh. A comment between print
       and a filehandle's name no longer hides the name from the check.
+    - perlier no longer adds that space: a statement with `print $fh<<EOF`
+      or `print $fh.5` stays as written, without a warning.
     - `CORE::print $fh -1`, `CORE::print {$fh} ...` and `CORE::print $x%2`
       format like their plain print: the first stayed as written with a
       warning, the others got spaced as if not after print.

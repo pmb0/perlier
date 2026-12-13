@@ -1637,6 +1637,46 @@ my @cases = (
   ],
 
   [
+    'a variable after print glued to .5 or << stays as written',
+    <<~'IN',
+      print  $fh.5, 1;
+      print   $fh .5;
+      say ${fh}.5;
+      print $fh<<E;
+      a
+      E
+      CORE::print $fh<<E;
+      a
+      E
+      print   $fh <<E;
+      b
+      E
+      print STDOUT<<E;
+      c
+      E
+      print {$fh}.5;
+      IN
+    <<~'OUT',
+      print  $fh.5, 1;
+      print $fh .5;
+      say ${fh}.5;
+      print $fh<<E;
+      a
+      E
+      CORE::print $fh<<E;
+      a
+      E
+      print $fh <<E;
+      b
+      E
+      print STDOUT <<E;
+      c
+      E
+      print {$fh} .5;
+      OUT
+  ],
+
+  [
     'a name and `(` after print stay apart or together as written',
     <<~'IN',
       print OUT ("x\n");
@@ -2599,24 +2639,32 @@ subtest 'verification refuses what perl reads otherwise' => sub {
     [[['line directive changed', 1, 3]], undef],
     'is left as written where the formatter would move it; other comments may',
   );
-  my $shift = "print \$fh<<E;\na\nE\n";
   is(
-    [
-      $differences->($shift, "print \$fh <<E;\na\nE\n"),
-      [$p->format_source($shift)->kept],
-    ],
-    ['op tree differs', [['op tree differs', 1, 1]]],
+    $differences->("print \$fh<<E;\na\nE\n", "print \$fh <<E;\na\nE\n"),
+    'op tree differs',
     'a shift that a space before << would make a heredoc',
   );
-  my $in = "print OUT  (\"x\\n\");\nprint STDERR(1);\nCORE::print  \$fh -1;\n";
+  my $in = <<~'IN';
+    print OUT  ("x\n");
+    print STDERR(1);
+    CORE::print  $fh -1;
+    print  $fh.5;
+    print $fh<<E;
+    a
+    E
+    IN
   my $r = $p->format_source($in);
   is(
     [$r->status, $r->output, [$r->kept]],
-    [
-      'formatted',
-      "print OUT (\"x\\n\");\nprint STDERR(1);\nCORE::print \$fh -1;\n",
-      [],
-    ],
+    ['formatted', <<~'OUT', []],
+      print OUT ("x\n");
+      print STDERR(1);
+      CORE::print $fh -1;
+      print  $fh.5;
+      print $fh<<E;
+      a
+      E
+      OUT
     'and the formatter keeps them as perl reads them',
   );
 };

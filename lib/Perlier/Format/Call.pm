@@ -146,8 +146,8 @@ $PRINTER{ambiguous_function_call_expression} = sub ($self, $n) {
     if $kids[1]->type eq 'comment' ||
       grep({ $_->type eq 'comment' } @kids) &&
         grep { $_->type eq 'indirect_object' } @kids;
-  die { unformattable => 'a call perl reads in place of a filehandle' }
-    if _call_as_filehandle($n);
+  die { unformattable => 'what perl reads in place of a filehandle' }
+    if _glued_to_filehandle($n);
   return $self->stages($n) if is_stage($n);
   # No filehandle: the hash prints it as what perl reads
   splice @kids, 1, 1 if _modulus($n);
@@ -257,18 +257,21 @@ sub simple_argument($n, $depth = 0) {
   return !grep { !simple_argument($_, $depth + 1) } kids($n);
 }
 
-# `print STDERR(1)` prints what sub STDERR returns: the grammar reads the
-# filehandle STDERR, which a space before `(` would make it
-sub _call_as_filehandle($call) {
+# Perl tells by the gap after print's filehandle what it holds, where the
+# grammar reads a filehandle either way: `print STDERR(1)` prints what sub
+# STDERR returns, `print $fh.5` prints $fh . 5, `print $fh<<E` $fh shifted
+# by E. A space would make each a filehandle, and any layout of such a call
+# would have to keep the gap by hand.
+sub _glued_to_filehandle($call) {
   my ($function, $object, $next) = kids($call);
-  return (
-    $next &&
-    $object->type eq 'indirect_object' &&
-    $next->start_char == $object->end_char &&
-    $next->text =~ /\A\(/ &&
-    (kids($object))[0]->type eq 'filehandle' &&
-    takes_filehandle($function)
-  );
+  return !!0
+    if !$next ||
+      $object->type ne 'indirect_object' ||
+      $next->start_char != $object->end_char ||
+      !takes_filehandle($function);
+  my $handle = (kids($object))[0]->type;
+  return $next->text =~ /\A\(/ if $handle eq 'filehandle';
+  return $handle eq 'scalar' && $next->text =~ /\A(?:<<|\.\d)/;
 }
 
 # `print $x %2` prints $x % 2: perl takes the variable for a filehandle
