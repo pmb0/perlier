@@ -2486,6 +2486,9 @@ subtest 'fast verification: tokens, tree and safe whitespace' => sub {
     ['printf OUT (1) x 2;', 'printf OUT(1) x 2;'],
     ['exec PROG ("a");', 'exec PROG("a");'],
     ['CORE::say OUT (1);', 'CORE::say OUT(1);'],
+    # A heredoc, or a shift and a bareword
+    ["print \$fh <<E;\na\nE", "print \$fh<<E;\na\nE"],
+    ["print STDOUT <<'E';\na\nE", "print STDOUT<<'E';\na\nE"],
   );
   is(
     [map { $same->("$_->[0]\n", "$_->[1]\n") } @read_by_perl],
@@ -2543,6 +2546,15 @@ subtest 'verification refuses what perl reads otherwise' => sub {
     [map { $differences->(@$_) } @rewrites],
     [map { 'op tree differs' } @rewrites],
     'a name before `(` after print, glued or apart',
+  );
+  my $shift = "print \$fh<<E;\na\nE\n";
+  is(
+    [
+      $differences->($shift, "print \$fh <<E;\na\nE\n"),
+      [$p->format_source($shift)->kept],
+    ],
+    ['op tree differs', [['op tree differs', 1, 1]]],
+    'a shift that a space before << would make a heredoc',
   );
   my $in = "print OUT  (\"x\\n\");\nprint STDERR(1);\n";
   my $r = $p->format_source($in);

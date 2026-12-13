@@ -9,6 +9,10 @@ Revision history for Perlier
       result unchecked; `print STDERR(1)` got a space and became a print
       to STDERR. Such a call glued to a filehandle's name stays as
       written, and verification compiles any change of that space.
+    - Verification compiles a change of the space before `<<` after a
+      name or the filehandle of print: `print $fh <<EOF` prints a heredoc,
+      `print $fh<<EOF` a shift. The grammar reads a heredoc in both, so
+      perlier added the space and the fast check passed it.
     - A statement with a heredoc that shares its line with `__END__`, as
       in `print <<EOT; __END__`, whose body perl reads from the next line,
       stays as written: an empty line got added after the body, and the

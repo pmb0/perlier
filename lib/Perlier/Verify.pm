@@ -114,7 +114,8 @@ my %LIST_OPERATOR = map { $_ => 1 } qw(print printf say exec system);
 # changes how perl reads the code. Perl guesses from spacing in a few places
 # where the grammar does not:
 # - a sign after a name or after the filehandle of print: `print $fh -1`
-#   prints -1 to $fh, `print $fh - 1` a difference
+#   prints -1 to $fh, `print $fh - 1` a difference; so with <<, a heredoc
+#   or a shift: `print $fh <<EOF`, `print $fh<<EOF`
 # - one word, as in Encode::KR::2022_KR, which the grammar may split
 # - a bare v-string: 1.0.0 is "\1\0\0", 1.0 . 0 is "10"
 # - a sigil before its block: $#{x}
@@ -129,7 +130,7 @@ sub _spacing_matters($leaves, $i) {
       ($left->{text} eq '.' && $right->{type} eq 'number');
   return !!1 if $left->{text} =~ /\A[\$\@%&*]#?\z/ && $right->{text} eq '{';
   return !!1
-    if ($SIGN{$right->{text}} || $right->{text} =~ /\A'/) &&
+    if ($SIGN{$right->{text}} || $right->{text} =~ /\A(?:'|<<)/) &&
       (_word($left) || _after_list_operator($leaves, $i));
   return (
     $i > 0 &&
