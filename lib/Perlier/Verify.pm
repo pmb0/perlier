@@ -10,15 +10,16 @@ no warnings qw(experimental::signatures);
 #      output with explicit parentheses (-p), so precedence changes show;
 #   2. comments, POD and heredoc bodies are the same, in the same order
 #      (they are not in the op tree); <<~ bodies as the strings perl makes
-#      of them;
+#      of them; `# line` directives where perl reads them, at column 0;
 #   3. the formatted version parses without new errors.
 # Compiling runs BEGIN blocks and `use`, exactly like `perl -c`.
 #
 # Compiling twice in fresh perls costs most of perlier's time. A file whose
-# tokens and tree are the same, with whitespace added or removed only where
-# perl does not read it (see _spacing_matters), or parentheses perl reads
-# as grouping only (see _grouping_parens), passes without. Anything
-# else goes to B::Deparse; `full` (for xt/fast-verify.pl) sends all there.
+# tokens and tree are the same, apart from quotes, trailing commas and
+# semicolons (see _tokens) and parentheses perl reads as grouping only (see
+# _grouping_parens), with whitespace added or removed only where perl does
+# not read it (see _spacing_matters), passes without. Anything else goes
+# to B::Deparse; `full` (for xt/fast-verify.pl) sends all there.
 
 use File::Spec;
 use Config ();

@@ -92,8 +92,12 @@ grammar included, can misread it, and a formatter that misreads code
 breaks it without a word. So perlier proves every change before it
 writes it:
 
-- When the tokens and the syntax tree stay the same, and whitespace
-  changed only where perl does not read it, only layout changed.
+- When the result has the same tokens and syntax tree as the original,
+  apart from the quotes, commas, semicolons and parentheses listed
+  below, and whitespace changed only where perl does not read it, it
+  passes without compiling. Where perl does read it, as in
+  `print $fh -1` against `print $fh - 1` or `print OUT (1)` against
+  `print OUT(1)`, the change is compiled like any other.
 - Otherwise perlier compiles the original and the result as `perl -c`
   does, and compares their op trees with B::Deparse.
 
@@ -131,7 +135,7 @@ Besides layout, perlier changes only this:
 
 Regexes, POD, other heredoc bodies, `format` pictures and what follows
 `__END__` or `__DATA__` stay byte for byte; strings and comments keep
-their text.
+their text, and a `# line 42 "file"` directive its column.
 
 ## Examples
 

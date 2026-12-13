@@ -554,7 +554,9 @@ Print the formatted file to stdout.
 
 Report the files that are not formatted; exit 1 if there are any. Unlike
 C<--write>, this also formats each result again, to make sure it stays:
-a file that would not is refused.
+a statement that would change again stays as written, with a warning,
+like one perlier cannot prove; a file that still would not stay is
+refused.
 
 =item --list-different, -l
 
