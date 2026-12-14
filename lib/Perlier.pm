@@ -734,7 +734,11 @@ Perlier - an opinionated formatter for Perl, in the spirit of Prettier
 
 =head1 SYNOPSIS
 
+=for highlighter language=shell
+
   perlier --write lib t
+
+=for highlighter perl
 
   use Perlier;
   my $result = Perlier->for_file($path)->format_source($bytes, $path);

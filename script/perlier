@@ -556,6 +556,8 @@ perlier - format Perl code the one way
 
 =head1 SYNOPSIS
 
+=for highlighter language=shell
+
   perlier [--check | --list-different | --write] [options] FILE|DIR...
   perlier [options] --stdin-filepath PATH < CODE
 
