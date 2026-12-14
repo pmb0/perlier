@@ -11,6 +11,8 @@ no warnings qw(experimental::signatures);
 #   2. comments, POD and heredoc bodies are the same, in the same order
 #      (they are not in the op tree); <<~ bodies as the strings perl makes
 #      of them; `# line` directives where perl reads them, at column 0;
+#      in POD, the Perl examples may differ where each is proven alone
+#      (see Perlier::_example_differences);
 #   3. the formatted version parses without new errors.
 # Compiling runs BEGIN blocks and `use`, exactly like `perl -c`.
 #
@@ -20,12 +22,21 @@ no warnings qw(experimental::signatures);
 # _grouping_parens), with whitespace added or removed only where perl does
 # not read it (see _spacing_matters), passes without. Anything else goes
 # to B::Deparse; `full` (for xt/fast-verify.pl) sends all there.
+#
+# `encoding`: of the bytes, to find the data after __END__ among them.
+# `fragment`: the code is an example from POD. It passes by the tokens
+# alone and is never compiled: compiling runs code (use, BEGIN, subs perl
+# calls by name), which the docs need not mean to run.
+# `document`: the text is a POD document, such as a .pod file (see
+# _document_differences); nothing is compiled.
 
 use File::Spec;
 use Config ();
+use Encode ();
 use IPC::Run3 qw(run3);
 use List::Util ();
 use Perlier::Format::Node ();
+use Perlier::Pod ();
 
 # Lines of warnings, plain or from a logger, before a compile error
 my $WARNING = qr/\b(?:is deprecated|is experimental)\b|\A\[[^\]]*\] /;
@@ -38,24 +49,37 @@ sub new($class, %opt) {
 # original is kept: statements left as written verify the same original
 # against several results.
 sub differences($self, $text, $out, $bytes, $out_bytes) {
+  return $self->_document_differences($text, $out) if $self->{document};
   my $was = $self->_original($text, $bytes);
   my $tree_b = $self->{perlier}->parse($out);
   my $after = _opaque_parts($tree_b->root_node);
   return 'new parse errors' if $after->{errors} > $was->{parts}{errors};
-  for my $kind ('comment', 'pod', 'heredoc_content', 'line directive') {
+  for my $kind ('comment', 'heredoc_content', 'line directive') {
     return "$kind changed"
       if join("\0", @{$was->{parts}{$kind}}) ne join("\0", @{$after->{$kind}});
   }
+  my $pod = $self->_pod_differences(
+    $was->{pods},
+    _pod_texts(Perlier::Pod::pods($tree_b->root_node)),
+  );
+  return $pod if defined $pod;
+  my $after_end = _after_end($tree_b->root_node, $out);
+  return 'data after __END__ changed'
+    if @{$was->{after_end}} != @$after_end ||
+      grep { $was->{after_end}[$_] ne $after_end->[$_] } 0 .. $#$after_end;
   return
     if !$self->{full} &&
       _same_shape($was->{tokens}, _tokens($tree_b->root_node, $out));
+  return 'cannot verify: an example is never compiled' if $self->{fragment};
   my $dep_a = $self->_original_deparse($was);
   return $dep_a->{why} if !$dep_a->{ok};
   # See _original_deparse
   $out_bytes =~ s/\b__LINE__\b/0/g;
   my ($ok_b, $dep_b) = $self->deparse($out_bytes);
   return 'formatted code does not compile' if !$ok_b;
-  return 'op tree differs' if $dep_a->{text} ne $dep_b;
+  return 'op tree differs'
+    if _code($dep_a->{text}, $was->{data}) ne
+      _code($dep_b, $self->_data($tree_b->root_node, $out));
   return;
 }
 
@@ -71,8 +95,133 @@ sub _original($self, $text, $bytes) {
   return $self->{original} = {
     bytes => $bytes,
     parts => _opaque_parts($root),
+    pods => _pod_texts(Perlier::Pod::pods($root)),
+    after_end => _after_end($root, $text),
+    data => $self->_data($root, $text),
     tokens => _tokens($root, $text),
   };
+}
+
+# Where the data after __END__ or __DATA__ starts: after the end of its
+# line; undef without
+sub _data_start($root, $text) {
+  my $eof = _eof($root) // return undef;
+  my $nl = index $text, "\n", $eof->end_char;
+  return $nl < 0 ? length $text : $nl + 1;
+}
+
+sub _eof($root) {
+  return List::Util::first { $_->type eq 'eof_marker' } $root->child_nodes;
+}
+
+# What follows __END__ or __DATA__ but its POD, which _pod_differences
+# compares: the rest of its line, its line ending aside, and the data
+# byte for byte, as perl reads it from DATA; each piece between POD
+sub _after_end($root, $text) {
+  my $eof = _eof($root) // return [];
+  my $start = _data_start($root, $text);
+  my $at = $start;
+  my @parts =
+    substr($text, $eof->end_char, $start - $eof->end_char) =~ s/\r?\n\z//r;
+  for my $pod (
+    grep { $_->type eq 'pod' && $_->start_char >= $at } $root->child_nodes,
+  ) {
+    push @parts, substr $text, $at, $pod->start_char - $at;
+    $at = $pod->end_char;
+  }
+  return [@parts, substr $text, $at];
+}
+
+# The data after __END__ or __DATA__ as bytes, as B::Deparse prints them
+# after its code for a script (see _code)
+sub _data($self, $root, $text) {
+  my $at = _data_start($root, $text) // return undef;
+  # As _original_deparse and differences compile it
+  return (
+    Encode::encode($self->{encoding} // 'UTF-8', substr $text, $at) =~
+    s/\b__LINE__\b/0/gr
+  );
+}
+
+# What B::Deparse printed for code with $data: without that data, which
+# _after_end compares
+sub _code($deparsed, $data) {
+  return $deparsed if !defined $data;
+  my $tail = "__DATA__\n$data";
+  return substr($deparsed, - length $tail) eq $tail
+    ? substr($deparsed, 0, - length $tail)
+    : $deparsed;
+}
+
+# The POD of Perlier::Pod::pods or document_pods, its text with line
+# endings as for the comments
+sub _pod_texts(@pods) {
+  return [
+    map {
+      {
+        text => $_->{text} =~ s/\r(?=\n|\z)//gr,
+        editable => $_->{editable},
+      }
+    } @pods,
+  ];
+}
+
+# Undef if POD document $out (see Perlier::Pod::document_pods) is $text
+# but for Perl examples proven alone, else why not: what is no POD byte for
+# byte
+sub _document_differences($self, $text, $out) {
+  my @was = Perlier::Pod::document_pods($text);
+  my @is = Perlier::Pod::document_pods($out);
+  return 'pod changed' if @was != @is;
+  my $outside = sub ($doc, @pods) {
+    my $at = 0;
+    my @parts;
+    for my $pod (@pods) {
+      push @parts, substr $doc, $at, $pod->{start} - $at;
+      $at = $pod->{start} + length $pod->{text};
+    }
+    return join "\0", map { length($_) . ":$_" } @parts, substr $doc, $at;
+  };
+  return 'text outside POD changed'
+    if $outside->($text, @was) ne $outside->($out, @is);
+  # As written: nothing rewrites the line endings of a POD document
+  return $self->_pod_differences(\@was, \@is);
+}
+
+# Undef if POD @$is is @$was but for Perl examples proven alone (see
+# Perlier::_example_differences), else why not
+sub _pod_differences($self, $was, $is) {
+  return 'pod changed' if @$was != @$is;
+  my @was = Perlier::Pod::examples(map { $_->{text} } @$was);
+  my @is = Perlier::Pod::examples(map { $_->{text} } @$is);
+  for my $i (0 .. $#$was) {
+    my ($a, $b) = ($was->[$i]{text}, $is->[$i]{text});
+    next if $a eq $b;
+    return 'pod changed' if !$was->[$i]{editable} || @{$was[$i]} != @{$is[$i]};
+    my ($at_a, $at_b) = (0, 0);
+    for my $k (0 .. $#{$was[$i]}) {
+      my ($x, $y) = ($was[$i][$k], $is[$i][$k]);
+      return 'pod changed'
+        if substr($a, $at_a, $x->{from} - $at_a) ne
+          substr($b, $at_b, $y->{from} - $at_b);
+      my $code_a = substr $a, $x->{from}, $x->{to} - $x->{from};
+      my $code_b = substr $b, $y->{from}, $y->{to} - $y->{from};
+      if ($code_a ne $code_b) {
+        return 'pod changed'
+          if !$x->{perl} ||
+            !length $x->{indent} ||
+            $x->{indent} ne $y->{indent};
+        my $why = $self->{perlier}->_example_differences(
+          Perlier::Pod::code($code_a, $x->{indent}),
+          Perlier::Pod::code($code_b, $y->{indent}),
+        );
+        return "POD example: $why" if defined $why;
+      }
+      ($at_a, $at_b) = ($x->{to}, $y->{to});
+    }
+    return 'pod changed' if substr($a, $at_a) ne substr($b, $at_b);
+  }
+  return;
 }
 
 sub _original_deparse($self, $was) {
@@ -224,13 +373,17 @@ sub _tokens($root, $text) {
       next;
     }
     return undef if $n->type eq 'ERROR' || $n->is_missing;
+    # Data, as the nothing after __END__, is compared on its own (see
+    # _after_end)
+    next if $n->type eq 'data_section';
     # A leaf of no text is one the grammar made up, as `)` in `f(`
     return undef if !$n->child_count && $n->start_char == $n->end_char;
     if (!$n->child_count) {
       push @shape, \scalar @leaves;
       push @leaves, {
         type => $n->type,
-        text => $n->text,
+        # POD is compared on its own (see _pod_differences)
+        text => $n->type eq 'pod' ? '=pod' : $n->text,
         from => $n->start_char,
         to => $n->end_char,
         literal => $literal,
@@ -407,7 +560,6 @@ sub _opaque_parts($root) {
   my %parts = (
     errors => 0,
     comment => [],
-    pod => [],
     heredoc_content => [],
     # Whether each starts its line, where perl reads it
     'line directive' => [],

@@ -2,6 +2,24 @@ Revision history for Perlier
 
 {{$NEXT}}
 
+    [New]
+    - The examples in POD, its verbatim paragraphs, are formatted as Perl,
+      as Prettier formats code in Markdown: those in a row as one, at the
+      line width beside their indentation, which stays. Each is proven
+      by itself, by its tokens alone: an example is never compiled, as
+      compiling would run code (use, BEGIN). Else it stays as written.
+      `=for highlighter language=NAME` (as MetaCPAN reads it) marks the
+      examples after it as another language, which stay byte for byte,
+      as do those in =begin regions. An unmarked example that does not
+      read as Perl stays too, with a warning `[warn] FILE:LINE: POD
+      block is not Perl; ...` that leaves the exit code alone.
+    - .pod files are formatted too: their Perl examples, nothing else.
+      A directory includes them.
+    - Perlier::Result->notes lists the POD examples that do not read as
+      Perl; kept lists only statements perlier could not prove.
+    - A program that prints its own POD, as with pod2usage, prints the
+      formatted examples.
+
 1.2.0 2026-12-13T07:46:50Z
 
     [Incompatible changes]

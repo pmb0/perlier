@@ -63,17 +63,21 @@ for my $label (sort keys %inputs) {
   die "$dir: not a directory\n" if !-d $dir;
   my @files;
   find(
-    { no_chdir => 1, wanted => sub { push @files, $_ if /\.(?:pm|pl|t)\z/ } },
+    {
+      no_chdir => 1,
+      wanted => sub { push @files, $_ if /\.(?:pm|pl|t|pod)\z/ },
+    },
     $dir,
   );
   for my $file (sort @files) {
     my $text = _read($file);
     (my $rel = $file) =~ s{^\Q$dir\E/}{};
+    my %opt = (pod => scalar $file =~ /\.pod\z/);
     for my $width (@WIDTHS) {
       my $name = "$label/$rel.w$width";
-      my $out = _format($perlier{$width}, $text);
+      my $out = _format($perlier{$width}, $text, %opt);
       $got{$name} = $out;
-      my $again = _format($perlier{$width}, $out);
+      my $again = _format($perlier{$width}, $out, %opt);
       next if $again eq $out;
       push @unstable, $name;
       $got{"$name.again"} = $again;
@@ -121,8 +125,8 @@ exit($bad ? 1 : 0);
 
 # The output, or the error, which is as much a result. Without where it
 # was raised: moving code must not count as a difference.
-sub _format($perlier, $text) {
-  my $out = eval { ($perlier->format_text($text))[0] };
+sub _format($perlier, $text, %opt) {
+  my $out = eval { ($perlier->format_text($text, %opt))[0] };
   return $out if defined $out;
   my $err = ref $@ eq 'HASH' ? $@->{unformattable} : $@;
   return 'ERROR: ' . ($err =~ s/ at \S+ line \d+\.?\n?\z//r);

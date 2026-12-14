@@ -27,19 +27,24 @@ for my $dir (@dirs) {
   local @ENV{keys %env} = values %env;
   run3([@perlier, '--write', $copy], undef, \my $out, \my $err);
   run3([@perlier, '--check', $copy], undef, \my $check, \my $check_err);
-  # --check names the files it would change on stderr, among warnings
+  # --check names the files it would change on stderr, among warnings on
+  # lines: statements left as written, and notes on POD examples
   my @changed = $check_err =~ /^\[warn\] (?!Code style)(.*)$/mg;
-  @changed = grep { !/:\d+: left as written: / } @changed;
+  @changed = grep { !/:\d+: / } @changed;
   my @refused = $err =~ /^\[error\] (.*)$/mg;
-  my @kept = $err =~ /^\[warn\] (.*: left as written: .*)$/mg;
-  s/^\Q$copy\E\/// for @changed, @refused, @kept;
+  my @lines = $err =~ /^\[warn\] (.*:\d+: .*)$/mg;
+  my @kept = grep { /: left as written: / } @lines;
+  my @notes = grep { !/: left as written: / } @lines;
+  s/^\Q$copy\E\/// for @changed, @refused, @kept, @notes;
   say "$dir: ",
     @changed ? scalar(@changed) . ' files change on the second run' : 'stable',
     @refused ? ', ' . scalar(@refused) . ' refused' : '',
-    @kept ? ', ' . scalar(@kept) . ' statements left as written' : '';
+    @kept ? ', ' . scalar(@kept) . ' statements left as written' : '',
+    @notes ? ', ' . scalar(@notes) . ' notes on POD examples' : '';
   say "  changed: $_" for @changed;
   say "  refused: $_" for @refused;
   say "  left as written: $_" for @kept;
+  say "  note: $_" for @notes;
   $bad += @changed;
 }
 exit($bad ? 1 : 0);

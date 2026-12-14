@@ -3204,6 +3204,312 @@ subtest 'a heredoc whose body the grammar reads as data' => sub {
   );
 };
 
+subtest 'Perl examples in POD' => sub {
+  my $p = Perlier->new(print_width => 40);
+  my $result = sub ($in, %opt) {
+    my $r = $p->format_source($in, undef, %opt);
+    return [$r->status, $r->output, [$r->kept], [$r->notes]];
+  };
+  my $in = <<~'IN';
+    =head1 SYNOPSIS
+
+        my $obj = Foo->new( name=>'x', size=>2 );
+
+
+        $obj->run( $undeclared );
+        ...
+
+    =over
+
+    =item tab
+
+    	if ($x) { $obj->go( 1 ) }
+
+    =back
+
+    =cut
+
+    1;
+    IN
+  my $out = <<~'OUT';
+    =head1 SYNOPSIS
+
+        my $obj = Foo->new(
+          name => 'x',
+          size => 2,
+        );
+
+        $obj->run($undeclared);
+        ...;
+
+    =over
+
+    =item tab
+
+    	if ($x) {
+    	  $obj->go(1);
+    	}
+
+    =back
+
+    =cut
+
+    1;
+    OUT
+  is(
+    [$result->($in), $result->($out)],
+    [['formatted', $out, [], []], ['unchanged', $out, [], []]],
+    'verbatim paragraphs in a row are one example, formatted at the ' .
+      'width beside its indentation, which stays',
+  );
+
+  my $languages = <<~'IN';
+    =for highlighter language=json
+
+      { "a":1 }
+
+      [ 1,2 ]
+
+    =for highlighter Perl
+
+      my @x = ( 1,2 );
+
+    =for highlighter line_numbers=1
+
+      my @y = ( 1,2 );
+
+    =for highlighter language=perl line_numbers=1
+
+      make test
+
+    =begin html
+
+      <pre>  my @z = ( 1,2 );</pre>
+
+    =end html
+
+    =for text
+      my @z = ( 1,2 );
+
+    =begin text
+
+    =end html
+
+      my @z = ( 1,2 );
+
+    =end text
+
+    =cut
+    IN
+  is(
+    $result->($languages),
+    [
+      'formatted',
+      $languages =~
+        s/\@x = \( 1,2 \)/\@x = (1, 2)/r =~
+        s/make test/make test;/r,
+      [],
+      [],
+    ],
+    '=for highlighter names the language of the examples after it; ' .
+      'regions for other formatters stay',
+  );
+
+  my $shell =
+    "=head1 INSTALL\n\n  perl Makefile.PL\n  make test\n\nOr:\n\n" .
+    "  my \$x = {\n\n=cut\n";
+  my $not_perl =
+    'POD block is not Perl; mark it with =for highlighter language=...';
+  is(
+    $result->($shell),
+    ['unchanged', $shell, [], [[$not_perl, 3, 4], [$not_perl, 8, 8]]],
+    'what does not read as Perl stays, with a warning',
+  );
+  my $elided = "=pod\n\n  f(\$x, ...);\n  g(1,\n    2);\n\n  a => 1,\n\n=cut\n";
+  is(
+    $result->($elided),
+    ['unchanged', $elided, [], []],
+    'so does Perl with parts left out, or a list fragment, without one',
+  );
+
+  my $after_end = "1;\n__END__\n\n=head1 X\n\n  f( 1 );\n";
+  my $data = "1;\n__DATA__\n\n=head1 X\n\n  f( 1 );\n";
+  my $read = "print <DATA>;\n__END__\n\n=head1 X\n\n  f( 1 );\n";
+  is(
+    [map { $result->($_) } $after_end, $data, $read],
+    [
+      ['formatted', $after_end =~ s/f\( 1 \)/f(1)/r, [], []],
+      ['unchanged', $data, [], []],
+      ['unchanged', $read, [], []],
+    ],
+    'after __END__, unless the code reads it as DATA',
+  );
+
+  my $crlf =
+    "my \$x = 1;\r\n\r\n=pod\r\n\r\n  f( 1 );\r\n  g( 2 );\r\n" .
+    "  \r\n  h( 3 );\r\n\r\n=cut\r\n";
+  is(
+    $result->($crlf),
+    [
+      'formatted',
+      $crlf =~ s/\( (\d) \)/($1)/gr =~ s/  \r\n  h/\r\n  h/r,
+      [],
+      [],
+    ],
+    'lines end as they did; a blank line of spaces is empty',
+  );
+
+  my $two = "=pod\n\n  f( 1 );\n\nText.\n\n  g( 2 );\n\n=cut\n";
+  my $at = index $two, 'g(';
+  is(
+    $result->($two, range => [$at, $at]),
+    ['formatted', $two =~ s/g\( 2 \)/g(2)/r, [], []],
+    'a range formats the examples it touches',
+  );
+  my $doc = <<~'POD';
+    Text before f( 1 )
+
+    =head1 NAME
+
+      f( 1 );
+
+    Or:
+
+      perlier --write lib
+
+    =cut
+
+      g( 2 );
+
+    =pod
+
+      h( 3 );
+    POD
+  my $narrow = Perlier->new(print_width => 40);
+  is(
+    [
+      map {
+        my $r = $narrow->format_source($doc, @$_);
+        [$r->status, $r->output, [$r->kept], [$r->notes]];
+      } ['m.pod'], [undef, pod => 1],
+    ],
+    [
+      ([
+        'formatted',
+        $doc =~ s/  f\( 1 \)/  f(1)/r =~ s/h\( 3 \)/h(3)/r,
+        [],
+        [[$not_perl, 9, 9]],
+      ]) x 2,
+    ],
+    'a POD document: only its examples change, as POD parsers read it',
+  );
+  my $odd =
+    "\x{FEFF}=pod\r\n\r\n  f( 1 );\r\n\r\nText.\r\n=cut\r\n\r\n  g( 2 );\r\n\r\n=pod\r\n\r\n  h( 3 );";
+  is(
+    [
+      map { $narrow->format_source(Encode::encode('UTF-8', $odd), @$_)->output }
+        ['m.pod'],
+        ['m.pm', pod => 1],
+    ],
+    [
+      (Encode::encode(
+        'UTF-8',
+        $odd =~ s/f\( 1 \)/f(1)/r =~ s/h\( 3 \)/h(3)/r,
+      )) x 2,
+    ],
+    'a POD document ends its POD at any =cut, keeps CRLF, needs no last newline',
+  );
+  is(
+    $narrow->format_source(
+      "\n\n=pod\n\n  f( 1 );\n",
+      'm.pod',
+      pod => 0,
+    )->output,
+    "=pod\n\n  f(1);\n",
+    'pod => 0 reads a .pod file as Perl',
+  );
+  is(
+    (Perlier->new->format_text($doc, pod => 1))[0],
+    $doc =~ s/  f\( 1 \)/  f(1)/r =~ s/h\( 3 \)/h(3)/r,
+    'format_text reads POD documents too',
+  );
+};
+
+subtest 'verification of POD examples' => sub {
+  my $p = Perlier->new;
+  my $differences = sub ($was, $is, %opt) {
+    return scalar Perlier::Verify->new(perlier => $p, %opt)->differences(
+      $was,
+      $is,
+      $was,
+      $is,
+    );
+  };
+  my $pod = sub ($example, $text = 'Text.') {
+    return "=pod\n\n$text\n\n$example\n\n=cut\n";
+  };
+  is(
+    [
+      $differences->($pod->('  f( 1 );'), $pod->('  f(1);')),
+      $differences->($pod->('  f( 1 );'), $pod->('  f(1);', 'Other.')),
+      $differences->($pod->('  f( 1 );'), $pod->('    f(1);')),
+      $differences->($pod->('  print OUT ("x");'), $pod->('  print OUT("x");')),
+      $differences->(
+        "=for highlighter text\n\n" . $pod->('  f( 1 );'),
+        "=for highlighter text\n\n" . $pod->('  f(1);'),
+      ),
+    ],
+    [
+      undef,
+      'pod changed',
+      'pod changed',
+      'POD example: cannot verify: an example is never compiled',
+      'pod changed',
+    ],
+    'an example may change as proven alone, nothing else in POD',
+  );
+  my $end = "print 1;\n__END__\n\n=pod\n\n  f( 1 );\n\n=cut\n\ndata\n";
+  is(
+    [
+      $differences->($end, $end =~ s/f\( 1 \)/f(1)/r, full => 1),
+      $differences->($end, $end =~ s/data/date/r),
+      $differences->("1;\n__END__ a\nb\n", "1;\n__END__ A\nb\n"),
+    ],
+    [undef, ('data after __END__ changed') x 2],
+    'after __END__, as DATA prints it, only POD may change',
+  );
+  my $fragment = sub ($was, $is) {
+    return $differences->($was, $is, fragment => 1);
+  };
+  is(
+    [
+      $fragment->("f( 1 );\n...\n", "f(1);\n...;\n"),
+      $fragment->("print STDOUT (\$x);\n", "print STDOUT(\$x);\n"),
+      $fragment->("# a\nf(1);\n", "# b\nf(1);\n"),
+    ],
+    [undef, 'cannot verify: an example is never compiled', 'comment changed'],
+    'an example passes by its tokens alone: it is never compiled',
+  );
+  my $document = sub ($was, $is) {
+    return $differences->($was, $is, document => 1);
+  };
+  my $pod_file = "Intro\n\n=head1 X\n\n  f( 1 );\n\n=cut\n\n  g( 2 );\n";
+  is(
+    [
+      $document->($pod_file, $pod_file =~ s/f\( 1 \)/f(1)/r),
+      $document->($pod_file, $pod_file =~ s/g\( 2 \)/g(2)/r),
+      $document->($pod_file, $pod_file =~ s/Intro/intro/r),
+    ],
+    [undef, ('text outside POD changed') x 2],
+    'a POD document: only its examples change, not what is no POD',
+  );
+  is(
+    $document->("=pod\r\n\r\nText.\r\n", "=pod\r\n\r\nText.\n"),
+    'pod changed',
+    'a POD document keeps its line endings',
+  );
+};
+
 subtest 'modules from CPAN' => sub {
   my $verified = Perlier->new;
   SKIP: {
