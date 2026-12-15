@@ -3217,7 +3217,7 @@ subtest 'a range: only the statements it touches' => sub {
   my $end = "my \$x=1;\nprint(<<EOT,\nbody\nEOT\n  1);  __END__ zz\ndata\n";
   my @at = map { index $end, $_ } 'print', '1);', '__END__', 'zz';
   my $moved = "my \$x=1;\nprint(<<EOT, 1);\nbody\nEOT\n__END__ zz\ndata\n";
-  # A body below the line of __END__: perl reads it from the next line
+  # A body below the line of __END__: a range leaves its statement
   my $late = "print(<<EOT,1); __END__\nbody\nEOT\n";
   is(
     [
@@ -3244,13 +3244,16 @@ subtest 'a range: only the statements it touches' => sub {
   );
 };
 
-subtest 'a heredoc whose body the grammar reads as data' => sub {
-  # perl reads the body from the line after __END__; the grammar takes it
-  # for data. Kept as written, without a line break added anywhere.
+subtest 'a heredoc begun on the line of __END__' => sub {
+  # perl reads the body from the line after __END__, the data from below
+  # the body: __END__ moves there, on a line of its own. A statement kept
+  # as written keeps it, the data after the body.
   my $verified = Perlier->new;
+  my $kept = "print <<EOT, \$x  = \"a\nb\"; __END__ x\nbody\nEOT\ndata\n";
   my @code = (
     "print <<EOT;__END__\nbody\nEOT\n",
     "my \$x=1;\r\nprint(<<EOT,1);  __END__ x\r\nbody\r\nEOT\r\ndata",
+    "my \$y=1;\n$kept",
   );
   is(
     [
@@ -3260,12 +3263,13 @@ subtest 'a heredoc whose body the grammar reads as data' => sub {
       } @code,
     ],
     [
-      ['unchanged', $code[0], []],
+      ['formatted', "print <<EOT;\nbody\nEOT\n__END__\n", []],
       [
         'formatted',
-        "my \$x = 1;\r\nprint(<<EOT,1);  __END__ x\r\nbody\r\nEOT\r\ndata",
+        "my \$x = 1;\r\nprint(<<EOT, 1);\r\nbody\r\nEOT\r\n__END__ x\r\ndata",
         [],
       ],
+      ['formatted', "my \$y = 1;\n$kept", []],
     ],
   );
 };

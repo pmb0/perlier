@@ -1,0 +1,71 @@
+From 3b4ce5ed0a292226cf4c946a12cc82a3c4167de6 Mon Sep 17 00:00:00 2001
+From: pmb0 <2140915+pmb0@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 09:02:51 +0100
+Subject: [PATCH] Read heredoc bodies begun on the line of `__END__` before the
+ data
+
+    print <<EOT; __END__ x
+    body
+    EOT
+    data
+
+perl prints "body\n" and has "data\n" for DATA: the bodies of heredocs
+begun before `__END__` or `__DATA__` on its line come from the lines
+after it, and the data starts below them. The scanner gobbled all of it
+as data and left the heredoc without a body (a MISSING terminator).
+
+The data section now waits until no heredoc is queued; the bodies come
+first, as extras between the marker and the data. No tree of the
+benchmark corpus changes, nor the mid-edit census.
+
+Assisted-By: anthropic/claude-opus-5-5
+---
+ src/scanner.c        |  4 +++-
+ test/corpus/heredocs | 19 +++++++++++++++++++
+ 2 files changed, 22 insertions(+), 1 deletion(-)
+
+diff --git a/src/scanner.c b/src/scanner.c
+index 860856c..3b45900 100644
+--- a/src/scanner.c
++++ b/src/scanner.c
+@@ -871,7 +871,9 @@ bool tree_sitter_perl_external_scanner_scan(void *payload, TSLexer *lexer,
+     }
+   }
+ 
+-  if (!is_ERROR && valid_symbols[TOKEN_GOBBLED_CONTENT]) {
++  /* perl reads the bodies of heredocs begun on the line of `__END__` from
++   * the lines after it; the data starts below them. */
++  if (!is_ERROR && valid_symbols[TOKEN_GOBBLED_CONTENT] && state->heredoc_count == 0) {
+     while (!lexer->eof(lexer)) ADVANCE_C;
+ 
+     TOKEN(TOKEN_GOBBLED_CONTENT);
+diff --git a/test/corpus/heredocs b/test/corpus/heredocs
+index 9f430aa..3381c78 100644
+--- a/test/corpus/heredocs
++++ b/test/corpus/heredocs
+@@ -604,3 +604,22 @@ $x foo
+   (ERROR
+     (scalar
+       (varname))))
++
++================================================================================
++heredoc begun on the line of __END__ comes before the data
++================================================================================
++print <<EOT; __END__ x
++body
++EOT
++data
++--------------------------------------------------------------------------------
++
++(source_file
++  (expression_statement
++    (ambiguous_function_call_expression
++      (function)
++      (heredoc_token)))
++  (eof_marker)
++  (heredoc_content
++    (heredoc_end))
++  (data_section))
+-- 
+2.41.0
+

@@ -102,12 +102,10 @@ sub _original($self, $text, $bytes) {
   };
 }
 
-# Where the data after __END__ or __DATA__ starts: after the end of its
-# line; undef without
+# Where the data after __END__ or __DATA__ starts; undef without
 sub _data_start($root, $text) {
   my $eof = _eof($root) // return undef;
-  my $nl = index $text, "\n", $eof->end_char;
-  return $nl < 0 ? length $text : $nl + 1;
+  return Perlier::Format::Node::data_start($eof, $text);
 }
 
 sub _eof($root) {
@@ -119,10 +117,8 @@ sub _eof($root) {
 # byte for byte, as perl reads it from DATA; each piece between POD
 sub _after_end($root, $text) {
   my $eof = _eof($root) // return [];
-  my $start = _data_start($root, $text);
-  my $at = $start;
-  my @parts =
-    substr($text, $eof->end_char, $start - $eof->end_char) =~ s/\r?\n\z//r;
+  my $at = _data_start($root, $text);
+  my @parts = substr($text, $eof->end_char) =~ /\A([^\n]*?)\r?(?:\n|\z)/;
   for my $pod (
     grep { $_->type eq 'pod' && $_->start_char >= $at } $root->child_nodes,
   ) {

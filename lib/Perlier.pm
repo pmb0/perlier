@@ -220,8 +220,8 @@ sub _span($text, $run) {
   $end--
     while $end > $kids[$from]->start_char && substr($text, $end - 1, 1) =~ /\s/;
   # Printed, a body above the line of __END__ moves below the code there:
-  # __END__ goes on a line of its own. Not where the grammar put the body
-  # after __END__: perl reads it from the next line, which a break moves.
+  # __END__ goes on a line of its own. A body below that line is not in
+  # the span, which leaves its statement as written.
   my $next = $kids[$to + 1];
   my $before_end =
     $next &&

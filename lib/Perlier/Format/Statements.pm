@@ -15,7 +15,7 @@ our @EXPORT_OK = qw(heredoc_positions);
 
 use Perlier::Doc qw(:all);
 use Perlier::Format::Node qw(
-  key kids is_tok last_row written lines line_directive
+  key kids is_tok last_row written lines line_directive data_start
 );
 use Perlier::Format::Literal qw(%VERBATIM multiline_literal);
 
@@ -148,12 +148,13 @@ sub _heredoc_cluster($self, $kids, $i) {
   return $end;
 }
 
-# __END__ / __DATA__ $eof: the lines after it are data, byte for byte, the
-# tail; returns the rest of its own line, which ends as the code's lines do
+# __END__ / __DATA__ $eof: the data after it (see data_start), byte for
+# byte, is the tail; returns the rest of its own line, which ends as the
+# code's lines do
 sub _data_after($self, $eof) {
-  my ($line, $data) =
-    substr($self->{src}, $eof->end_char) =~ /\A([^\n]*?)\r?(?:\n(.*))?\z/s;
-  $self->{tail} = $data // '';
+  my ($line) =
+    substr($self->{src}, $eof->end_char) =~ /\A([^\n]*?)\r?(?:\n|\z)/;
+  $self->{tail} = substr $self->{src}, data_start($eof, $self->{src});
   push @{$self->{verbatim}}, [
     '__END__',
     $eof->start_row + 1,
@@ -177,8 +178,10 @@ sub _formattable_cluster($self, $kids, $from, $to, $ignored) {
       return !!0 if is_ignore($k);
       next;
     }
+    # __END__ on the line of a token, its body below: printed after it
+    next if $k->type eq 'eof_marker';
     return !!0
-      if $k->type =~ /\A(?:ERROR|pod|eof_marker)\z/ ||
+      if $k->type =~ /\A(?:ERROR|pod)\z/ ||
         $k->is_missing ||
         $self->{keep}{key($k)} ||
         !$self->_heredoc_safe($k);
@@ -393,19 +396,23 @@ sub statements($self, $n, %opt) {
       } else {
         my $at = $i - 1;
         $i = ($end // $#kids) + 1;
-        # The grammar put a body after __END__ on its line, which perl
-        # reads from the next line: all as written, the line unbroken
+        # __END__ on the line: as written up to it, or to the bodies below
+        # it, which perl reads before the data
         if (
           my ($eof) = grep { $_->type eq 'eof_marker' } @kids[$at .. $i - 1]
         ) {
+          my ($body) = reverse grep {
+            $_->type eq 'heredoc_content' && $_->start_char > $eof->start_char
+          } @kids;
+          my $line = $self->_data_after($eof);
           push @items, {
             doc => [
-              $self->verbatim($k, $eof, 'heredoc'),
-              $self->_data_after($eof),
+              $self->verbatim($k, $body // $eof, 'heredoc'),
+              $body ? () : $line,
               hardline(),
             ],
             first => $k,
-            last => $eof,
+            last => $body // $eof,
             kind => 'pod',
           };
           last;
