@@ -1,4 +1,4 @@
-From 245716d4d42ceb5fe82ad6a00bcd4cf9231bbe6e Mon Sep 17 00:00:00 2001
+From fdb4cd50120173f5f55d0d8390134a2fdf7e69c9 Mon Sep 17 00:00:00 2001
 From: pmb0 <2140915+pmb0@users.noreply.github.com>
 Date: Tue, 15 Dec 2026 08:42:40 +0100
 Subject: [PATCH] Read `$^]`, `$^[` and `$^\` as variables

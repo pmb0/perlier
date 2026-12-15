@@ -1,4 +1,4 @@
-From 633bb03e4a3c1477c38786226b2762650b366a3e Mon Sep 17 00:00:00 2001
+From 57e8f82686a7461b470f303049e1969a7d15efae Mon Sep 17 00:00:00 2001
 From: pmb0 <2140915+pmb0@users.noreply.github.com>
 Date: Tue, 15 Dec 2026 08:46:02 +0100
 Subject: [PATCH] Close no fileglob with the `>` of `->` or `=>`
@@ -10,36 +10,104 @@ between digits, which passes for a file name, and `name)` after it for a
 bareword that may follow a glob. `f(CONST < 1.5, a => b)` was the same
 with a fat comma.
 
-A body ending in `-` or `=` is now taken for the relational `<`: its `>`
-is half of an operator. No tree of the benchmark corpus changes; the
-mid-edit census has one edit better, none worse.
+A body ending in `-` or `=` is now taken for the relational `<` when a
+term follows the `>`, as none may follow a glob: then the `>` is half of
+an operator. A word glued to the `>` is a method (`$op->x`), a word
+after a blank may be a keyword after a glob, `not` excepted; a sign
+starts the value after `=>` (`a => -1`); where the line ends after the
+`>` (`$op->` before a method on the next line), an arrow or a fat comma
+is likelier than a glob. `<$dir/*->;`, `<*-> or die` and `<*-> - 1` stay
+globs. A body longer than the scanner gathers keeps its last byte. No
+tree of the benchmark corpus changes; the mid-edit census has one edit
+better, none worse.
 
 Assisted-By: anthropic/claude-opus-5-5
 ---
- src/tsp_intuit_readline.h |  4 ++++
- test/corpus/operators     | 27 +++++++++++++++++++++++++++
- 2 files changed, 31 insertions(+)
+ src/scanner.c             |   6 +-
+ src/tsp_intuit_readline.h |  39 +++++++++++++
+ test/corpus/operators     | 119 ++++++++++++++++++++++++++++++++++++++
+ 3 files changed, 162 insertions(+), 2 deletions(-)
 
+diff --git a/src/scanner.c b/src/scanner.c
+index 0353a6a..c60c2ba 100644
+--- a/src/scanner.c
++++ b/src/scanner.c
+@@ -1401,10 +1401,12 @@ bool tree_sitter_perl_external_scanner_scan(void *payload, TSLexer *lexer,
+             // `content`/`clen` already hold the `$ident` prefix from above.
+             // Stop at a statement boundary so we don't chase a `>` onto the
+             // next line.
++            // A long body keeps its last byte: tsp_is_fileglob reads it.
+             while (c != '>' && c != '<' && c != ';' && c != '\n' &&
+                    !lexer->eof(lexer)) {
+-              if (clen < sizeof(content))
+-                content[clen++] = (c < 0x80) ? (char)c : (char)0x7f;
++              char b = (c < 0x80) ? (char)c : (char)0x7f;
++              if (clen < sizeof(content)) content[clen++] = b;
++              else content[clen - 1] = b;
+               ADVANCE_C;
+             }
+ 
 diff --git a/src/tsp_intuit_readline.h b/src/tsp_intuit_readline.h
-index 3c02220..263870e 100644
+index 3c02220..7193cb3 100644
 --- a/src/tsp_intuit_readline.h
 +++ b/src/tsp_intuit_readline.h
-@@ -156,6 +156,10 @@ static inline bool tsp_is_fileglob(const char *content, size_t clen,
+@@ -150,12 +150,51 @@ static inline bool tsp_rl_is_filehandle(const char *buf, size_t len) {
+   return last_was_word;
+ }
+ 
++/* Does a term start after the `>`?  Then the `>` ends an arrow or a fat
++ * comma, as a glob is no operator.  A word glued to the `>` is a method
++ * (`$op->x`); a word after a blank may be a keyword after a glob (`<*-> or
++ * die`), but `not` starts a term.  At the end of the line, where nothing
++ * shows, an arrow or a fat comma is likelier than such a glob.  A sign
++ * starts the value after a fat comma (`a => -1`), but after an arrow, which
++ * no number may follow, it stays the operator after a glob. */
++static inline bool tsp_rl_term_follows(const char *after, size_t alen,
++                                       bool fat_comma) {
++  size_t i = 0;
++  while (i < alen && tsp_rl_isspace((unsigned char)after[i])) i++;
++  if (i >= alen) return true;
++  unsigned char c = (unsigned char)after[i];
++  unsigned char next = i + 1 < alen ? (unsigned char)after[i + 1] : 0;
++  if (tsp_rl_isalpha(c) || c == '_') {
++    if (i == 0) return true;
++    size_t start = i;
++    while (i < alen && tsp_rl_isword((unsigned char)after[i])) i++;
++    if (i - start == 3 && memcmp(after + start, "not", 3) == 0) return true;
++    return !tsp_rl_is_trailing_keyword(after + start, i - start);
++  }
++  if (c == '-' || c == '+') return fat_comma;
++  if (c == '!') return next != '=' && next != '~';
++  if (c == '<')
++    return next == '<' && i + 2 < alen &&
++           (after[i + 2] == '"' || after[i + 2] == '\'' || after[i + 2] == '~' ||
++            tsp_rl_isalpha((unsigned char)after[i + 2]) || after[i + 2] == '_');
++  return c == '$' || c == '@' || c == '%' || c == '&' || c == '"' ||
++         c == '\'' || c == '\\' || c == '(' || c == '[' || c == '{' ||
++         tsp_rl_isdigit(c);
++}
++
+ /* --- the decision ---------------------------------------------------------- */
+ static inline bool tsp_is_fileglob(const char *content, size_t clen,
+                                    const char *after, size_t alen) {
    /* The empty diamond `<>` (rare here; usually handled before us). */
    if (clen == 0) return true;
  
 +  /* (0) the `>` ends an arrow or a fat comma (`CONST < 5.009 && $op->name`,
-+   * `CONST < 1, a => 2`): it closes nothing. */
-+  if (content[clen - 1] == '-' || content[clen - 1] == '=') return false;
++   * `CONST < 1, a => 2`) when a term follows it: then it closes nothing.
++   * `<*->;` globs names that end in `-`. */
++  if ((content[clen - 1] == '-' || content[clen - 1] == '=') &&
++      tsp_rl_term_follows(after, alen, content[clen - 1] == '='))
++    return false;
 +
    /* (1) operator-word inside the content => relational expression, not glob. */
    if (tsp_rl_content_has_infix_op(content, clen)) return false;
  
 diff --git a/test/corpus/operators b/test/corpus/operators
-index 71f70f7..41b8657 100644
+index 71f70f7..84393d2 100644
 --- a/test/corpus/operators
 +++ b/test/corpus/operators
-@@ -929,6 +929,33 @@ CONST < $a > foo;
+@@ -929,6 +929,125 @@ CONST < $a > foo;
            (varname)))
        right: (bareword))))
  
@@ -69,6 +137,98 @@ index 71f70f7..41b8657 100644
 +          right: (number))
 +        (autoquoted_bareword)
 +        (bareword)))))
++
++================================================================================
++what follows the `>` of an arrow or a fat comma tells it from a glob
++================================================================================
++CONST < 5.009 && $op->x;
++CONST < 5.009 && $op->
++  name;
++f(CONST < 1.5, a => -1, d => \@e, b => not $c);
++my @g = <*-> - 1;
++--------------------------------------------------------------------------------
++
++(source_file
++  (expression_statement
++    (binary_expression
++      left: (relational_expression
++        left: (bareword)
++        right: (number))
++      right: (method_call_expression
++        invocant: (scalar
++          (varname))
++        method: (method))))
++  (expression_statement
++    (binary_expression
++      left: (relational_expression
++        left: (bareword)
++        right: (number))
++      right: (method_call_expression
++        invocant: (scalar
++          (varname))
++        method: (method))))
++  (expression_statement
++    (function_call_expression
++      function: (function)
++      arguments: (list_expression
++        (relational_expression
++          left: (bareword)
++          right: (number))
++        (autoquoted_bareword)
++        (unary_expression
++          operand: (number))
++        (autoquoted_bareword)
++        (refgen_expression
++          (array
++            (varname)))
++        (autoquoted_bareword)
++        (logical_not_expression
++          operand: (scalar
++            (varname))))))
++  (expression_statement
++    (assignment_expression
++      left: (variable_declaration
++        variable: (array
++          (varname)))
++      right: (binary_expression
++        left: (fileglob_expression
++          content: (string_content))
++        right: (number)))))
++
++================================================================================
++a glob may end in `-` or `=` when no term follows its `>`
++================================================================================
++my @g = <$dir/*->;
++my @h = <*-> or die;
++my @i = <*=>;
++--------------------------------------------------------------------------------
++
++(source_file
++  (expression_statement
++    (assignment_expression
++      left: (variable_declaration
++        variable: (array
++          (varname)))
++      right: (fileglob_expression
++        content: (string_content
++          (scalar
++            (varname))))))
++  (expression_statement
++    (lowprec_logical_expression
++      left: (assignment_expression
++        left: (variable_declaration
++          variable: (array
++            (varname)))
++        right: (fileglob_expression
++          content: (string_content)))
++      right: (function)))
++  (expression_statement
++    (assignment_expression
++      left: (variable_declaration
++        variable: (array
++          (varname)))
++      right: (fileglob_expression
++        content: (string_content)))))
 +
  ================================================================================
  glob-shaped content with a trailing low-prec keyword stays a fileglob (hybrid)

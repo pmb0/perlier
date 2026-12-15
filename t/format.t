@@ -2490,6 +2490,20 @@ my @cases = (
     }
     OUT
 
+  ['a method x after an arrow closes no fileglob', <<~'IN', <<~'OUT'],
+    if (VER < 5.009 && $op->x) {   f() }
+    IN
+    if (VER < 5.009 && $op->x) {
+      f();
+    }
+    OUT
+
+  ['a glob may end in - when no term follows', <<~'IN', <<~'OUT'],
+    my @g   =   <$dir/*->;
+    IN
+    my @g = <$dir/*->;
+    OUT
+
   ['a repetition glued to its count, not a word x1', <<~'IN', <<~'OUT'],
     my $s   =   "a" x10;
     has x1   =>   (is => 'ro');
@@ -2510,6 +2524,12 @@ my @cases = (
     my $z = K * @a;
     my $v = K * 2;
     print STDOUT *STDERR;
+    OUT
+
+  ['a spaced * after a builtin filehandle opens a glob', <<~'IN', <<~'OUT'],
+    print STDOUT   *   3;
+    IN
+    print STDOUT *3;
     OUT
 );
 
