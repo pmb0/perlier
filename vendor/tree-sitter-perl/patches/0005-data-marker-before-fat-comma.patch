@@ -1,0 +1,92 @@
+From efbb919202e5dff74bf35dabd69a1fe21967e5ad Mon Sep 17 00:00:00 2001
+From: pmb0 <2140915+pmb0@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 08:39:53 +0100
+Subject: [PATCH] End the code at `__END__` and `__DATA__` before a fat comma
+ below
+
+A data section starting with `=>` was read as code: the autoquote check
+skipped the newline after the marker, found `=>`, and quoted `__DATA__`
+as a hash key, so
+
+    __DATA__
+    => 1/2 : 0.5
+
+became a list and an ERROR, and `=> 1 + 2` even a clean statement. perl
+quotes the marker before a `=>` on its own line only (`__END__ => 1`);
+one on a later line is data.
+
+The check now looks no further than the marker's line for these two
+words. No tree of the benchmark corpus changes.
+
+Assisted-By: anthropic/claude-opus-5-5
+---
+ src/scanner.c      | 10 ++++++++++
+ test/corpus/simple | 26 ++++++++++++++++++++++++++
+ 2 files changed, 36 insertions(+)
+
+diff --git a/src/scanner.c b/src/scanner.c
+index 4b156fb..62d5e24 100644
+--- a/src/scanner.c
++++ b/src/scanner.c
+@@ -1966,11 +1966,21 @@ bool tree_sitter_perl_external_scanner_scan(void *payload, TSLexer *lexer,
+       (x_start && c == 'x' && valid_symbols[TOKEN_X_OP] && !is_ERROR)) {
+     // we zip until the end of the identifier; then we do a lookeahed to see if it's autoquoted
+     x_word = x_start && c == 'x';
++    char word[10];
++    int word_len = 0;
+     do {
++      if (word_len < 9) word[word_len++] = (char)c;
+       ADVANCE_C;
+       if (isidcont(c)) x_word = false;
+     } while (isidcont(c));
++    word[word_len] = 0;
+     MARK_END;
++    /* perl quotes `__END__ => 1`, but `=>` on a later line no longer
++     * belongs to the code that `__END__` ends. */
++    if (strcmp(word, "__END__") == 0 || strcmp(word, "__DATA__") == 0) {
++      while (c != '\n' && is_tsp_whitespace(c)) ADVANCE_C;
++      if (c == '\n' || c == '#' || lexer->eof(lexer)) return false;
++    }
+     // TODO - carefully check if we got a 2 char quote such that we need to guard against
+     // the comment char here - the quoting is space-sensitive so we'll have to track that
+     // also
+diff --git a/test/corpus/simple b/test/corpus/simple
+index 7e243f6..e3ab7aa 100644
+--- a/test/corpus/simple
++++ b/test/corpus/simple
+@@ -73,6 +73,32 @@ $this = not `code`
+   (eof_marker)
+   (data_section))
+ 
++================================================================================
++data section that starts with a fat comma
++================================================================================
++1;
++__DATA__
++=> 1
++--------------------------------------------------------------------------------
++
++(source_file
++  (expression_statement
++    (number))
++  (eof_marker)
++  (data_section))
++
++================================================================================
++data marker quoted by a fat comma on its line
++================================================================================
++__END__ => 1;
++--------------------------------------------------------------------------------
++
++(source_file
++  (expression_statement
++    (list_expression
++      (autoquoted_bareword)
++      (number))))
++
+ ================================================================================
+ data section, but not in strings
+ ================================================================================
+-- 
+2.41.0
+

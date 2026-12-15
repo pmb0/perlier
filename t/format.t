@@ -2468,6 +2468,12 @@ my @cases = (
     my @n = (0o17, 0x1.8p-4, 0b1.1p0);
     my $v = v1.2_3;
     OUT
+
+  [
+    'data that starts with a fat comma stays data',
+    "print   'x';\n__DATA__  \n=>   1  +  2\n",
+    "print 'x';\n__DATA__\n=>   1  +  2\n",
+  ],
 );
 
 for my $case (@cases) {

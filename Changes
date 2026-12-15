@@ -7,6 +7,9 @@ Revision history for Perlier
       as written: a call `true(...)` or `false(...)`; an attribute value
       of blanks, as in `sub f :prototype( ) {...}`; numbers as `0o17`,
       `0x1.8p-4` and `v1.2_3`.
+    - A data section that starts with `=>` is no longer formatted as code:
+      the grammar read `__DATA__` as a key of it. That changed what the
+      DATA handle reads, which verification cannot see.
 
 1.3.0 2026-12-15T01:33:25Z
 
