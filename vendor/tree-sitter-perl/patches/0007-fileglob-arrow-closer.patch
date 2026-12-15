@@ -1,0 +1,78 @@
+From 5f3872b17e1eb36906f8ff81e85d47aac4585126 Mon Sep 17 00:00:00 2001
+From: pmb0 <2140915+pmb0@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 08:46:02 +0100
+Subject: [PATCH] Close no fileglob with the `>` of `->` or `=>`
+
+After a bareword the scanner reads `<` as a fileglob when a `>` on the
+line closes a body that looks like a glob. `VER < 5.009 && $op->name`
+took the arrow's `>` as the closer: the body ` 5.009 && $op-` has a dot
+between digits, which passes for a file name, and `name)` after it for a
+bareword that may follow a glob. `f(CONST < 1.5, a => b)` was the same
+with a fat comma.
+
+A body ending in `-` or `=` is now taken for the relational `<`: its `>`
+is half of an operator. No tree of the benchmark corpus changes; the
+mid-edit census has one edit better, none worse.
+
+Assisted-By: anthropic/claude-opus-5-5
+---
+ src/tsp_intuit_readline.h |  4 ++++
+ test/corpus/operators     | 27 +++++++++++++++++++++++++++
+ 2 files changed, 31 insertions(+)
+
+diff --git a/src/tsp_intuit_readline.h b/src/tsp_intuit_readline.h
+index 3c02220..263870e 100644
+--- a/src/tsp_intuit_readline.h
++++ b/src/tsp_intuit_readline.h
+@@ -156,6 +156,10 @@ static inline bool tsp_is_fileglob(const char *content, size_t clen,
+   /* The empty diamond `<>` (rare here; usually handled before us). */
+   if (clen == 0) return true;
+ 
++  /* (0) the `>` ends an arrow or a fat comma (`CONST < 5.009 && $op->name`,
++   * `CONST < 1, a => 2`): it closes nothing. */
++  if (content[clen - 1] == '-' || content[clen - 1] == '=') return false;
++
+   /* (1) operator-word inside the content => relational expression, not glob. */
+   if (tsp_rl_content_has_infix_op(content, clen)) return false;
+ 
+diff --git a/test/corpus/operators b/test/corpus/operators
+index 71f70f7..41b8657 100644
+--- a/test/corpus/operators
++++ b/test/corpus/operators
+@@ -929,6 +929,33 @@ CONST < $a > foo;
+           (varname)))
+       right: (bareword))))
+ 
++================================================================================
++the `>` of an arrow or a fat comma closes no fileglob
++================================================================================
++CONST < 5.009 && $op->name;
++f(CONST < 1.5, a => b);
++--------------------------------------------------------------------------------
++
++(source_file
++  (expression_statement
++    (binary_expression
++      left: (relational_expression
++        left: (bareword)
++        right: (number))
++      right: (method_call_expression
++        invocant: (scalar
++          (varname))
++        method: (method))))
++  (expression_statement
++    (function_call_expression
++      function: (function)
++      arguments: (list_expression
++        (relational_expression
++          left: (bareword)
++          right: (number))
++        (autoquoted_bareword)
++        (bareword)))))
++
+ ================================================================================
+ glob-shaped content with a trailing low-prec keyword stays a fileglob (hybrid)
+ ================================================================================
+-- 
+2.41.0
+

@@ -2480,6 +2480,14 @@ my @cases = (
     IN
     my $old = $^] < 5.008;
     OUT
+
+  ['the > of an arrow closes no fileglob', <<~'IN', <<~'OUT'],
+    if (VER < 5.009 && $op->name) {   f() }
+    IN
+    if (VER < 5.009 && $op->name) {
+      f();
+    }
+    OUT
 );
 
 for my $case (@cases) {
