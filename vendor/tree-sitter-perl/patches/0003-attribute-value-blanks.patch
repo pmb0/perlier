@@ -1,0 +1,93 @@
+From e9bb8f553ac140ef905d18475fefffc081eb54fa Mon Sep 17 00:00:00 2001
+From: pmb0 <2140915+pmb0@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 08:31:37 +0100
+Subject: [PATCH] Keep the blanks of an attribute value
+
+`sub getgrent :prototype( ) {}` (User/grent.pm and three more files of
+perl's lib) was an ERROR. The scanner skipped the blank as an extra
+before reading the value, which left an empty token after skipped
+whitespace that the parser did not take; `:prototype()` and
+`:prototype( $)` parsed.
+
+The value is now read as quote content is, its leading blanks included,
+which is the text perl hands the attribute. Of the benchmark corpus the
+four files parse clean, and two that did change only in where a value
+with a leading blank starts.
+
+Assisted-By: anthropic/claude-opus-5-5
+---
+ benchmark/coverage-gaps.md |  3 ++-
+ src/scanner.c              |  7 +++++--
+ test/corpus/subroutines    | 23 +++++++++++++++++++++++
+ 3 files changed, 30 insertions(+), 3 deletions(-)
+
+diff --git a/benchmark/coverage-gaps.md b/benchmark/coverage-gaps.md
+index 56aa66a..3e447b7 100644
+--- a/benchmark/coverage-gaps.md
++++ b/benchmark/coverage-gaps.md
+@@ -67,7 +67,8 @@ grammar regex can match one. Degrades to a one-character ERROR node.
+       call `Encode::KR::2022_KR::func()`. `Foo::x9` and `Foo::Bar` are fine, so
+       it is specifically a *leading* digit in a `::` segment. perl accepts all
+       of these. Cover: `test/corpus/statements`.
+-- [ ] **`:prototype()` attribute** (4) — `sub getgrent :prototype( ) {}`.
++- [x] **`:prototype()` attribute** (4) — `sub getgrent :prototype( ) {}`.
++      Cover: `test/corpus/subroutines`.
+ - [ ] **v-string with `_`** (4) — `v1.2_3`, `\v65.66.6_7`.
+ - [ ] **comma before `=>` in anon-hash** (3) — `{ '-and', => [...] }`.
+ - [ ] **`@-`/`@+`/`@{…}` punctuation-array interpolation** (3) — `"foo@{-}"`,
+diff --git a/src/scanner.c b/src/scanner.c
+index e39121f..4b156fb 100644
+--- a/src/scanner.c
++++ b/src/scanner.c
+@@ -1042,9 +1042,12 @@ bool tree_sitter_perl_external_scanner_scan(void *payload, TSLexer *lexer,
+   }
+   /* Inside a quote, leading whitespace is content (`" a"`, `' '`); skipping
+    * it as an extra drops it from the string and leaves a blank literal with
+-   * no content at all. */
++   * no content at all.  So in an attribute value, where `:prototype( )`
++   * would leave nothing but an empty token after the skipped blank, which
++   * the parser does not take. */
+   bool wants_quote_content =
+-    !is_ERROR && (valid_symbols[TOKEN_Q_STRING_CONTENT] || valid_symbols[TOKEN_QQ_STRING_CONTENT]);
++    !is_ERROR && (valid_symbols[TOKEN_Q_STRING_CONTENT] || valid_symbols[TOKEN_QQ_STRING_CONTENT] ||
++                  valid_symbols[TOKEN_ATTRIBUTE_VALUE]);
+   if (!wants_quote_content) crossed_newline = skip_ws_to_eol(lexer);
+   /* heredocs override everything, so they must be here before */
+   if (valid_symbols[TOKEN_HEREDOC_START]) {
+diff --git a/test/corpus/subroutines b/test/corpus/subroutines
+index bae520f..35f2171 100644
+--- a/test/corpus/subroutines
++++ b/test/corpus/subroutines
+@@ -199,6 +199,29 @@ my $h = sub ($$) :prototype($$) { };
+             (attribute_value)))
+         (block)))))
+ 
++================================================================================
++Attribute value of blanks only
++================================================================================
++sub f :prototype( ) { }
++sub g :prototype(	) { }
++--------------------------------------------------------------------------------
++
++(source_file
++  (subroutine_declaration_statement
++    (bareword)
++    (attrlist
++      (attribute
++        (attribute_name)
++        (attribute_value)))
++    (block))
++  (subroutine_declaration_statement
++    (bareword)
++    (attrlist
++      (attribute
++        (attribute_name)
++        (attribute_value)))
++    (block)))
++
+ ================================================================================
+ Signatures
+ ================================================================================
+-- 
+2.41.0
+

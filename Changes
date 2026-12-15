@@ -4,7 +4,8 @@ Revision history for Perlier
 
     [Fixed]
     - Statements the grammar misread are formatted, where they were left
-      as written: a call `true(...)` or `false(...)`.
+      as written: a call `true(...)` or `false(...)`; an attribute value
+      of blanks, as in `sub f :prototype( ) {...}`.
 
 1.3.0 2026-12-15T01:33:25Z
 

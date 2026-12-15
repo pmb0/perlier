@@ -2452,6 +2452,14 @@ my @cases = (
     my $x = true();
     my $y = false(1, 2);
     OUT
+
+  ['an attribute value of a blank', <<~'IN', <<~'OUT'],
+    sub f :prototype( ) {   1 }
+    IN
+    sub f :prototype( ) {
+      1;
+    }
+    OUT
 );
 
 for my $case (@cases) {
