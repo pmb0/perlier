@@ -11,8 +11,9 @@ dir=$(mktemp -d)
 tar -xzf "$tarball" -C "$dir"
 root=$(echo "$dir"/*/)
 
+# The grammar's source patches only regenerate it, from the repository
 missing=$(comm -23 \
-  <(git ls-files lib t script builder csrc vendor | sort) \
+  <(git ls-files lib t script builder csrc vendor ':!vendor/tree-sitter-perl/patches' | sort) \
   <(cd "$root" && find lib t script builder csrc vendor -type f | sort))
 if [[ -n $missing ]]; then
   echo "::error::Missing from $tarball:"

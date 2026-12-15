@@ -1,0 +1,37 @@
+name: Grammar
+
+# Regenerating needs node and the tree-sitter CLI: only when what goes into
+# vendor/tree-sitter-perl or the way it is made changes
+on:
+  push:
+    paths: &paths
+      - 'vendor/**'
+      - '.nvmrc'
+      - 'author/grammar/**'
+      - 'author/update-grammar'
+      - '.github/workflows/grammar.yml'
+  pull_request:
+    paths: *paths
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: The vendored grammar is upstream plus its patches
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      - run: sudo apt-get update -q && sudo apt-get install -y --no-install-recommends libipc-run3-perl
+      - run: npm ci --prefix author/grammar
+      - run: author/update-grammar --check
