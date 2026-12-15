@@ -2,6 +2,7 @@ use v5.26;
 use warnings;
 use feature qw(signatures);
 use Test2::V0;
+use Encode ();
 use File::Spec;
 use File::Temp ();
 no warnings qw(experimental::signatures); # Test2::V0 turns all warnings on
@@ -3663,6 +3664,47 @@ subtest 'data perl reads where the grammar sees code' => sub {
       ('data after __END__ changed') x 3,
     ],
     'also where the code reads DATA, hides a package or sets up STDOUT',
+  );
+};
+
+subtest 'a byte order mark stays, as in Prettier' => sub {
+  my $p = Perlier->new;
+  my $bom = "\xEF\xBB\xBF";
+  is(
+    [
+      map { [$_->status, $_->output] }
+        $p->format_source("${bom}print  1;\n"),
+        $p->format_source("${bom}=pod\n\n  f( 1 );\n\n=cut\n", 'x.pod'),
+        $p->format_source(
+          "${bom}print  1;\nprint  2;\n",
+          undef,
+          range => [4, 5],
+        ),
+    ],
+    [
+      ['formatted', "${bom}print 1;\n"],
+      ['formatted', "${bom}=pod\n\n  f(1);\n\n=cut\n"],
+      ['formatted', "${bom}print 1;\nprint  2;\n"],
+    ],
+    'in code, in a POD document and in a range',
+  );
+  my $differences = sub ($was, $is, %opt) {
+    my $v = Perlier::Verify->new(perlier => $p, %opt);
+    my ($text_a, $text_b) = map { Encode::decode('UTF-8', $_) } $was, $is;
+    return scalar $v->differences($text_a, $text_b, $was, $is);
+  };
+  my $code = "print 1;\n";
+  my $doc = "=pod\n\nText.\n";
+  is(
+    [
+      $differences->("$bom$code", $code),
+      $differences->($code, "$bom$code"),
+      $differences->("$bom$code", $code, full => 1),
+      $differences->("$bom$doc", $doc, document => 1),
+      $differences->("${bom}print  1;\n", "$bom$code", full => 1),
+    ],
+    [('byte order mark changed') x 4, undef],
+    'verification sees it dropped or added',
   );
 };
 

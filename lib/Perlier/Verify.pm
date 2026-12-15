@@ -54,10 +54,17 @@ sub new($class, %opt) {
   return bless { %opt }, $class;
 }
 
+# A UTF-8 byte order mark at the start, which perl skips; else ''. The
+# grammar skips it too: its tokens do not show it.
+sub _bom($bytes) {
+  return $bytes =~ /\A\xEF\xBB\xBF/ ? substr $bytes, 0, 3 : '';
+}
+
 # Undef when equivalent, else a short reason. What is learned about the
 # original is kept: statements left as written verify the same original
 # against several results.
 sub differences($self, $text, $out, $bytes, $out_bytes) {
+  return 'byte order mark changed' if _bom($bytes) ne _bom($out_bytes);
   return $self->_document_differences($text, $out) if $self->{document};
   my $was = $self->_original($text, $bytes);
   my $tree_b = $self->{perlier}->parse($out);
@@ -767,8 +774,7 @@ sub deparse($self, $bytes) {
     (defined $file && $file !~ /["\n]/
       ? qq{\n#line 1 "$file"\n}
       : "\n#line 1\n");
-  # Perl skips a byte order mark at the start only
-  my $bom = $bytes =~ /\A\xEF\xBB\xBF/ ? substr $bytes, 0, 3 : '';
+  my $bom = _bom($bytes);
   my @cmd = ($^X, (map { "-I$_" } $self->_inc($bytes)), '-');
   _run(
     \@cmd,

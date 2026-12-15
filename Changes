@@ -30,6 +30,8 @@ Revision history for Perlier
       now writes to a file of its own, only once compiling reached the end.
       Where it did not, what the tokens alone prove is formatted, the rest
       left as written with a warning.
+    - A UTF-8 byte order mark at the start of a file stays, as in Prettier;
+      it was dropped, and verification did not see it.
 
 1.3.0 2026-12-15T01:33:25Z
 
