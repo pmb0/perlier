@@ -787,6 +787,8 @@ sub deparse($self, $bytes) {
   close $code or die "$ENV{PERLIER_CODE}: $!\n";
   my @cmd = ($^X, (map { "-I$_" } $self->_inc($bytes)), $ENV{PERLIER_CODE});
   _run(\@cmd, \undef, \undef, \my $err);
+  # Older perls name the script, not its #line, in "had compilation errors"
+  $err =~ s/\Q$ENV{PERLIER_CODE}\E/$file/g;
   return {
     error => $err =~ /\S/ ? $err : "perl exited with status @{[$? >> 8]}",
   } if $?;
