@@ -23,11 +23,13 @@ Revision history for Perlier
       marker for code: misread data can no longer change unseen. Only
       the proven Perl examples in its POD may change, as before.
     - Verification no longer passes a change in code that exits while
-      compiled or moves STDOUT: `use Test::More skip_all => ...`, `exit`
-      in a BEGIN block, a BEGIN that redirects or closes STDOUT. B::Deparse
+      compiled or uses STDIN or STDOUT then: `use Test::More skip_all =>
+      ...`, `exit` in a BEGIN block, a BEGIN that redirects or closes
+      STDOUT, or reads or closes STDIN, which held the code. B::Deparse
       then printed nothing, or the op tree of the code before the exit, the
-      same for both versions: `print 1 + 2` could become `print 1 - 2`. It
-      now writes to a file of its own, only once compiling reached the end.
+      same for both versions: `print 1 + 2` could become `print 1 - 2`. The
+      code is now compiled from a file, and B::Deparse writes to a file of
+      its own, only once compiling reached the end.
       Where it did not, what the tokens alone prove is formatted, the rest
       left as written with a warning.
     - A UTF-8 byte order mark at the start of a file stays, as in Prettier;

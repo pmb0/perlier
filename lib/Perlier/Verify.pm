@@ -694,7 +694,9 @@ sub compiles($self, $bytes) {
 
 # Compiles the code after it as `perl -MO=Deparse,-p` does, but writes what
 # it learns to the file PERLIER_OUT names, which the code does not touch: it
-# may redirect or close STDOUT, or select another handle. The file is
+# may redirect or close STDOUT, or select another handle. The code itself
+# is read from the file PERLIER_CODE, not stdin, which it may read or close
+# while compiled, so that perl would see only part of it. The file is
 # written only once compiling reached the end, in this process: after an
 # exit in BEGIN, as by `use Test::More skip_all => ...`, perl still runs the
 # CHECK blocks, on the part of the code read so far.
@@ -702,15 +704,16 @@ sub compiles($self, $bytes) {
 # The data after __END__ or __DATA__ is read where perl found it, before
 # B::Deparse runs. __END__ opens main::DATA, __DATA__ that of the package
 # then current; B::Deparse prints only the DATA of the package it ends in.
-# A module's DATA is another file than the code on stdin. A UNITCHECK of
+# A module's DATA is another file than PERLIER_CODE. A UNITCHECK of
 # the code runs before: what it read by line is missed, so it fails.
 #
 # A block, so the code sees none of its variables
 my $PRELUDE = <<'PERL';
 {
-  my ($pid, $to, $data);
+  my ($pid, $to, $code, $data);
   BEGIN {
     ($pid, $to) = ($$, $ENV{PERLIER_OUT});
+    $code = join ' ', (stat $ENV{PERLIER_CODE})[0, 1];
     require B;
     require B::Deparse;
     B::minus_c();
@@ -727,7 +730,7 @@ my $PRELUDE = <<'PERL';
         next if ref $glob ne 'GLOB';
         push @stashes, *$glob{HASH} if $name =~ /::\z/ && *$glob{HASH};
         my $io = $name eq 'DATA' && *$glob{IO};
-        next if !$io || (fileno($io) // -1) != 0;
+        next if !$io || join(' ', (stat $io)[0, 1]) ne $code;
         die "the code reads its DATA while compiled, cannot verify\n"
           if B::svref_2object($io)->LINES;
         binmode $io;
@@ -737,6 +740,8 @@ my $PRELUDE = <<'PERL';
   }
   CHECK {
     return if $$ != $pid || B::main_root()->isa('B::NULL');
+    # The code may have set one that locks us out
+    umask 077;
     open my $out, '>:raw', "$to.part" or die "$to.part: $!\n";
     # As O does: B::Deparse prints $\ as the code left it
     local $O::savebackslash = $\;
@@ -751,7 +756,7 @@ my $PRELUDE = <<'PERL';
 }
 PERL
 
-# Both versions are compiled from stdin under one name, so __FILE__ and the
+# Both versions are compiled under one name, so __FILE__ and the
 # subs B::Deparse picks by file agree. That name is the file's own path, and
 # $0 too, so code that finds its way from there (FindBin, use lib
 # dirname(__FILE__)) compiles as when run. Returns { text => the B::Deparse
@@ -762,26 +767,26 @@ sub deparse($self, $bytes) {
   # B::Deparse lists stubs in hash order: make it the same for both runs
   local $ENV{PERL_HASH_SEED} = 0;
   local $ENV{PERL_PERTURB_KEYS} = 0;
-  my $file = defined $self->{file} ? File::Spec->rel2abs($self->{file}) : undef;
-  local $ENV{PERLIER_FILE} = $file // '';
+  # Without one, the name perl gives stdin: not that of the temporary
+  # file, which differs from run to run
+  my $file = defined $self->{file} ? File::Spec->rel2abs($self->{file}) : '-';
+  local $ENV{PERLIER_FILE} = $file;
   my $dir = File::Temp->newdir;
-  local $ENV{PERLIER_OUT} = File::Spec->rel2abs(
-    File::Spec->catfile($dir->dirname, 'deparse'),
-  );
+  my $in_dir = sub ($name) {
+    File::Spec->rel2abs(File::Spec->catfile($dir->dirname, $name));
+  };
+  local $ENV{PERLIER_OUT} = $in_dir->('deparse');
+  local $ENV{PERLIER_CODE} = $in_dir->('code');
   my $prelude =
     $PRELUDE .
-    (defined $file ? 'BEGIN { $0 = $ENV{PERLIER_FILE} }' : '') .
-    (defined $file && $file !~ /["\n]/
-      ? qq{\n#line 1 "$file"\n}
-      : "\n#line 1\n");
+    'BEGIN { $0 = $ENV{PERLIER_FILE} }' .
+    ($file !~ /["\n]/ ? qq{\n#line 1 "$file"\n} : qq{\n#line 1 "-"\n});
   my $bom = _bom($bytes);
-  my @cmd = ($^X, (map { "-I$_" } $self->_inc($bytes)), '-');
-  _run(
-    \@cmd,
-    \($bom . $prelude . substr $bytes, length $bom),
-    \undef,
-    \my $err,
-  );
+  open my $code, '>:raw', $ENV{PERLIER_CODE} or die "$ENV{PERLIER_CODE}: $!\n";
+  print $code $bom, $prelude, substr $bytes, length $bom;
+  close $code or die "$ENV{PERLIER_CODE}: $!\n";
+  my @cmd = ($^X, (map { "-I$_" } $self->_inc($bytes)), $ENV{PERLIER_CODE});
+  _run(\@cmd, \undef, \undef, \my $err);
   return {
     error => $err =~ /\S/ ? $err : "perl exited with status @{[$? >> 8]}",
   } if $?;

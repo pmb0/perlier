@@ -3728,6 +3728,9 @@ subtest 'compiling that stops early proves nothing' => sub {
     "BEGIN { select STDERR }\n",
     "BEGIN { require POSIX; POSIX::close(\$_) for 1 .. 20 }\n",
     "CHECK { exit }\n",
+    "BEGIN { close STDIN }\n",
+    "my \$l;\nBEGIN { \$l = <STDIN> }\n",
+    "BEGIN { umask 0777 }\n",
   );
   my $check = sub ($from, $to) {
     return [
@@ -3739,12 +3742,12 @@ subtest 'compiling that stops early proves nothing' => sub {
   is(
     $check->('1 + 2', '1 - 2'),
     [($stopped) x @exits, ('op tree differs') x @handles],
-    'a change is refused where the code exits in BEGIN or moves STDOUT',
+    'a change is refused where the code exits in BEGIN or uses STDIO',
   );
   is(
     $check->('1 + 2', '1+2'),
     [($stopped) x @exits, (undef) x @handles],
-    'where it moves STDOUT only, the same op tree still passes',
+    'where it only uses STDIO, the same op tree still passes',
   );
   my $r = $p->format_source(
     "use Test::More skip_all => 'x';\nmy \$x  =  1;\nprint \$x-1;\n",
