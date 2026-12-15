@@ -1,0 +1,119 @@
+From ac112f64b6a0f33e7af8055e1fccb5cb54f7b68e Mon Sep 17 00:00:00 2001
+From: pmb0 <2140915+pmb0@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 08:58:46 +0100
+Subject: [PATCH] Read a number with two dots or more as a v-string anywhere
+
+perl reads `1.0.0` as the v-string "\1\0\0", in an expression as in
+`use`, and `2.16.840 => 'a'` keys a hash with one. Outside use, package
+and require the grammar had only the `v` form, so `1.0.0` was 1.0
+joined to .0: a clean tree that a formatter putting blanks around `.`
+turns into the string "10".
+
+The bare form joins the v-string token of expressions. Its pattern no
+longer counts the parts with `{2,}`, which the generator stopped after
+two: `use 5.6.1.2` and `1.2.3.4.5.6` split after the third part.
+
+In the benchmark corpus Encode's t/at-cn.t and t/at-tw.t (lines of long
+v-strings) parse clean, and seven clean files change, each only where a
+bare v-string was two numbers before (`VERSION => 0.0.3`,
+`$^V >= 5.17.4`, `$h{111.107.32}`, ...). Of the mid-edit census, nine
+edits that drop a quote around an IP address, as in "127.0.0.1:$port",
+keep a little less: the address in the open is a v-string now.
+
+Assisted-By: anthropic/claude-opus-5-5
+---
+ grammar.js              | 11 +++++++----
+ src/grammar.json        |  4 ++--
+ test/corpus/expressions | 18 +++++++++++++++++-
+ 3 files changed, 26 insertions(+), 7 deletions(-)
+
+diff --git a/grammar.js b/grammar.js
+index 9c55387..94f7e43 100644
+--- a/grammar.js
++++ b/grammar.js
+@@ -1353,8 +1353,10 @@ module.exports = grammar({
+       // is ambiguous — perl parses it as a function call when a `sub vN` is in
+       // scope, else as a v-string — so we leave the single-token form a bareword
+       // and only claim the unambiguous dotted form (`v5.6.0`), which can't be a
+-      // call.  `use`/`package`/`require` keep the permissive `version` token.
+-      alias(token(prec(1, /v[0-9][0-9_]*(?:\.[0-9][0-9_]*)+/)), $.version),
++      // call.  A number with two dots or more is a v-string too: `1.0.0` is
++      // "\1\0\0", not 1.0 joined to 0.  `use`/`package`/`require` keep the
++      // permissive `version` token.
++      alias(token(prec(1, /v[0-9][0-9_]*(?:\.[0-9][0-9_]*)+|[0-9][0-9_]*\.[0-9][0-9_]*(?:\.[0-9][0-9_]*)+/)), $.version),
+     ),
+ 
+     // we cast these into imaginary tokens to be quote chars with handedness
+@@ -1672,8 +1674,9 @@ module.exports = grammar({
+     // this permissive form must win so `require v5.26` stays a
+     // require_version_expression.  The raised prec also keeps `v5` from lexing
+     // as a bareword.
+-    // A part may hold `_` after its first digit, as in `v1.2_3`.
+-    version: $ => token(prec(2, /v[0-9][0-9_]*(?:\.[0-9][0-9_]*)*|[0-9][0-9_]*(?:\.[0-9][0-9_]*){2,}/)),
++    // A part may hold `_` after its first digit, as in `v1.2_3`. No `{2,}`:
++    // the generator stops it after two, which split `use 5.6.1.2`.
++    version: $ => token(prec(2, /v[0-9][0-9_]*(?:\.[0-9][0-9_]*)*|[0-9][0-9_]*\.[0-9][0-9_]*(?:\.[0-9][0-9_]*)+/)),
+ 
+     _conditionals: $ => choice('if', 'unless'),
+     _loops: $ => choice('while', 'until'),
+diff --git a/src/grammar.json b/src/grammar.json
+index bed7dd5..de8ec22 100644
+--- a/src/grammar.json
++++ b/src/grammar.json
+@@ -8748,7 +8748,7 @@
+               "value": 1,
+               "content": {
+                 "type": "PATTERN",
+-                "value": "v[0-9][0-9_]*(?:\\.[0-9][0-9_]*)+"
++                "value": "v[0-9][0-9_]*(?:\\.[0-9][0-9_]*)+|[0-9][0-9_]*\\.[0-9][0-9_]*(?:\\.[0-9][0-9_]*)+"
+               }
+             }
+           },
+@@ -11047,7 +11047,7 @@
+         "value": 2,
+         "content": {
+           "type": "PATTERN",
+-          "value": "v[0-9][0-9_]*(?:\\.[0-9][0-9_]*)*|[0-9][0-9_]*(?:\\.[0-9][0-9_]*){2,}"
++          "value": "v[0-9][0-9_]*(?:\\.[0-9][0-9_]*)*|[0-9][0-9_]*\\.[0-9][0-9_]*(?:\\.[0-9][0-9_]*)+"
+         }
+       }
+     },
+diff --git a/test/corpus/expressions b/test/corpus/expressions
+index 53847bd..22b1cbc 100644
+--- a/test/corpus/expressions
++++ b/test/corpus/expressions
+@@ -510,6 +510,8 @@ v-string literal in expression position (GR-1)
+ ================================================================================
+ my $ok = $^V lt v5.6.0;
+ my $v = v1.2.3;
++my $w = 1.0.0.1;
++my $f = 1.5 . 0;
+ --------------------------------------------------------------------------------
+ 
+ (source_file
+@@ -527,7 +529,21 @@ my $v = v1.2.3;
+       (variable_declaration
+         (scalar
+           (varname)))
+-      (version))))
++      (version)))
++  (expression_statement
++    (assignment_expression
++      (variable_declaration
++        (scalar
++          (varname)))
++      (version)))
++  (expression_statement
++    (assignment_expression
++      (variable_declaration
++        (scalar
++          (varname)))
++      (binary_expression
++        (number)
++        (number)))))
+ 
+ ================================================================================
+ Code dereference &{ EXPR } vs named sub &{name} (GR-3 / tv2)
+-- 
+2.41.0
+
