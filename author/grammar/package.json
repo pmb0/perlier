@@ -1,0 +1,11 @@
+{
+  "name": "perlier-grammar-tools",
+  "private": true,
+  "description": "Regenerates vendor/tree-sitter-perl: see author/update-grammar",
+  "devDependencies": {
+    "tree-sitter-cli": "0.26.9"
+  },
+  "allowScripts": {
+    "tree-sitter-cli@0.26.9": true
+  }
+}

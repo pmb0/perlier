@@ -12,3 +12,4 @@
 /.build/
 /lib/Perlier/Tree.c
 /nytprof*
+/author/grammar/node_modules/
