@@ -34,6 +34,7 @@ no warnings qw(experimental::signatures);
 # _document_differences); nothing is compiled.
 
 use File::Spec;
+use File::Temp ();
 use Config ();
 use Encode ();
 use IPC::Run3 qw(run3);
@@ -43,6 +44,11 @@ use Perlier::Pod ();
 
 # Lines of warnings, plain or from a logger, before a compile error
 my $WARNING = qr/\b(?:is deprecated|is experimental)\b|\A\[[^\]]*\] /;
+
+# What the op tree cannot prove: code that stops compiling early, as by
+# exit in BEGIN, leaves only the op tree of what came before. Not about the
+# original alone: statements proven by their tokens may still change.
+my $STOPPED = 'compiling stopped early (exit in BEGIN?), op tree not compared';
 
 sub new($class, %opt) {
   return bless { %opt }, $class;
@@ -75,10 +81,11 @@ sub differences($self, $text, $out, $bytes, $out_bytes) {
       _same_shape($was->{tokens}, _tokens($tree_b->root_node, $out));
   return 'cannot verify: an example is never compiled' if $self->{fragment};
   my $dep_a = $self->_original_deparse($was);
-  return $dep_a->{why} if !$dep_a->{ok};
-  my ($ok_b, $dep_b, $data_b) = $self->deparse(_without_line($out_bytes));
-  return 'formatted code does not compile' if !$ok_b;
-  return 'op tree differs' if $dep_a->{text} ne $dep_b;
+  return $dep_a->{why} if defined $dep_a->{why};
+  my $dep_b = $self->deparse(_without_line($out_bytes));
+  return 'formatted code does not compile' if defined $dep_b->{error};
+  return $STOPPED if $dep_b->{stopped};
+  return 'op tree differs' if $dep_a->{text} ne $dep_b->{text};
   return 'data after __END__ changed' if !_same_data(
     {
       grammar => $was->{data},
@@ -86,7 +93,7 @@ sub differences($self, $text, $out, $bytes, $out_bytes) {
     },
     {
       grammar => $self->_data($tree_b->root_node, $out),
-      perl => _as_written($out_bytes, $data_b),
+      perl => _as_written($out_bytes, $dep_b->{data}),
     },
   );
   return;
@@ -263,10 +270,12 @@ sub _pod_differences($self, $was, $is) {
 sub _original_deparse($self, $was) {
   return $was->{deparse} //= do {
     my $bytes = _without_line($was->{bytes});
-    my ($ok, $dep, $data) = $self->deparse($bytes);
-    $ok
-      ? { ok => !!1, text => $dep, data => $data }
-      : { ok => !!0, why => $self->_why($bytes, $dep) };
+    my $dep = $self->deparse($bytes);
+    $dep->{stopped}
+      ? { why => $STOPPED }
+      : defined $dep->{error}
+        ? { why => $self->_why($bytes, $dep->{error}) }
+        : $dep;
   };
 }
 
@@ -676,35 +685,61 @@ sub compiles($self, $bytes) {
   return $? == 0;
 }
 
-# Prints the data after __END__ or __DATA__, where perl found it, before
+# Compiles the code after it as `perl -MO=Deparse,-p` does, but writes what
+# it learns to the file PERLIER_OUT names, which the code does not touch: it
+# may redirect or close STDOUT, or select another handle. The file is
+# written only once compiling reached the end, in this process: after an
+# exit in BEGIN, as by `use Test::More skip_all => ...`, perl still runs the
+# CHECK blocks, on the part of the code read so far.
+#
+# The data after __END__ or __DATA__ is read where perl found it, before
 # B::Deparse runs. __END__ opens main::DATA, __DATA__ that of the package
 # then current; B::Deparse prints only the DATA of the package it ends in.
 # A module's DATA is another file than the code on stdin. A UNITCHECK of
 # the code runs before: what it read by line is missed, so it fails.
-my $READ_DATA = <<'PERL';
-UNITCHECK {
-  my @stashes = \%main::;
-  my %seen;
-  while (@stashes) {
-    my $stash = shift @stashes;
-    next if $seen{$stash}++;
-    for my $name (keys %$stash) {
-      my $glob = \$stash->{$name};
-      next if ref $glob ne 'GLOB';
-      push @stashes, *$glob{HASH} if $name =~ /::\z/ && *$glob{HASH};
-      my $io = $name eq 'DATA' && *$glob{IO};
-      next if !$io || (fileno($io) // -1) != 0;
-      die "the code reads its DATA while compiled, cannot verify\n"
-        if B::svref_2object($io)->LINES;
-      binmode $io;
-      my $data = do { local $/; readline $io } // '';
-      STDOUT->flush;
-      open my $out, '>&', \*STDOUT or die "$!\n";
-      binmode $out;
-      local ($,, $\);
-      print $out "\0$ENV{PERLIER_DATA} ", length $data, "\n", $data;
-      close $out;
+#
+# A block, so the code sees none of its variables
+my $PRELUDE = <<'PERL';
+{
+  my ($pid, $to, $data);
+  BEGIN {
+    ($pid, $to) = ($$, $ENV{PERLIER_OUT});
+    require B;
+    require B::Deparse;
+    B::minus_c();
+    B::save_BEGINs();
+  }
+  UNITCHECK {
+    my @stashes = \%main::;
+    my %seen;
+    while (@stashes) {
+      my $stash = shift @stashes;
+      next if $seen{$stash}++;
+      for my $name (keys %$stash) {
+        my $glob = \$stash->{$name};
+        next if ref $glob ne 'GLOB';
+        push @stashes, *$glob{HASH} if $name =~ /::\z/ && *$glob{HASH};
+        my $io = $name eq 'DATA' && *$glob{IO};
+        next if !$io || (fileno($io) // -1) != 0;
+        die "the code reads its DATA while compiled, cannot verify\n"
+          if B::svref_2object($io)->LINES;
+        binmode $io;
+        $data = do { local $/; readline $io } // '';
+      }
     }
+  }
+  CHECK {
+    return if $$ != $pid || B::main_root()->isa('B::NULL');
+    open my $out, '>:raw', "$to.part" or die "$to.part: $!\n";
+    # As O does: B::Deparse prints $\ as the code left it
+    local $O::savebackslash = $\;
+    local ($\, $", $,) = (undef, ' ', '');
+    print $out defined $data ? length $data : '', "\n", $data // '';
+    my $was = select $out;
+    B::Deparse::compile('-p')->();
+    select $was;
+    close $out or die "$to.part: $!\n";
+    rename "$to.part", $to or die "$to: $!\n";
   }
 }
 PERL
@@ -712,42 +747,46 @@ PERL
 # Both versions are compiled from stdin under one name, so __FILE__ and the
 # subs B::Deparse picks by file agree. That name is the file's own path, and
 # $0 too, so code that finds its way from there (FindBin, use lib
-# dirname(__FILE__)) compiles as when run. Returns whether it compiled, the
-# B::Deparse output or the error, and the data perl read (see $READ_DATA).
+# dirname(__FILE__)) compiles as when run. Returns { text => the B::Deparse
+# output, data => what perl read after __END__ (see $PRELUDE) }, or
+# { error => ... } where it does not compile, or { stopped => 1 } where
+# compiling ended before the end of the code.
 sub deparse($self, $bytes) {
   # B::Deparse lists stubs in hash order: make it the same for both runs
   local $ENV{PERL_HASH_SEED} = 0;
   local $ENV{PERL_PERTURB_KEYS} = 0;
   my $file = defined $self->{file} ? File::Spec->rel2abs($self->{file}) : undef;
   local $ENV{PERLIER_FILE} = $file // '';
-  # Unguessable, so no code prints it by chance
-  local $ENV{PERLIER_DATA} = join '', map { chr 97 + rand 26 } 1 .. 16;
+  my $dir = File::Temp->newdir;
+  local $ENV{PERLIER_OUT} = File::Spec->rel2abs(
+    File::Spec->catfile($dir->dirname, 'deparse'),
+  );
   my $prelude =
-    $READ_DATA .
+    $PRELUDE .
     (defined $file ? 'BEGIN { $0 = $ENV{PERLIER_FILE} }' : '') .
     (defined $file && $file !~ /["\n]/
       ? qq{\n#line 1 "$file"\n}
       : "\n#line 1\n");
   # Perl skips a byte order mark at the start only
   my $bom = $bytes =~ /\A\xEF\xBB\xBF/ ? substr $bytes, 0, 3 : '';
-  my @cmd = ($^X, (map { "-I$_" } $self->_inc($bytes)), '-MO=Deparse,-p', '-');
+  my @cmd = ($^X, (map { "-I$_" } $self->_inc($bytes)), '-');
   _run(
     \@cmd,
     \($bom . $prelude . substr $bytes, length $bom),
-    \my $dep,
+    \undef,
     \my $err,
   );
-  return (!!0, $err =~ /\S/ ? $err : "perl exited with status @{[$? >> 8]}")
-    if $?;
-  my $data;
-  my $mark = "\0$ENV{PERLIER_DATA} ";
-  if ((my $at = index $dep, $mark) >= 0) {
-    my ($length) = substr($dep, $at + length $mark) =~ /\A(\d+)\n/ or
-      return (!!0, 'the data perl read came garbled');
-    my $from = $at + length($mark) + length($length) + 1;
-    $data = substr $dep, $from, $length;
-    substr $dep, $at, $from + $length - $at, '';
-  }
+  return {
+    error => $err =~ /\S/ ? $err : "perl exited with status @{[$? >> 8]}",
+  } if $?;
+  return { stopped => 1 } if !-e $ENV{PERLIER_OUT};
+  open my $in, '<:raw', $ENV{PERLIER_OUT} or die "$ENV{PERLIER_OUT}: $!\n";
+  my $dep = do {
+    local $/;
+    readline $in;
+  };
+  $dep =~ s/\A(\d*)\n// or die "$ENV{PERLIER_OUT}: garbled\n";
+  my $data = length $1 ? substr $dep, 0, $1, '' : undef;
   # %^H keeps addresses: of a regex engine (`use re 'debug'`), of the subs
   # and hashes of charnames and autodie. They differ from run to run.
   $dep =~ s/(\$\^H\{'regcomp'\} = )'\d+'/$1'ADDRESS'/g;
@@ -756,7 +795,7 @@ sub deparse($self, $bytes) {
   # So does a constant sub that returns a reference, as Object::Pad's META:
   # B::Deparse prints the reference as its address
   $dep =~ s/^(sub [\w:]+ \(\) \{ \(?\\)\d{6,}(?=\)? \}$)/${1}ADDRESS/mg;
-  return (!!1, $dep, $data);
+  return { text => $dep, data => $data };
 }
 
 1;

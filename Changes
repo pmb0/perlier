@@ -22,6 +22,14 @@ Revision history for Perlier
       byte from where perl finds it, also where the grammar takes the
       marker for code: misread data can no longer change unseen. Only
       the proven Perl examples in its POD may change, as before.
+    - Verification no longer passes a change in code that exits while
+      compiled or moves STDOUT: `use Test::More skip_all => ...`, `exit`
+      in a BEGIN block, a BEGIN that redirects or closes STDOUT. B::Deparse
+      then printed nothing, or the op tree of the code before the exit, the
+      same for both versions: `print 1 + 2` could become `print 1 - 2`. It
+      now writes to a file of its own, only once compiling reached the end.
+      Where it did not, what the tokens alone prove is formatted, the rest
+      left as written with a warning.
 
 1.3.0 2026-12-15T01:33:25Z
 

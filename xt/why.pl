@@ -25,8 +25,10 @@ my ($a, $b);
 if (($res->reason // '') eq 'not idempotent') {
   ($a, $b) = ($res->output, Encode::encode('UTF-8', $res->second));
 } else {
-  (undef, $a) = $v->deparse($bytes);
-  (undef, $b) = $v->deparse($res->output);
+  ($a, $b) = map {
+    my $dep = $v->deparse($_);
+    $dep->{text} // $dep->{error} // "compiling stopped early\n";
+  } $bytes, $res->output;
 }
 my ($fa, $fb) = (File::Temp->new, File::Temp->new);
 print $fa $a;

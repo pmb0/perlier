@@ -49,7 +49,9 @@ for my $file (sort @files) {
     $bytes,
     Encode::encode($encoding, $out),
   );
-  next if !defined $why || $why =~ /cannot verify/;
+  # Code that exits while compiled, as skip_all does, has no op tree to
+  # compare: no verdict either
+  next if !defined $why || $why =~ /cannot verify|op tree not compared/;
   $unsafe++;
   say "UNSAFE $file: $why";
 }

@@ -115,7 +115,9 @@ is formatted, and perlier warns:
 ```
 
 That is mostly syntax the grammar does not know, such as a keyword a
-module adds. If the file fails even so, it stays as it is, and perlier
+module adds, or a file that exits while compiled, as
+`use Test::More skip_all => ...` does: perl never sees the code after
+that, so only what the tokens prove changes there. If the file fails even so, it stays as it is, and perlier
 says why and exits 2: say, the original does not compile because a module
 is missing. An unformatted file is better than a broken one.
 

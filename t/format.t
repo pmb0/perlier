@@ -3666,6 +3666,58 @@ subtest 'data perl reads where the grammar sees code' => sub {
   );
 };
 
+subtest 'compiling that stops early proves nothing' => sub {
+  my $p = Perlier->new;
+  my $differences = sub ($was, $is) {
+    my $v = Perlier::Verify->new(perlier => $p, full => 1);
+    return scalar $v->differences($was, $is, $was, $is);
+  };
+  my $stopped =
+    'compiling stopped early (exit in BEGIN?), op tree not compared';
+  my @exits = (
+    "BEGIN { exit }\n",
+    "use Test::More skip_all => 'x';\n",
+    "BEGIN { fork and exit }\n",
+    "BEGIN { require POSIX; POSIX::_exit(0) }\n",
+  );
+  my @handles = (
+    "BEGIN { open STDOUT, '>', '/dev/null' }\n",
+    "BEGIN { close STDOUT }\n",
+    "BEGIN { select STDERR }\n",
+    "BEGIN { require POSIX; POSIX::close(\$_) for 1 .. 20 }\n",
+    "CHECK { exit }\n",
+  );
+  my $check = sub ($from, $to) {
+    return [
+      map { $differences->("${_}print $from;\n", "${_}print $to;\n") }
+        @exits,
+        @handles,
+    ];
+  };
+  is(
+    $check->('1 + 2', '1 - 2'),
+    [($stopped) x @exits, ('op tree differs') x @handles],
+    'a change is refused where the code exits in BEGIN or moves STDOUT',
+  );
+  is(
+    $check->('1 + 2', '1+2'),
+    [($stopped) x @exits, (undef) x @handles],
+    'where it moves STDOUT only, the same op tree still passes',
+  );
+  my $r = $p->format_source(
+    "use Test::More skip_all => 'x';\nmy \$x  =  1;\nprint \$x-1;\n",
+  );
+  is(
+    [$r->status, $r->output, [$r->kept]],
+    [
+      'formatted',
+      "use Test::More skip_all => 'x';\nmy \$x = 1;\nprint \$x-1;\n",
+      [[$stopped, 3, 3]],
+    ],
+    'skip_all: what the tokens prove is formatted, the rest left as written',
+  );
+};
+
 subtest 'modules from CPAN' => sub {
   my $verified = Perlier->new;
   SKIP: {
