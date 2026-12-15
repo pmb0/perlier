@@ -1,0 +1,195 @@
+From ef479cf20231f23a2f255e3faea64b04c787bbba Mon Sep 17 00:00:00 2001
+From: pmb0 <2140915+pmb0@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 08:54:23 +0100
+Subject: [PATCH] Multiply after a bareword when a blank follows the `*`
+
+After a bareword that may be a list operator, `*` lexed as the sigil of
+a glob argument, so a constant times something was a call with a glob:
+`MAX_TOKEN_AGE * 86400` read `MAX_TOKEN_AGE(*86400)`, `K * (3 + 1)` and
+`DIV_SIZE * (@$cols - 1)` became ERRORs. perl knows a constant (or any
+sub with a `()` prototype) and reads the multiplication; the grammar
+cannot, but the blank tells: a glob argument is written against its
+star (`f *STDOUT`), a factor is not.
+
+The glob's star is now an external token. Where an operator may follow
+too (the scanner's `x` is valid), `*` before a blank is left to the
+lexer as the multiplication, and so are `**` and `*=`; elsewhere, as in
+`*F = *= ;`, the star stays a glob's, and so in error recovery, as when
+it was the lexer's token. State counts do not change.
+
+The benchmark corpus has 18 trees changed: 4 files parse clean that did
+not (Term::Table, Time::Local, constant.t, Math::Trig), and 14 clean
+ones now multiply where they called with a glob, every one a constant
+or a `()` sub before ` * ` (`MAX_COMMENTS * MAX_COMMENT_LENGTH`,
+`inf * NaN` of bignum, `_ip2 * $log`, `CONST_1024 * CONST_1024`), plus
+`cmp_ok $a * $a, ...` in t/op/64bitint.t, which was an indirect object
+`$a` and a glob `*$a`. The mid-edit census does not change.
+
+Assisted-By: anthropic/claude-opus-5-5
+---
+ benchmark/coverage-gaps.md |  5 +++--
+ grammar.js                 |  5 ++++-
+ src/grammar.json           | 15 ++++++--------
+ src/scanner.c              | 16 +++++++++++++++
+ test/corpus/operators      | 41 ++++++++++++++++++++++++++++++++++++++
+ 5 files changed, 70 insertions(+), 12 deletions(-)
+
+diff --git a/benchmark/coverage-gaps.md b/benchmark/coverage-gaps.md
+index 11c5342..2c62459 100644
+--- a/benchmark/coverage-gaps.md
++++ b/benchmark/coverage-gaps.md
+@@ -59,9 +59,10 @@ grammar regex can match one. Degrades to a one-character ERROR node.
+       on an innocent line. Highest-value cluster (whole-file recovery).
+ - [ ] **statement label before a block close** (6) — `L2:` (or `END:`, `done:`)
+       as the last thing before `}`, i.e. a label with no following statement.
+-- [ ] **bareword constant before `*` or `/`** (5) — `PI * $_[0]`,
++- [x] **bareword constant before `*` or `/`** (5) — `PI * $_[0]`,
+       `DIV_SIZE * (@$cols-1)`. A constant bareword before `*`/`/` is read as a
+-      glob/regex (`+`/`-` after a bareword are fine).
++      glob/regex (`+`/`-` after a bareword are fine). `*` with a blank after
++      it multiplies now; `/` already did. Cover: `test/corpus/operators`.
+ - [x] **package-name segment starting with a digit** (1+) — `package
+       Encode::KR::2022_KR;`, `package Foo::9x;`, and the same in a qualified
+       call `Encode::KR::2022_KR::func()`. `Foo::x9` and `Foo::Bar` are fine, so
+diff --git a/grammar.js b/grammar.js
+index 92f068b..9c55387 100644
+--- a/grammar.js
++++ b/grammar.js
+@@ -285,6 +285,9 @@ module.exports = grammar({
+     /* a decimal integer glued to `..`; every other number is the lexer's.
+      * See the scanner. */
+     $.number,
++    /* the `*` of a glob: not where a blank after it makes it the
++     * multiplication after a bareword (`K * 2`). See the scanner. */
++    $._glob_star,
+     /* error condition must always be last; we don't use this in the grammar */
+     $._ERROR
+   ],
+@@ -1207,7 +1210,7 @@ module.exports = grammar({
+     // these need to have higher prec than the equivalent operator symbols
+     _HASH_PERCENT: $ => alias(token(prec(2, '%')), '%'), // self-aliasing b/c token
+     _SUB_AMPER: $ => alias(token(prec(2, '&')), '&'), // self-aliasing b/c token
+-    _GLOB_STAR: $ => alias(token(prec(2, '*')), '*'), // self-aliasing b/c token
++    _GLOB_STAR: $ => alias($._glob_star, '*'),
+ 
+     hash: $ => seq($._HASH_PERCENT, $._var_indirob),
+     _declare_hash: $ => seq($._HASH_PERCENT, choice($.varname, $._var_indirob_autoquote)),
+diff --git a/src/grammar.json b/src/grammar.json
+index 257a04a..bed7dd5 100644
+--- a/src/grammar.json
++++ b/src/grammar.json
+@@ -7837,15 +7837,8 @@
+     "_GLOB_STAR": {
+       "type": "ALIAS",
+       "content": {
+-        "type": "TOKEN",
+-        "content": {
+-          "type": "PREC",
+-          "value": 2,
+-          "content": {
+-            "type": "STRING",
+-            "value": "*"
+-          }
+-        }
++        "type": "SYMBOL",
++        "name": "_glob_star"
+       },
+       "named": false,
+       "value": "*"
+@@ -12491,6 +12484,10 @@
+       "type": "SYMBOL",
+       "name": "number"
+     },
++    {
++      "type": "SYMBOL",
++      "name": "_glob_star"
++    },
+     {
+       "type": "SYMBOL",
+       "name": "_ERROR"
+diff --git a/src/scanner.c b/src/scanner.c
+index 44b79bd..860856c 100644
+--- a/src/scanner.c
++++ b/src/scanner.c
+@@ -118,6 +118,7 @@ enum TokenType {
+   TOKEN_S_MODIFIERS,
+   TOKEN_TR_MODIFIERS,
+   TOKEN_NUMBER,
++  TOKEN_GLOB_STAR,
+   /* error condition is always last */
+   TOKEN_ERROR
+ };
+@@ -1112,6 +1113,21 @@ bool tree_sitter_perl_external_scanner_scan(void *payload, TSLexer *lexer,
+     return false;
+   }
+ 
++  /* `*` opens a glob where a term may start, but after a bareword that may
++   * be a term itself, a constant above all, a blank after it makes it the
++   * multiplication: `K * 2`, `K * @a`, while `f *STDOUT` stays a glob.  The
++   * scanner cannot tell a constant from a list operator; perl can, and does
++   * not mind the blank either way.  There `**` and `*=` are operators too,
++   * while `*=` alone is the glob of `$=`.  Error recovery takes a glob, as
++   * the lexer did when the star was its token. */
++  if (valid_symbols[TOKEN_GLOB_STAR] && c == '*') {
++    ADVANCE_C;
++    if (valid_symbols[TOKEN_X_OP] && (c == '*' || c == '=')) return false;
++    if (!is_ERROR && valid_symbols[TOKEN_X_OP] && is_tsp_whitespace(c)) return false;
++    MARK_END;
++    TOKEN(TOKEN_GLOB_STAR);
++  }
++
+   /* The same after whitespace: `$a x 3`.  The word is read in the autoquote
+    * block below, which has to look past it for `=>` first. */
+   x_start = c == 'x';
+diff --git a/test/corpus/operators b/test/corpus/operators
+index 1b793c5..b299a30 100644
+--- a/test/corpus/operators
++++ b/test/corpus/operators
+@@ -1019,3 +1019,44 @@ my $d = "ab" x10;
+         (interpolated_string_literal
+           (string_content))
+         (number)))))
++
++================================================================================
++a bareword before a spaced `*` multiplies, a glued `*` opens a glob
++================================================================================
++K * (3 + 1);
++K * @a;
++K * &g;
++f *STDOUT;
++*F = *= ;
++--------------------------------------------------------------------------------
++
++(source_file
++  (expression_statement
++    (binary_expression
++      left: (bareword)
++      right: (parenthesized_expression
++        (binary_expression
++          left: (number)
++          right: (number)))))
++  (expression_statement
++    (binary_expression
++      left: (bareword)
++      right: (array
++        (varname))))
++  (expression_statement
++    (binary_expression
++      left: (bareword)
++      right: (function_call_expression
++        function: (function
++          (varname)))))
++  (expression_statement
++    (ambiguous_function_call_expression
++      function: (function)
++      arguments: (glob
++        (varname))))
++  (expression_statement
++    (assignment_expression
++      left: (glob
++        (varname))
++      right: (glob
++        (varname)))))
+-- 
+2.41.0
+

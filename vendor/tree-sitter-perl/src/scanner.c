@@ -118,6 +118,7 @@ enum TokenType {
   TOKEN_S_MODIFIERS,
   TOKEN_TR_MODIFIERS,
   TOKEN_NUMBER,
+  TOKEN_GLOB_STAR,
   /* error condition is always last */
   TOKEN_ERROR
 };
@@ -1110,6 +1111,21 @@ bool tree_sitter_perl_external_scanner_scan(void *payload, TSLexer *lexer,
     ADVANCE_C;
     if (c == '.') TOKEN(TOKEN_NUMBER);
     return false;
+  }
+
+  /* `*` opens a glob where a term may start, but after a bareword that may
+   * be a term itself, a constant above all, a blank after it makes it the
+   * multiplication: `K * 2`, `K * @a`, while `f *STDOUT` stays a glob.  The
+   * scanner cannot tell a constant from a list operator; perl can, and does
+   * not mind the blank either way.  There `**` and `*=` are operators too,
+   * while `*=` alone is the glob of `$=`.  Error recovery takes a glob, as
+   * the lexer did when the star was its token. */
+  if (valid_symbols[TOKEN_GLOB_STAR] && c == '*') {
+    ADVANCE_C;
+    if (valid_symbols[TOKEN_X_OP] && (c == '*' || c == '=')) return false;
+    if (!is_ERROR && valid_symbols[TOKEN_X_OP] && is_tsp_whitespace(c)) return false;
+    MARK_END;
+    TOKEN(TOKEN_GLOB_STAR);
   }
 
   /* The same after whitespace: `$a x 3`.  The word is read in the autoquote

@@ -2494,6 +2494,18 @@ my @cases = (
     IN
     my $s = 'a' x 10;
     OUT
+
+  ['a bareword before a spaced * multiplies', <<~'IN', <<~'OUT'],
+    my $y = K   *   (3 + 1);
+    my $z = K * @a;
+    my $v = K * 2;
+    print STDOUT *STDERR;
+    IN
+    my $y = K * (3 + 1);
+    my $z = K * @a;
+    my $v = K * 2;
+    print STDOUT *STDERR;
+    OUT
 );
 
 for my $case (@cases) {
@@ -2525,9 +2537,9 @@ for my $pair (@same) {
 }
 
 subtest 'a statement the grammar cannot parse is left as written' => sub {
-  my $in = "my \$p = _JITTER * (2 * rand() - 1);\nmy \@x = (1,2);\n";
+  my $in = "my \$p = _JITTER % (2 * rand() - 1);\nmy \@x = (1,2);\n";
   my ($got, $verbatim) = $perlier->format_text($in);
-  is $got, "my \$p = _JITTER * (2 * rand() - 1);\nmy \@x = (1, 2);\n";
+  is $got, "my \$p = _JITTER % (2 * rand() - 1);\nmy \@x = (1, 2);\n";
   is $verbatim, [['parse error', 1, 1]];
 };
 
@@ -3006,13 +3018,13 @@ subtest 'statements the grammar cannot read are left as written' => sub {
     'also unverified',
   );
 
-  # The grammar reads `N * @l` as a glob, with errors in this statement
+  # The grammar reads `N % @l` as a hash, with errors in this statement
   # and the next: the formatter keeps the first, the second verifies
   my $misread = Perlier->new->format_source(<<~'IN');
     use constant { N => 2 };
     sub f {
       my @l = (1);
-      my  $b = N * @l;
+      my  $b = N % @l;
       for my $a (grep { ref } $l[0],
         map { $_ } @l) { $b++ }
     }
@@ -3023,7 +3035,7 @@ subtest 'statements the grammar cannot read are left as written' => sub {
       use constant { N => 2 };
       sub f {
         my @l = (1);
-        my  $b = N * @l;
+        my  $b = N % @l;
         for my $a (grep { ref } $l[0], map { $_ } @l) {
           $b++;
         }
