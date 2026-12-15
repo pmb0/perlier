@@ -13,7 +13,10 @@ no warnings qw(experimental::signatures);
 #      of them; `# line` directives where perl reads them, at column 0;
 #      in POD, the Perl examples may differ where each is proven alone
 #      (see Perlier::_example_differences);
-#   3. the formatted version parses without new errors.
+#   3. the data after __END__ or __DATA__ is the same, byte for byte from
+#      where perl finds it, whatever the grammar takes it for (but for the
+#      Perl examples in its POD, as in 2.);
+#   4. the formatted version parses without new errors.
 # Compiling runs BEGIN blocks and `use`, exactly like `perl -c`.
 #
 # Compiling twice in fresh perls costs most of perlier's time. A file whose
@@ -73,13 +76,19 @@ sub differences($self, $text, $out, $bytes, $out_bytes) {
   return 'cannot verify: an example is never compiled' if $self->{fragment};
   my $dep_a = $self->_original_deparse($was);
   return $dep_a->{why} if !$dep_a->{ok};
-  # See _original_deparse
-  $out_bytes =~ s/\b__LINE__\b/0/g;
-  my ($ok_b, $dep_b) = $self->deparse($out_bytes);
+  my ($ok_b, $dep_b, $data_b) = $self->deparse(_without_line($out_bytes));
   return 'formatted code does not compile' if !$ok_b;
-  return 'op tree differs'
-    if _code($dep_a->{text}, $was->{data}) ne
-      _code($dep_b, $self->_data($tree_b->root_node, $out));
+  return 'op tree differs' if $dep_a->{text} ne $dep_b;
+  return 'data after __END__ changed' if !_same_data(
+    {
+      grammar => $was->{data},
+      perl => _as_written($was->{bytes}, $dep_a->{data}),
+    },
+    {
+      grammar => $self->_data($tree_b->root_node, $out),
+      perl => _as_written($out_bytes, $data_b),
+    },
+  );
   return;
 }
 
@@ -112,6 +121,19 @@ sub _eof($root) {
   return List::Util::first { $_->type eq 'eof_marker' } $root->child_nodes;
 }
 
+# Whether __END__ or __DATA__ is written before the data other than as the
+# grammar's marker: perl may read the rest as data where the grammar reads
+# code, whose tokens prove nothing about the bytes
+sub _other_eof($root, $text) {
+  my $eof = _eof($root);
+  my $end = $eof ? _data_start($root, $text) : length $text;
+  while ($text =~ /\b__(?:END|DATA)__\b/g) {
+    return !!0 if $-[0] >= $end;
+    return !!1 if !$eof || $-[0] != $eof->start_char;
+  }
+  return !!0;
+}
+
 # What follows __END__ or __DATA__ but its POD, which _pod_differences
 # compares: the rest of its line, its line ending aside, and the data
 # byte for byte, as perl reads it from DATA; each piece between POD
@@ -128,25 +150,43 @@ sub _after_end($root, $text) {
   return [@parts, substr $text, $at];
 }
 
-# The data after __END__ or __DATA__ as bytes, as B::Deparse prints them
-# after its code for a script (see _code)
+# The data after __END__ or __DATA__ as bytes, where the grammar sees it
 sub _data($self, $root, $text) {
   my $at = _data_start($root, $text) // return undef;
-  # As _original_deparse and differences compile it
-  return (
-    Encode::encode($self->{encoding} // 'UTF-8', substr $text, $at) =~
-    s/\b__LINE__\b/0/gr
-  );
+  return Encode::encode($self->{encoding} // 'UTF-8', substr $text, $at);
 }
 
-# What B::Deparse printed for code with $data: without that data, which
-# _after_end compares
-sub _code($deparsed, $data) {
-  return $deparsed if !defined $data;
-  my $tail = "__DATA__\n$data";
-  return substr($deparsed, - length $tail) eq $tail
-    ? substr($deparsed, 0, - length $tail)
-    : $deparsed;
+# Whether perl reads the same data from both versions: byte for byte, or as
+# _after_end compares it where the grammar sees what perl read on both
+# sides. Perl alone decides where data starts: the grammar may take it for
+# code.
+sub _same_data($was, $is) {
+  my ($perl_a, $perl_b) = ($was->{perl}, $is->{perl});
+  return !!1 if !defined $perl_a && !defined $perl_b;
+  return !!1 if defined $perl_a && defined $perl_b && $perl_a eq $perl_b;
+  return List::Util::all {
+    defined $_->{grammar} && defined $_->{perl} && $_->{grammar} eq $_->{perl}
+  } $was, $is;
+}
+
+# __LINE__ compiles to the number of its line, which may change: the same
+# constant on both sides compares the rest. Strings and comments are
+# rewritten alike, and compared on their own as written.
+sub _without_line($bytes) {
+  return $bytes =~ s/\b__LINE__\b/0/gr;
+}
+
+# $data, which perl read from the end of _without_line($bytes), as it is
+# in $bytes
+sub _as_written($bytes, $data) {
+  return undef if !defined $data;
+  my $at = length(_without_line($bytes)) - length $data;
+  my $shrunk = 0;
+  while ($bytes =~ /\b__LINE__\b/g) {
+    last if $-[0] - $shrunk >= $at;
+    $shrunk += $+[0] - $-[0] - 1;
+  }
+  return substr $bytes, $at + $shrunk;
 }
 
 # The POD of Perlier::Pod::pods or document_pods, its text with line
@@ -222,13 +262,10 @@ sub _pod_differences($self, $was, $is) {
 
 sub _original_deparse($self, $was) {
   return $was->{deparse} //= do {
-    # __LINE__ compiles to the number of its line, which may change: the
-    # same constant on both sides compares the rest. Strings and comments
-    # are rewritten alike, and compared above as written.
-    my $bytes = $was->{bytes} =~ s/\b__LINE__\b/0/gr;
-    my ($ok, $dep) = $self->deparse($bytes);
+    my $bytes = _without_line($was->{bytes});
+    my ($ok, $dep, $data) = $self->deparse($bytes);
     $ok
-      ? { ok => !!1, text => $dep }
+      ? { ok => !!1, text => $dep, data => $data }
       : { ok => !!0, why => $self->_why($bytes, $dep) };
   };
 }
@@ -360,6 +397,7 @@ sub _inside_literal($leaves, $i) {
 # it is in. Undef for a tree with parse errors: what the grammar did not
 # understand, or made up, proves nothing.
 sub _tokens($root, $text) {
+  return undef if _other_eof($root, $text);
   my (@shape, @leaves, $literal, $literals, %grouping);
   my @todo = ($root);
   while (defined(my $n = shift @todo)) {
@@ -638,24 +676,78 @@ sub compiles($self, $bytes) {
   return $? == 0;
 }
 
+# Prints the data after __END__ or __DATA__, where perl found it, before
+# B::Deparse runs. __END__ opens main::DATA, __DATA__ that of the package
+# then current; B::Deparse prints only the DATA of the package it ends in.
+# A module's DATA is another file than the code on stdin. A UNITCHECK of
+# the code runs before: what it read by line is missed, so it fails.
+my $READ_DATA = <<'PERL';
+UNITCHECK {
+  my @stashes = \%main::;
+  my %seen;
+  while (@stashes) {
+    my $stash = shift @stashes;
+    next if $seen{$stash}++;
+    for my $name (keys %$stash) {
+      my $glob = \$stash->{$name};
+      next if ref $glob ne 'GLOB';
+      push @stashes, *$glob{HASH} if $name =~ /::\z/ && *$glob{HASH};
+      my $io = $name eq 'DATA' && *$glob{IO};
+      next if !$io || (fileno($io) // -1) != 0;
+      die "the code reads its DATA while compiled, cannot verify\n"
+        if B::svref_2object($io)->LINES;
+      binmode $io;
+      my $data = do { local $/; readline $io } // '';
+      STDOUT->flush;
+      open my $out, '>&', \*STDOUT or die "$!\n";
+      binmode $out;
+      local ($,, $\);
+      print $out "\0$ENV{PERLIER_DATA} ", length $data, "\n", $data;
+      close $out;
+    }
+  }
+}
+PERL
+
 # Both versions are compiled from stdin under one name, so __FILE__ and the
 # subs B::Deparse picks by file agree. That name is the file's own path, and
 # $0 too, so code that finds its way from there (FindBin, use lib
-# dirname(__FILE__)) compiles as when run.
+# dirname(__FILE__)) compiles as when run. Returns whether it compiled, the
+# B::Deparse output or the error, and the data perl read (see $READ_DATA).
 sub deparse($self, $bytes) {
   # B::Deparse lists stubs in hash order: make it the same for both runs
   local $ENV{PERL_HASH_SEED} = 0;
   local $ENV{PERL_PERTURB_KEYS} = 0;
   my $file = defined $self->{file} ? File::Spec->rel2abs($self->{file}) : undef;
   local $ENV{PERLIER_FILE} = $file // '';
-  my $prelude = !defined $file
-    ? ''
-    : 'BEGIN { $0 = $ENV{PERLIER_FILE} }' .
-      ($file =~ /["\n]/ ? "\n" : qq{\n#line 1 "$file"\n});
+  # Unguessable, so no code prints it by chance
+  local $ENV{PERLIER_DATA} = join '', map { chr 97 + rand 26 } 1 .. 16;
+  my $prelude =
+    $READ_DATA .
+    (defined $file ? 'BEGIN { $0 = $ENV{PERLIER_FILE} }' : '') .
+    (defined $file && $file !~ /["\n]/
+      ? qq{\n#line 1 "$file"\n}
+      : "\n#line 1\n");
+  # Perl skips a byte order mark at the start only
+  my $bom = $bytes =~ /\A\xEF\xBB\xBF/ ? substr $bytes, 0, 3 : '';
   my @cmd = ($^X, (map { "-I$_" } $self->_inc($bytes)), '-MO=Deparse,-p', '-');
-  _run(\@cmd, \"$prelude$bytes", \my $dep, \my $err);
+  _run(
+    \@cmd,
+    \($bom . $prelude . substr $bytes, length $bom),
+    \my $dep,
+    \my $err,
+  );
   return (!!0, $err =~ /\S/ ? $err : "perl exited with status @{[$? >> 8]}")
     if $?;
+  my $data;
+  my $mark = "\0$ENV{PERLIER_DATA} ";
+  if ((my $at = index $dep, $mark) >= 0) {
+    my ($length) = substr($dep, $at + length $mark) =~ /\A(\d+)\n/ or
+      return (!!0, 'the data perl read came garbled');
+    my $from = $at + length($mark) + length($length) + 1;
+    $data = substr $dep, $from, $length;
+    substr $dep, $at, $from + $length - $at, '';
+  }
   # %^H keeps addresses: of a regex engine (`use re 'debug'`), of the subs
   # and hashes of charnames and autodie. They differ from run to run.
   $dep =~ s/(\$\^H\{'regcomp'\} = )'\d+'/$1'ADDRESS'/g;
@@ -664,7 +756,7 @@ sub deparse($self, $bytes) {
   # So does a constant sub that returns a reference, as Object::Pad's META:
   # B::Deparse prints the reference as its address
   $dep =~ s/^(sub [\w:]+ \(\) \{ \(?\\)\d{6,}(?=\)? \}$)/${1}ADDRESS/mg;
-  return (!!1, $dep);
+  return (!!1, $dep, $data);
 }
 
 1;

@@ -3601,6 +3601,71 @@ subtest 'verification of POD examples' => sub {
   );
 };
 
+# A grammar that takes __END__ and __DATA__ for words, as one did for
+# `__DATA__` followed by a line starting with `=>`
+package Perlier::Blind {
+  our @ISA = ('Perlier');
+  sub parse($self, $text) {
+    return $self->SUPER::parse($text =~ s/\b__(END|DATA)__\b/__$1_x/gr);
+  }
+}
+
+subtest 'data perl reads where the grammar sees code' => sub {
+  my $differences = sub ($was, $is, %opt) {
+    my $v = Perlier::Verify->new(perlier => Perlier::Blind->new, %opt);
+    return scalar $v->differences($was, $is, $was, $is);
+  };
+  my @data = (
+    ["print \"x\\n\";\n__DATA__\n=> 1 + 2;\n", '=> 1 + 2;', '=> 1+2;'],
+    ["print 1;\n__END__\n, 1;\n", ', 1;', ',1;'],
+    ["print 1;\n__DATA__\n; 1;\n", '; 1;', ';1;'],
+    ["print 1;\n__END__\n|| 1 == 2;\n", '1 == 2', '1==2'],
+    ["package Foo;\nprint 1;\n__END__\n=> 1 + 2;\n", '1 + 2', '1+2'],
+    ["package Foo;\nprint 1;\n__DATA__\n=> 1 + 2;\n", '1 + 2', '1+2'],
+    ["print 1;\r\n__DATA__\r\n=> 1 + 2;\r\n", "2;\r\n", "2;\n"],
+    ["print 1;\n__END__\n=> __LINE__;\n", '__LINE__', '0'],
+  );
+  my @changed = map {
+    my ($code, $from, $to) = @$_;
+    my $is = $code =~ s/\Q$from\E(?!.*\Q$from\E)/$to/sr;
+    [$code, $is];
+  } @data;
+  is(
+    [map { [$differences->(@$_), $differences->(@$_, full => 1)] } @changed],
+    [map { [('data after __END__ changed') x 2] } @changed],
+    'changed data is refused, by the tokens and by the op tree',
+  );
+  my $line = "my \$l  =  __LINE__;\n__END__\n__LINE__ x\n";
+  is(
+    [
+      (map { $differences->($_->[0], $_->[0], full => 1) } @changed),
+      $differences->($line, $line =~ s/  =  / = /r, full => 1),
+    ],
+    [(undef) x (@changed + 1)],
+    'unchanged data passes',
+  );
+  my $data = "print 1;\n__END__\n=> 1 + 2;\n";
+  my @tricky = (
+    "UNITCHECK { our \@d = <DATA> }\n",
+    "BEGIN { \$main::{'Aa::'} = *Nohash }\npackage Foo;\n",
+    "BEGIN { \$, = '-'; \$\\ = '+' }\n",
+    "use open qw(:std :encoding(UTF-8));\n",
+  );
+  is(
+    [
+      map {
+        my $was = "$_$data";
+        $differences->($was, $was =~ s/1 \+ 2/1+2/r, full => 1);
+      } @tricky,
+    ],
+    [
+      match(qr/reads its DATA while compiled, cannot verify/),
+      ('data after __END__ changed') x 3,
+    ],
+    'also where the code reads DATA, hides a package or sets up STDOUT',
+  );
+};
+
 subtest 'modules from CPAN' => sub {
   my $verified = Perlier->new;
   SKIP: {

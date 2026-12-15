@@ -17,7 +17,11 @@ Revision history for Perlier
       data; it was left as written.
     - A data section that starts with `=>` is no longer formatted as code:
       the grammar read `__DATA__` as a key of it. That changed what the
-      DATA handle reads, which verification cannot see.
+      DATA handle reads, which verification did not see.
+    - Verification compares the data after `__END__` or `__DATA__` byte for
+      byte from where perl finds it, also where the grammar takes the
+      marker for code: misread data can no longer change unseen. Only
+      the proven Perl examples in its POD may change, as before.
 
 1.3.0 2026-12-15T01:33:25Z
 
