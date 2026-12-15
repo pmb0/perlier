@@ -1,22 +1,185 @@
-#!/bin/sh
+#!/usr/bin/env perl
 # Replaces vendor/tree-sitter-perl with the generated C sources of a
-# tree-sitter-perl commit (of its release branch, which carries them). The
-# formatter's rules follow the grammar's node shapes: review an update,
-# t/node-types.t lists node types without a rule.
-#   author/update-grammar REV
-set -eu
-rev=${1:?usage: $0 REV}
-cd "$(dirname "$0")/.."
-tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT
-git init -q "$tmp"
-git -C "$tmp" fetch -q --depth 1 https://github.com/tree-sitter-perl/tree-sitter-perl.git "$rev"
-git -C "$tmp" checkout -q FETCH_HEAD
-dst=vendor/tree-sitter-perl
-rm -rf "$dst"
-mkdir -p "$dst/src/tree_sitter"
-cp "$tmp/LICENSE" "$dst/"
-cp "$tmp"/src/*.c "$tmp"/src/*.h "$tmp"/src/node-types.json "$dst/src/"
-cp "$tmp"/src/tree_sitter/*.h "$dst/src/tree_sitter/"
-git -C "$tmp" rev-parse HEAD > "$dst/REVISION"
-echo "$dst is tree-sitter-perl $(cat "$dst/REVISION")"
+# tree-sitter-perl commit (its release branch carries them) and applies
+# vendor/tree-sitter-perl/patches/*.patch to them again. The new tree is
+# staged beside the old one and moved into place only when every patch
+# applies and the vendored tree-sitter runtime reads the parser's ABI.
+# Compiles nothing: building and testing are the next steps it prints.
+#   author/update-grammar REV    REV: a commit or ref, e.g. release
+#   author/update-grammar --check
+# --check verifies that vendor/tree-sitter-perl is the commit in its
+# REVISION plus the patches, byte for byte; it fetches that commit too.
+use v5.26;
+use warnings;
+use feature qw(signatures);
+no warnings qw(experimental::signatures);
+use Cwd qw(realpath);
+use File::Basename qw(dirname);
+use File::Compare qw(compare);
+use File::Copy qw(copy);
+use File::Find qw(find);
+use File::Glob qw(bsd_glob);
+use File::Path qw(make_path remove_tree);
+use File::Temp qw(tempdir);
+use FindBin;
+use Getopt::Long;
+use IPC::Run3 qw(run3);
+
+my $UPSTREAM = 'https://github.com/tree-sitter-perl/tree-sitter-perl.git';
+
+# Only regenerating parser.c needs it, and it is a third of the sources
+my %LEFT_OUT = ('src/grammar.json' => 1);
+
+# What upstream provides: everything else in the directory is perlier's
+my @UPSTREAM_PARTS = qw(src LICENSE REVISION);
+
+my $check;
+GetOptions(check => \$check) && @ARGV == ($check ? 0 : 1) or
+  die "usage: $0 REV | --check\n";
+# git would take it for one
+die "REV must not start with -\n" if !$check && $ARGV[0] =~ /\A-/;
+
+# A die runs END, where File::Temp removes the staged trees
+$SIG{INT} = $SIG{TERM} = sub { die "interrupted\n" };
+
+my $root = realpath("$FindBin::RealBin/..");
+my $vendor = "$root/vendor/tree-sitter-perl";
+my $old_rev = _slurp("$vendor/REVISION") =~ s/\s+\z//r;
+my ($upstream, $rev) = _fetch($check ? $old_rev : $ARGV[0]);
+
+# Beside $vendor, so that it can be renamed into place
+my $stage = tempdir(
+  'tree-sitter-perl.XXXX',
+  DIR => dirname($vendor),
+  CLEANUP => 1,
+);
+_copy_tree($vendor, $stage, sub ($rel) { !_from_upstream($rel) });
+_copy_tree($upstream, $stage, sub ($rel) {
+  _from_upstream($rel) && !$LEFT_OUT{$rel};
+});
+_spew("$stage/REVISION", "$rev\n");
+my @patches = sort { $a cmp $b } bsd_glob("$stage/patches/*.patch");
+my $patch_count = @patches;
+_apply($_) for @patches;
+_check_abi("$stage/src/parser.c");
+
+if ($check) {
+  if (my @diff = _differences($stage, $vendor)) {
+    die "vendor/tree-sitter-perl is not tree-sitter-perl $rev plus its patches:\n",
+      map { "  $_\n" } @diff;
+  }
+  say "vendor/tree-sitter-perl is tree-sitter-perl $rev plus $patch_count patch(es)";
+  exit;
+}
+
+my $retired = "$stage.old";
+rename $vendor, $retired or die "cannot move $vendor aside: $!\n";
+if (!rename $stage, $vendor) {
+  my $error = $!;
+  rename $retired, $vendor or die "cannot move $retired back to $vendor: $!\n";
+  die "cannot move the new tree into place: $error\n";
+}
+remove_tree($retired);
+
+print <<"END";
+vendor/tree-sitter-perl is tree-sitter-perl $rev (was $old_rev)
+plus $patch_count patch(es). Next:
+  ./Build && prove -br t
+    t/node-types.t lists node types the formatter has no rule for
+  perl -Mblib xt/golden.pl --compare DIR
+    against outputs saved with --save before the update
+  git diff vendor/tree-sitter-perl/src/node-types.json
+END
+
+sub _from_upstream($rel) {
+  grep { $rel =~ m{\A\Q$_\E(?:/|\z)} } @UPSTREAM_PARTS;
+}
+
+sub _fetch($ref) {
+  my $dir = tempdir(CLEANUP => 1);
+  _git('-C', $dir, 'init', '-q');
+  _git('-C', $dir, 'fetch', '-q', '--depth', '1', $UPSTREAM, $ref);
+  _git('-C', $dir, 'checkout', '-q', 'FETCH_HEAD');
+  run3([qw(git -C), $dir, qw(rev-parse HEAD)], undef, \my $sha);
+  die "cannot read the fetched commit\n" if $?;
+  chomp $sha;
+  return ($dir, $sha);
+}
+
+# The ceiling keeps git from taking $stage for a subdirectory of perlier's
+# checkout, where it would skip every path of the patch without a word
+sub _apply($patch) {
+  local $ENV{GIT_CEILING_DIRECTORIES} = dirname($stage);
+  return if system('git', '-C', $stage, 'apply', $patch) == 0;
+  (my $name = $patch) =~ s{\A\Q$stage\E/}{};
+  die "$name no longer applies to tree-sitter-perl $rev: refresh it.\n",
+    "vendor/tree-sitter-perl is unchanged.\n";
+}
+
+# The runtime refuses a language outside its range at run time only
+sub _check_abi($parser) {
+  my ($abi) = _slurp($parser) =~ /^#define LANGUAGE_VERSION (\d+)$/m or
+    die "$parser: no LANGUAGE_VERSION\n";
+  my $api = _slurp("$root/vendor/tree-sitter/include/tree_sitter/api.h");
+  my ($max) = $api =~ /^#define TREE_SITTER_LANGUAGE_VERSION (\d+)$/m;
+  my ($min) =
+    $api =~ /^#define TREE_SITTER_MIN_COMPATIBLE_LANGUAGE_VERSION (\d+)$/m;
+  die "vendor/tree-sitter: no language versions in api.h\n"
+    if !defined $max || !defined $min;
+  return if $min <= $abi && $abi <= $max;
+  die "tree-sitter-perl $rev has ABI $abi, vendor/tree-sitter reads $min to $max",
+    $abi > $max ? ": update it with author/update-tree-sitter first.\n" : ".\n",
+    "vendor/tree-sitter-perl is unchanged.\n";
+}
+
+sub _differences($want, $got) {
+  my %want = map { $_ => 1 } _files($want);
+  my %got = map { $_ => 1 } _files($got);
+  return (
+    (map { "missing: $_" } grep { !$got{$_} } sort keys %want),
+    (map { "extra: $_" } grep { !$want{$_} } sort keys %got),
+    (
+      map { "differs: $_" }
+        grep { $got{$_} && compare("$want/$_", "$got/$_") }
+        sort keys %want
+    ),
+  );
+}
+
+sub _copy_tree($from, $to, $wanted) {
+  for my $rel (grep { $wanted->($_) } _files($from)) {
+    make_path(dirname("$to/$rel"));
+    copy("$from/$rel", "$to/$rel") or die "cannot copy $from/$rel: $!\n";
+  }
+}
+
+sub _files($dir) {
+  my @files;
+  find(
+    {
+      no_chdir => 1,
+      wanted => sub {
+        $File::Find::prune = 1 if $_ eq "$dir/.git";
+        push @files, s{\A\Q$dir\E/}{}r if -f;
+      },
+    },
+    $dir,
+  );
+  return @files;
+}
+
+sub _git(@args) {
+  system('git', @args) == 0 or die "git @args failed\n";
+}
+
+sub _slurp($file) {
+  open my $fh, '<:raw', $file or die "$file: $!\n";
+  local $/;
+  return scalar <$fh>;
+}
+
+sub _spew($file, $text) {
+  open my $fh, '>:raw', $file or die "$file: $!\n";
+  print $fh $text;
+  close $fh or die "$file: $!\n";
+}

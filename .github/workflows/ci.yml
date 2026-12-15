@@ -25,8 +25,10 @@ jobs:
         run: perl Build.PL && ./Build
       - name: Tests
         run: prove -br t
+      - name: The vendored grammar is upstream plus its patches
+        run: author/update-grammar --check
       - name: perlier's own code is formatted by perlier
-        run: perl -Mblib script/perlier --check -I blib/arch lib script/perlier t/*.t t/lib xt builder
+        run: perl -Mblib script/perlier --check -I blib/arch lib script/perlier t/*.t t/lib xt builder author/update-grammar
       - name: Same code, same output over the corpus
         run: perl xt/scramble.pl
       - name: Formatting examples in README.md are up to date

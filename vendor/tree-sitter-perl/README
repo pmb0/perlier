@@ -1,0 +1,10 @@
+The generated C sources of tree-sitter-perl
+(https://github.com/tree-sitter-perl/tree-sitter-perl), as its `release`
+branch carries them at the commit in REVISION: src/ without grammar.json,
+which only regenerating parser.c needs, and LICENSE.
+
+patches/ holds perlier's changes to them, applied in order with `git apply`.
+author/update-grammar REV replaces the sources and applies the patches
+again; author/update-grammar --check verifies that this directory is
+release@REVISION plus the patches. t/grammar-patches.t checks offline that
+each patch is applied.
