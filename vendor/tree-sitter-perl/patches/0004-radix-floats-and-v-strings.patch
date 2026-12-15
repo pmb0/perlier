@@ -1,0 +1,824 @@
+From a2875b3d5a5ce47897155b5b8a61c59577e69a12 Mon Sep 17 00:00:00 2001
+From: pmb0 <2140915+pmb0@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 08:36:25 +0100
+Subject: [PATCH] Read 0o octals, floats of a radix and v-strings with `_`
+
+Numbers perl reads as one became a number and an ERROR:
+
+- `0o12_345`, the octal prefix of perl 5.34;
+- floats of a radix, `0x1.999ap-4`, `0x1p60`, `0b1.1p0`, `01.1p0`;
+- `0x_1234`, a `_` after the prefix, which perl reads with a warning;
+- v-strings with `_` in a part, `v1.2_3` (a version too: `use v5.36_1`).
+
+A point in a radix number counts only with the `p` exponent after it, as
+perl takes `0x1.8` for 0x1 joined to 8; the lexer falls back to the
+integer there. A legacy octal float needs digits before its point, since
+`0.5p1` is the decimal 0.5 and a bareword. Nine files of the benchmark
+corpus (perl's t/op/hexfp.t, oct.t, sprintf2.t, ver.t, ...) now parse
+clean; no other tree changes.
+
+Assisted-By: anthropic/claude-opus-5-5
+---
+ benchmark/coverage-gaps.md |   8 +-
+ grammar.js                 |   5 +-
+ lib/primitives.js          |  29 +-
+ src/grammar.json           | 583 ++++++++++++++++++++++++++++++++++++-
+ test/corpus/literals       |  63 ++++
+ 5 files changed, 665 insertions(+), 23 deletions(-)
+
+diff --git a/benchmark/coverage-gaps.md b/benchmark/coverage-gaps.md
+index 3e447b7..bc4aea1 100644
+--- a/benchmark/coverage-gaps.md
++++ b/benchmark/coverage-gaps.md
+@@ -69,11 +69,13 @@ grammar regex can match one. Degrades to a one-character ERROR node.
+       of these. Cover: `test/corpus/statements`.
+ - [x] **`:prototype()` attribute** (4) — `sub getgrent :prototype( ) {}`.
+       Cover: `test/corpus/subroutines`.
+-- [ ] **v-string with `_`** (4) — `v1.2_3`, `\v65.66.6_7`.
++- [x] **v-string with `_`** (4) — `v1.2_3`, `\v65.66.6_7`. Cover:
++      `test/corpus/literals`.
+ - [ ] **comma before `=>` in anon-hash** (3) — `{ '-and', => [...] }`.
+ - [ ] **`@-`/`@+`/`@{…}` punctuation-array interpolation** (3) — `"foo@{-}"`,
+       `qr/A@{-}B/`.
+-- [ ] **hex float** (3) — `0x1p60`, `0x0.b17217f7d1cf78p0`.
++- [x] **hex float** (3) — `0x1p60`, `0x0.b17217f7d1cf78p0`, and the binary
++      and octal ones. Cover: `test/corpus/literals`.
+ - [ ] **`continue { }` block** (3) — `} continue {…}`.
+ - [ ] **apostrophe package separator** (3) — `$main'blurfl`, `$magic'H`.
+ - [ ] **`<<` left-shift glued, mis-lexed as heredoc** (2) — `1<<index($x,$_)`,
+@@ -102,7 +104,7 @@ grammar regex can match one. Degrades to a one-character ERROR node.
+ 
+ ## Long tail (~33 size-1 gaps)
+ 
+-`0o101` new octal · `0x_1234` underscore-after-radix · `s/…\K…/eggnog` (`\K` +
++~~`0o101` new octal~~ · ~~`0x_1234` underscore-after-radix~~ · `s/…\K…/eggnog` (`\K` +
+ nonstandard modifier) · `tr` with `\` delimiter · string-bitwise `&.`/`|.` ·
+ `delete local @Pkg::{<a b>}` · `for CORE::my $v` · `CORE::__DATA__` ·
+ `require;` (no arg) · `$^]` caret var · optional-chaining `?->` + try/catch ·
+diff --git a/grammar.js b/grammar.js
+index 3df4418..4d3b32b 100644
+--- a/grammar.js
++++ b/grammar.js
+@@ -1351,7 +1351,7 @@ module.exports = grammar({
+       // scope, else as a v-string — so we leave the single-token form a bareword
+       // and only claim the unambiguous dotted form (`v5.6.0`), which can't be a
+       // call.  `use`/`package`/`require` keep the permissive `version` token.
+-      alias(token(prec(1, /v[0-9]+(?:\.[0-9]+)+/)), $.version),
++      alias(token(prec(1, /v[0-9][0-9_]*(?:\.[0-9][0-9_]*)+/)), $.version),
+     ),
+ 
+     // we cast these into imaginary tokens to be quote chars with handedness
+@@ -1669,7 +1669,8 @@ module.exports = grammar({
+     // this permissive form must win so `require v5.26` stays a
+     // require_version_expression.  The raised prec also keeps `v5` from lexing
+     // as a bareword.
+-    version: $ => token(prec(2, /v[0-9]+(?:\.[0-9]+)*|[0-9]+(?:\.[0-9]+){2,}/)),
++    // A part may hold `_` after its first digit, as in `v1.2_3`.
++    version: $ => token(prec(2, /v[0-9][0-9_]*(?:\.[0-9][0-9_]*)*|[0-9][0-9_]*(?:\.[0-9][0-9_]*){2,}/)),
+ 
+     _conditionals: $ => choice('if', 'unless'),
+     _loops: $ => choice('while', 'until'),
+diff --git a/lib/primitives.js b/lib/primitives.js
+index 15595b8..4ba97fd 100644
+--- a/lib/primitives.js
++++ b/lib/primitives.js
+@@ -4,17 +4,32 @@ module.exports = {
+     $.boolean
+   ),
+   number: $ => {
+-    const hexLiteral = seq(
+-      choice('0x', '0X'),
+-      /[\da-fA-F](_?[\da-fA-F])*/
+-    )
+-
+     const decimalDigits = /\d(_?\d)*/
+     const exponentPart = seq(choice('e', 'E'), optional(choice('-', '+')), decimalDigits)
+ 
+-    const binaryLiteral = seq(choice('0b', '0B'), /[0-1](_?[0-1])*/)
++    // An integer after a radix prefix, or a float such as 0x1.999ap-4: perl
++    // takes the point only with the binary exponent after it (0x1.8 is 0x1
++    // joined to 8). It reads a `_` after the prefix too, with a warning.
++    const radixLiteral = (prefix, digits, { pointFirst = true } = {}) => {
++      const integer = seq(optional('_'), digits)
++      const fraction = seq('.', optional(digits))
++      const mantissa = pointFirst
++        ? choice(seq(integer, optional(fraction)), seq('.', digits))
++        : seq(integer, optional(fraction))
++      return seq(prefix, choice(
++        integer,
++        seq(mantissa, choice('p', 'P'), optional(choice('-', '+')), decimalDigits)
++      ))
++    }
+ 
+-    const octalLiteral = seq('0', /[0-7](_?[0-7])*/)
++    const octalDigits = /[0-7](_?[0-7])*/
++    const hexLiteral = radixLiteral(choice('0x', '0X'), /[\da-fA-F](_?[\da-fA-F])*/)
++    const binaryLiteral = radixLiteral(choice('0b', '0B'), /[0-1](_?[0-1])*/)
++    const octalLiteral = choice(
++      radixLiteral(choice('0o', '0O'), octalDigits),
++      // `0.5` is decimal, so a point right after the 0 does not make one
++      radixLiteral('0', octalDigits, { pointFirst: false })
++    )
+ 
+     const decimalIntegerLiteral = choice(
+       '0',
+diff --git a/src/grammar.json b/src/grammar.json
+index 2567b0c..278945c 100644
+--- a/src/grammar.json
++++ b/src/grammar.json
+@@ -8755,7 +8755,7 @@
+               "value": 1,
+               "content": {
+                 "type": "PATTERN",
+-                "value": "v[0-9]+(?:\\.[0-9]+)+"
++                "value": "v[0-9][0-9_]*(?:\\.[0-9][0-9_]*)+"
+               }
+             }
+           },
+@@ -11054,7 +11054,7 @@
+         "value": 2,
+         "content": {
+           "type": "PATTERN",
+-          "value": "v[0-9]+(?:\\.[0-9]+)*|[0-9]+(?:\\.[0-9]+){2,}"
++          "value": "v[0-9][0-9_]*(?:\\.[0-9][0-9_]*)*|[0-9][0-9_]*(?:\\.[0-9][0-9_]*){2,}"
+         }
+       }
+     },
+@@ -11557,8 +11557,146 @@
+                 ]
+               },
+               {
+-                "type": "PATTERN",
+-                "value": "[\\da-fA-F](_?[\\da-fA-F])*"
++                "type": "CHOICE",
++                "members": [
++                  {
++                    "type": "SEQ",
++                    "members": [
++                      {
++                        "type": "CHOICE",
++                        "members": [
++                          {
++                            "type": "STRING",
++                            "value": "_"
++                          },
++                          {
++                            "type": "BLANK"
++                          }
++                        ]
++                      },
++                      {
++                        "type": "PATTERN",
++                        "value": "[\\da-fA-F](_?[\\da-fA-F])*"
++                      }
++                    ]
++                  },
++                  {
++                    "type": "SEQ",
++                    "members": [
++                      {
++                        "type": "CHOICE",
++                        "members": [
++                          {
++                            "type": "SEQ",
++                            "members": [
++                              {
++                                "type": "SEQ",
++                                "members": [
++                                  {
++                                    "type": "CHOICE",
++                                    "members": [
++                                      {
++                                        "type": "STRING",
++                                        "value": "_"
++                                      },
++                                      {
++                                        "type": "BLANK"
++                                      }
++                                    ]
++                                  },
++                                  {
++                                    "type": "PATTERN",
++                                    "value": "[\\da-fA-F](_?[\\da-fA-F])*"
++                                  }
++                                ]
++                              },
++                              {
++                                "type": "CHOICE",
++                                "members": [
++                                  {
++                                    "type": "SEQ",
++                                    "members": [
++                                      {
++                                        "type": "STRING",
++                                        "value": "."
++                                      },
++                                      {
++                                        "type": "CHOICE",
++                                        "members": [
++                                          {
++                                            "type": "PATTERN",
++                                            "value": "[\\da-fA-F](_?[\\da-fA-F])*"
++                                          },
++                                          {
++                                            "type": "BLANK"
++                                          }
++                                        ]
++                                      }
++                                    ]
++                                  },
++                                  {
++                                    "type": "BLANK"
++                                  }
++                                ]
++                              }
++                            ]
++                          },
++                          {
++                            "type": "SEQ",
++                            "members": [
++                              {
++                                "type": "STRING",
++                                "value": "."
++                              },
++                              {
++                                "type": "PATTERN",
++                                "value": "[\\da-fA-F](_?[\\da-fA-F])*"
++                              }
++                            ]
++                          }
++                        ]
++                      },
++                      {
++                        "type": "CHOICE",
++                        "members": [
++                          {
++                            "type": "STRING",
++                            "value": "p"
++                          },
++                          {
++                            "type": "STRING",
++                            "value": "P"
++                          }
++                        ]
++                      },
++                      {
++                        "type": "CHOICE",
++                        "members": [
++                          {
++                            "type": "CHOICE",
++                            "members": [
++                              {
++                                "type": "STRING",
++                                "value": "-"
++                              },
++                              {
++                                "type": "STRING",
++                                "value": "+"
++                              }
++                            ]
++                          },
++                          {
++                            "type": "BLANK"
++                          }
++                        ]
++                      },
++                      {
++                        "type": "PATTERN",
++                        "value": "\\d(_?\\d)*"
++                      }
++                    ]
++                  }
++                ]
+               }
+             ]
+           },
+@@ -11579,21 +11717,444 @@
+                 ]
+               },
+               {
+-                "type": "PATTERN",
+-                "value": "[0-1](_?[0-1])*"
++                "type": "CHOICE",
++                "members": [
++                  {
++                    "type": "SEQ",
++                    "members": [
++                      {
++                        "type": "CHOICE",
++                        "members": [
++                          {
++                            "type": "STRING",
++                            "value": "_"
++                          },
++                          {
++                            "type": "BLANK"
++                          }
++                        ]
++                      },
++                      {
++                        "type": "PATTERN",
++                        "value": "[0-1](_?[0-1])*"
++                      }
++                    ]
++                  },
++                  {
++                    "type": "SEQ",
++                    "members": [
++                      {
++                        "type": "CHOICE",
++                        "members": [
++                          {
++                            "type": "SEQ",
++                            "members": [
++                              {
++                                "type": "SEQ",
++                                "members": [
++                                  {
++                                    "type": "CHOICE",
++                                    "members": [
++                                      {
++                                        "type": "STRING",
++                                        "value": "_"
++                                      },
++                                      {
++                                        "type": "BLANK"
++                                      }
++                                    ]
++                                  },
++                                  {
++                                    "type": "PATTERN",
++                                    "value": "[0-1](_?[0-1])*"
++                                  }
++                                ]
++                              },
++                              {
++                                "type": "CHOICE",
++                                "members": [
++                                  {
++                                    "type": "SEQ",
++                                    "members": [
++                                      {
++                                        "type": "STRING",
++                                        "value": "."
++                                      },
++                                      {
++                                        "type": "CHOICE",
++                                        "members": [
++                                          {
++                                            "type": "PATTERN",
++                                            "value": "[0-1](_?[0-1])*"
++                                          },
++                                          {
++                                            "type": "BLANK"
++                                          }
++                                        ]
++                                      }
++                                    ]
++                                  },
++                                  {
++                                    "type": "BLANK"
++                                  }
++                                ]
++                              }
++                            ]
++                          },
++                          {
++                            "type": "SEQ",
++                            "members": [
++                              {
++                                "type": "STRING",
++                                "value": "."
++                              },
++                              {
++                                "type": "PATTERN",
++                                "value": "[0-1](_?[0-1])*"
++                              }
++                            ]
++                          }
++                        ]
++                      },
++                      {
++                        "type": "CHOICE",
++                        "members": [
++                          {
++                            "type": "STRING",
++                            "value": "p"
++                          },
++                          {
++                            "type": "STRING",
++                            "value": "P"
++                          }
++                        ]
++                      },
++                      {
++                        "type": "CHOICE",
++                        "members": [
++                          {
++                            "type": "CHOICE",
++                            "members": [
++                              {
++                                "type": "STRING",
++                                "value": "-"
++                              },
++                              {
++                                "type": "STRING",
++                                "value": "+"
++                              }
++                            ]
++                          },
++                          {
++                            "type": "BLANK"
++                          }
++                        ]
++                      },
++                      {
++                        "type": "PATTERN",
++                        "value": "\\d(_?\\d)*"
++                      }
++                    ]
++                  }
++                ]
+               }
+             ]
+           },
+           {
+-            "type": "SEQ",
++            "type": "CHOICE",
+             "members": [
+               {
+-                "type": "STRING",
+-                "value": "0"
++                "type": "SEQ",
++                "members": [
++                  {
++                    "type": "CHOICE",
++                    "members": [
++                      {
++                        "type": "STRING",
++                        "value": "0o"
++                      },
++                      {
++                        "type": "STRING",
++                        "value": "0O"
++                      }
++                    ]
++                  },
++                  {
++                    "type": "CHOICE",
++                    "members": [
++                      {
++                        "type": "SEQ",
++                        "members": [
++                          {
++                            "type": "CHOICE",
++                            "members": [
++                              {
++                                "type": "STRING",
++                                "value": "_"
++                              },
++                              {
++                                "type": "BLANK"
++                              }
++                            ]
++                          },
++                          {
++                            "type": "PATTERN",
++                            "value": "[0-7](_?[0-7])*"
++                          }
++                        ]
++                      },
++                      {
++                        "type": "SEQ",
++                        "members": [
++                          {
++                            "type": "CHOICE",
++                            "members": [
++                              {
++                                "type": "SEQ",
++                                "members": [
++                                  {
++                                    "type": "SEQ",
++                                    "members": [
++                                      {
++                                        "type": "CHOICE",
++                                        "members": [
++                                          {
++                                            "type": "STRING",
++                                            "value": "_"
++                                          },
++                                          {
++                                            "type": "BLANK"
++                                          }
++                                        ]
++                                      },
++                                      {
++                                        "type": "PATTERN",
++                                        "value": "[0-7](_?[0-7])*"
++                                      }
++                                    ]
++                                  },
++                                  {
++                                    "type": "CHOICE",
++                                    "members": [
++                                      {
++                                        "type": "SEQ",
++                                        "members": [
++                                          {
++                                            "type": "STRING",
++                                            "value": "."
++                                          },
++                                          {
++                                            "type": "CHOICE",
++                                            "members": [
++                                              {
++                                                "type": "PATTERN",
++                                                "value": "[0-7](_?[0-7])*"
++                                              },
++                                              {
++                                                "type": "BLANK"
++                                              }
++                                            ]
++                                          }
++                                        ]
++                                      },
++                                      {
++                                        "type": "BLANK"
++                                      }
++                                    ]
++                                  }
++                                ]
++                              },
++                              {
++                                "type": "SEQ",
++                                "members": [
++                                  {
++                                    "type": "STRING",
++                                    "value": "."
++                                  },
++                                  {
++                                    "type": "PATTERN",
++                                    "value": "[0-7](_?[0-7])*"
++                                  }
++                                ]
++                              }
++                            ]
++                          },
++                          {
++                            "type": "CHOICE",
++                            "members": [
++                              {
++                                "type": "STRING",
++                                "value": "p"
++                              },
++                              {
++                                "type": "STRING",
++                                "value": "P"
++                              }
++                            ]
++                          },
++                          {
++                            "type": "CHOICE",
++                            "members": [
++                              {
++                                "type": "CHOICE",
++                                "members": [
++                                  {
++                                    "type": "STRING",
++                                    "value": "-"
++                                  },
++                                  {
++                                    "type": "STRING",
++                                    "value": "+"
++                                  }
++                                ]
++                              },
++                              {
++                                "type": "BLANK"
++                              }
++                            ]
++                          },
++                          {
++                            "type": "PATTERN",
++                            "value": "\\d(_?\\d)*"
++                          }
++                        ]
++                      }
++                    ]
++                  }
++                ]
+               },
+               {
+-                "type": "PATTERN",
+-                "value": "[0-7](_?[0-7])*"
++                "type": "SEQ",
++                "members": [
++                  {
++                    "type": "STRING",
++                    "value": "0"
++                  },
++                  {
++                    "type": "CHOICE",
++                    "members": [
++                      {
++                        "type": "SEQ",
++                        "members": [
++                          {
++                            "type": "CHOICE",
++                            "members": [
++                              {
++                                "type": "STRING",
++                                "value": "_"
++                              },
++                              {
++                                "type": "BLANK"
++                              }
++                            ]
++                          },
++                          {
++                            "type": "PATTERN",
++                            "value": "[0-7](_?[0-7])*"
++                          }
++                        ]
++                      },
++                      {
++                        "type": "SEQ",
++                        "members": [
++                          {
++                            "type": "SEQ",
++                            "members": [
++                              {
++                                "type": "SEQ",
++                                "members": [
++                                  {
++                                    "type": "CHOICE",
++                                    "members": [
++                                      {
++                                        "type": "STRING",
++                                        "value": "_"
++                                      },
++                                      {
++                                        "type": "BLANK"
++                                      }
++                                    ]
++                                  },
++                                  {
++                                    "type": "PATTERN",
++                                    "value": "[0-7](_?[0-7])*"
++                                  }
++                                ]
++                              },
++                              {
++                                "type": "CHOICE",
++                                "members": [
++                                  {
++                                    "type": "SEQ",
++                                    "members": [
++                                      {
++                                        "type": "STRING",
++                                        "value": "."
++                                      },
++                                      {
++                                        "type": "CHOICE",
++                                        "members": [
++                                          {
++                                            "type": "PATTERN",
++                                            "value": "[0-7](_?[0-7])*"
++                                          },
++                                          {
++                                            "type": "BLANK"
++                                          }
++                                        ]
++                                      }
++                                    ]
++                                  },
++                                  {
++                                    "type": "BLANK"
++                                  }
++                                ]
++                              }
++                            ]
++                          },
++                          {
++                            "type": "CHOICE",
++                            "members": [
++                              {
++                                "type": "STRING",
++                                "value": "p"
++                              },
++                              {
++                                "type": "STRING",
++                                "value": "P"
++                              }
++                            ]
++                          },
++                          {
++                            "type": "CHOICE",
++                            "members": [
++                              {
++                                "type": "CHOICE",
++                                "members": [
++                                  {
++                                    "type": "STRING",
++                                    "value": "-"
++                                  },
++                                  {
++                                    "type": "STRING",
++                                    "value": "+"
++                                  }
++                                ]
++                              },
++                              {
++                                "type": "BLANK"
++                              }
++                            ]
++                          },
++                          {
++                            "type": "PATTERN",
++                            "value": "\\d(_?\\d)*"
++                          }
++                        ]
++                      }
++                    ]
++                  }
++                ]
+               }
+             ]
+           }
+diff --git a/test/corpus/literals b/test/corpus/literals
+index 6cbb419..a2309fe 100644
+--- a/test/corpus/literals
++++ b/test/corpus/literals
+@@ -33,6 +33,69 @@ floats
+   (expression_statement
+     (number)))
+ 
++================================================================================
++0o octal, and a `_` after the prefix
++================================================================================
++0o12_345;
++0O17;
++0x_ff;
++--------------------------------------------------------------------------------
++
++(source_file
++  (expression_statement
++    (number))
++  (expression_statement
++    (number))
++  (expression_statement
++    (number)))
++
++================================================================================
++floats of a radix take the point only before an exponent
++================================================================================
++0x1.999ap-4;
++0X.8P+1;
++0x1.p1;
++0b1.1p0;
++0o1.1p-1;
++01.1p0;
++0x1.8;
++--------------------------------------------------------------------------------
++
++(source_file
++  (expression_statement
++    (number))
++  (expression_statement
++    (number))
++  (expression_statement
++    (number))
++  (expression_statement
++    (number))
++  (expression_statement
++    (number))
++  (expression_statement
++    (number))
++  (expression_statement
++    (binary_expression
++      (number)
++      (number))))
++
++================================================================================
++v-strings with underscores
++================================================================================
++my $v = v1.2_3;
++use v5.36_1;
++--------------------------------------------------------------------------------
++
++(source_file
++  (expression_statement
++    (assignment_expression
++      (variable_declaration
++        (scalar
++          (varname)))
++      (version)))
++  (use_version_statement
++    (version)))
++
+ ================================================================================
+ '' strings
+ ================================================================================
+-- 
+2.41.0
+

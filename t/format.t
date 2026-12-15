@@ -2460,6 +2460,14 @@ my @cases = (
       1;
     }
     OUT
+
+  ['0o octals, floats of a radix and v-strings with _', <<~'IN', <<~'OUT'],
+    my @n = (0o17,0x1.8p-4,  0b1.1p0);
+    my $v   =   v1.2_3;
+    IN
+    my @n = (0o17, 0x1.8p-4, 0b1.1p0);
+    my $v = v1.2_3;
+    OUT
 );
 
 for my $case (@cases) {
