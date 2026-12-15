@@ -1,4 +1,4 @@
-From 55aabc18b8db9af8fed2289dbaa137007aa140db Mon Sep 17 00:00:00 2001
+From 671fb2bda37a0a3c71b5a53c6064985529f83c51 Mon Sep 17 00:00:00 2001
 From: pmb0 <2140915+pmb0@users.noreply.github.com>
 Date: Tue, 15 Dec 2026 08:36:25 +0100
 Subject: [PATCH] Read 0o octals, floats of a radix and v-strings with `_`
@@ -13,7 +13,8 @@ Numbers perl reads as one became a number and an ERROR:
 A point in a radix number counts only with the `p` exponent after it, as
 perl takes `0x1.8` for 0x1 joined to 8; the lexer falls back to the
 integer there. A legacy octal float needs digits before its point, since
-`0.5p1` is the decimal 0.5 and a bareword. Nine files of the benchmark
+`0.5p1` is the decimal 0.5 followed by a bareword, a syntax error to
+perl. Nine files of the benchmark
 corpus (perl's t/op/hexfp.t, oct.t, sprintf2.t, ver.t, ...) now parse
 clean; no other tree changes.
 

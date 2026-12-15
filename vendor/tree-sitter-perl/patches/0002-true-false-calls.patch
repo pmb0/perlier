@@ -1,4 +1,4 @@
-From afb6d23e30e9ac79cfc98cdd1940569ad10181e2 Mon Sep 17 00:00:00 2001
+From ae7758e3da6043f474401313ff9658535738879b Mon Sep 17 00:00:00 2001
 From: pmb0 <2140915+pmb0@users.noreply.github.com>
 Date: Tue, 15 Dec 2026 08:28:17 +0100
 Subject: [PATCH] Read `true(...)` and `false(...)` as calls
@@ -10,7 +10,8 @@ name, or builtin::true where that is imported: a call either way.
 
 With parens they now reduce to a function_call_expression whose function
 is the keyword; alone they stay a boolean. Mojo/JSON.pm in the benchmark
-corpus now parses clean, and no other corpus tree changes.
+corpus now parses clean, and no other corpus tree changes. The parse
+table grows from 2368 to 2377 states (large ones 1142 to 1147).
 
 Assisted-By: anthropic/claude-opus-5-5
 ---

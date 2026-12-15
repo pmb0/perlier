@@ -1,4 +1,4 @@
-From 57e8f82686a7461b470f303049e1969a7d15efae Mon Sep 17 00:00:00 2001
+From 560f86c8a72e64f926739803a7149315249a2e26 Mon Sep 17 00:00:00 2001
 From: pmb0 <2140915+pmb0@users.noreply.github.com>
 Date: Tue, 15 Dec 2026 08:46:02 +0100
 Subject: [PATCH] Close no fileglob with the `>` of `->` or `=>`
@@ -6,30 +6,37 @@ Subject: [PATCH] Close no fileglob with the `>` of `->` or `=>`
 After a bareword the scanner reads `<` as a fileglob when a `>` on the
 line closes a body that looks like a glob. `VER < 5.009 && $op->name`
 took the arrow's `>` as the closer: the body ` 5.009 && $op-` has a dot
-between digits, which passes for a file name, and `name)` after it for a
+between digits, which passes for a file name, and `name` after it for a
 bareword that may follow a glob. `f(CONST < 1.5, a => b)` was the same
 with a fat comma.
 
 A body ending in `-` or `=` is now taken for the relational `<` when a
 term follows the `>`, as none may follow a glob: then the `>` is half of
-an operator. A word glued to the `>` is a method (`$op->x`), a word
-after a blank may be a keyword after a glob, `not` excepted; a sign
-starts the value after `=>` (`a => -1`); where the line ends after the
-`>` (`$op->` before a method on the next line), an arrow or a fat comma
-is likelier than a glob. `<$dir/*->;`, `<*-> or die` and `<*-> - 1` stay
-globs. A body longer than the scanner gathers keeps its last byte. No
-tree of the benchmark corpus changes; the mid-edit census has one edit
-better, none worse.
+an operator. A word glued to the `>` is a method (`$op->x`); a word
+after a blank may be a keyword after a glob, `not` excepted; a sign or
+`!` starts the value after `=>` (`a => -1`); where the line ends after
+the `>` (`$op->` before a method on the next line), an arrow or a fat
+comma is likelier than a glob. `<*->;`, `<*-> or die` and `<*-> - 1`
+stay globs. A body longer than the scanner gathers keeps its last byte.
+`a => .5` and `a => ~0` are still misread, as before.
+
+All this applies only after a term, where the `x` operator may come too:
+elsewhere `<` cannot be the relational operator and opens the glob
+whatever follows, so `my @g = <$dir/*->` stays a glob before a line end.
+That also reads two globs right in files of the benchmark corpus that do
+not parse clean (`(<a'b' c>)[0]` in File-Glob's basic.t,
+`@Flibbert::{<bar baz>}` in t/op/local.t); no other tree changes. Of the
+mid-edit census, two edits come out better and one worse.
 
 Assisted-By: anthropic/claude-opus-5-5
 ---
- src/scanner.c             |   6 +-
- src/tsp_intuit_readline.h |  39 +++++++++++++
- test/corpus/operators     | 119 ++++++++++++++++++++++++++++++++++++++
- 3 files changed, 162 insertions(+), 2 deletions(-)
+ src/scanner.c             |  11 ++-
+ src/tsp_intuit_readline.h |  39 ++++++++++
+ test/corpus/operators     | 147 ++++++++++++++++++++++++++++++++++++++
+ 3 files changed, 194 insertions(+), 3 deletions(-)
 
 diff --git a/src/scanner.c b/src/scanner.c
-index 0353a6a..c60c2ba 100644
+index 0353a6a..0088501 100644
 --- a/src/scanner.c
 +++ b/src/scanner.c
 @@ -1401,10 +1401,12 @@ bool tree_sitter_perl_external_scanner_scan(void *payload, TSLexer *lexer,
@@ -47,6 +54,18 @@ index 0353a6a..c60c2ba 100644
                ADVANCE_C;
              }
  
+@@ -1416,7 +1418,10 @@ bool tree_sitter_perl_external_scanner_scan(void *payload, TSLexer *lexer,
+                 after[alen++] = (c < 0x80) ? (char)c : (char)0x7f;
+                 ADVANCE_C;
+               }
+-              if (tsp_is_fileglob(content, clen, after, alen)) {
++              // Only after a term, where the `x` operator may come too, can
++              // `<` be the relational operator; elsewhere it is the glob's.
++              if (!valid_symbols[TOKEN_X_OP] ||
++                  tsp_is_fileglob(content, clen, after, alen)) {
+                 lexerstate_push_quote(state, '<');
+                 TOKEN(TOKEN_OPEN_FILEGLOB_BRACKET);
+               }
 diff --git a/src/tsp_intuit_readline.h b/src/tsp_intuit_readline.h
 index 3c02220..7193cb3 100644
 --- a/src/tsp_intuit_readline.h
@@ -104,10 +123,10 @@ index 3c02220..7193cb3 100644
    if (tsp_rl_content_has_infix_op(content, clen)) return false;
  
 diff --git a/test/corpus/operators b/test/corpus/operators
-index 71f70f7..84393d2 100644
+index 71f70f7..e753ec3 100644
 --- a/test/corpus/operators
 +++ b/test/corpus/operators
-@@ -929,6 +929,125 @@ CONST < $a > foo;
+@@ -929,6 +929,153 @@ CONST < $a > foo;
            (varname)))
        right: (bareword))))
  
@@ -229,6 +248,34 @@ index 71f70f7..84393d2 100644
 +          (varname)))
 +      right: (fileglob_expression
 +        content: (string_content)))))
++
++================================================================================
++where only a term may come, `<` opens a glob even before a line end
++================================================================================
++my @g = <$dir/*->
++  ;
++my @h = (<*->
++);
++--------------------------------------------------------------------------------
++
++(source_file
++  (expression_statement
++    (assignment_expression
++      left: (variable_declaration
++        variable: (array
++          (varname)))
++      right: (fileglob_expression
++        content: (string_content
++          (scalar
++            (varname))))))
++  (expression_statement
++    (assignment_expression
++      left: (variable_declaration
++        variable: (array
++          (varname)))
++      right: (parenthesized_expression
++        (fileglob_expression
++          content: (string_content))))))
 +
  ================================================================================
  glob-shaped content with a trailing low-prec keyword stays a fileglob (hybrid)

@@ -2504,6 +2504,22 @@ my @cases = (
     my @g = <$dir/*->;
     OUT
 
+  ['a glob ending in - before a line end', <<~'IN', <<~'OUT'],
+    my @g   =   <$dir/*->
+      ;
+    IN
+    my @g = <$dir/*->;
+    OUT
+
+  ['an arrow before a method on the next line', <<~'IN', <<~'OUT'],
+    if (VER < 5.009 && $op->
+      name) {   f(a => !$b) }
+    IN
+    if (VER < 5.009 && $op->name) {
+      f(a => !$b);
+    }
+    OUT
+
   ['a repetition glued to its count, not a word x1', <<~'IN', <<~'OUT'],
     my $s   =   "a" x10;
     has x1   =>   (is => 'ro');

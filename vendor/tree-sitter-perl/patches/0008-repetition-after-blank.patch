@@ -1,4 +1,4 @@
-From 3db473dda841eee6b5463a38568744ddedacbadf Mon Sep 17 00:00:00 2001
+From aa05eea50949589ff9fcf91bb71a7e68acb52814 Mon Sep 17 00:00:00 2001
 From: pmb0 <2140915+pmb0@users.noreply.github.com>
 Date: Tue, 15 Dec 2026 08:48:26 +0100
 Subject: [PATCH] Read `$s x10` as a repetition
@@ -9,10 +9,12 @@ term: after a blank it read `x10` as one word, so `$notcomp x10`
 (Unicode::Normalize's tests) and `${$x x2}` (t/op/localref.t) became
 ERRORs. perl reads the operator and its count either way.
 
-After a blank, an `x` followed by a digit is now the operator too,
-where only an operator may follow. Where a term may follow as well, as
-after `has`, `return` or `print`, perl reads the word: `has x1 => ...`.
-The two files parse clean; no other corpus tree changes, nor the
+After a blank, an `x` followed by a digit is now the operator too, where
+only an operator may follow. Where a term may follow as well, as after
+`has`, `return` or `print`, perl reads the word: `has x1 => ...`. After
+a bareword the word stays too, though perl repeats after a constant (`K
+x10`): only the constant's declaration tells, as with `*` in a later
+commit. The two files parse clean; no other corpus tree changes, nor the
 mid-edit census.
 
 Assisted-By: anthropic/claude-opus-5-5
@@ -38,10 +40,10 @@ index c3bedd9..11c5342 100644
        `multicall_return {…} $g`.
  - [ ] **given/when** (2) — `given($x){ when(…){} }` (shape-1 recovery only).
 diff --git a/src/scanner.c b/src/scanner.c
-index c60c2ba..869e716 100644
+index 0088501..9636a7c 100644
 --- a/src/scanner.c
 +++ b/src/scanner.c
-@@ -1974,6 +1974,14 @@ bool tree_sitter_perl_external_scanner_scan(void *payload, TSLexer *lexer,
+@@ -1977,6 +1977,14 @@ bool tree_sitter_perl_external_scanner_scan(void *payload, TSLexer *lexer,
        // a non-ASCII character spells no __END__
        if (word_len < 9) word[word_len++] = c < 128 ? (char)c : '?';
        ADVANCE_C;
@@ -57,10 +59,10 @@ index c60c2ba..869e716 100644
      } while (isidcont(c));
      word[word_len] = 0;
 diff --git a/test/corpus/operators b/test/corpus/operators
-index 84393d2..c38d73e 100644
+index e753ec3..433a00e 100644
 --- a/test/corpus/operators
 +++ b/test/corpus/operators
-@@ -1071,6 +1071,8 @@ x repetition operator glued to its count ("ab"x3)
+@@ -1099,6 +1099,8 @@ x repetition operator glued to its count ("ab"x3)
  my $a = "ab"x3;
  my @b = ("")x4;
  my $c = $s x 3;
@@ -69,7 +71,7 @@ index 84393d2..c38d73e 100644
  --------------------------------------------------------------------------------
  
  (source_file
-@@ -1100,4 +1102,19 @@ my $c = $s x 3;
+@@ -1128,4 +1130,19 @@ my $c = $s x 3;
        (binary_expression
          (scalar
            (varname))

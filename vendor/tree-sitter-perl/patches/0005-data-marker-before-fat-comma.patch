@@ -1,4 +1,4 @@
-From 6ac85cbf3dca5fca6bc10b187aacd446f2aeb449 Mon Sep 17 00:00:00 2001
+From 5036f77348fb549305a9982bc75e754aedc09f32 Mon Sep 17 00:00:00 2001
 From: pmb0 <2140915+pmb0@users.noreply.github.com>
 Date: Tue, 15 Dec 2026 08:39:53 +0100
 Subject: [PATCH] End the code at `__END__` and `__DATA__` before a fat comma
@@ -12,8 +12,8 @@ as a hash key, so
     => 1/2 : 0.5
 
 became a list and an ERROR, and `=> 1 + 2` even a clean statement. perl
-quotes the marker before a `=>` on its own line only (`__END__ => 1`);
-one on a later line is data.
+quotes the marker only before a `=>` on the marker's own line (`__END__
+=> 1`); one on a later line is data.
 
 The check now looks no further than the marker's line for these two
 words. No tree of the benchmark corpus changes.

@@ -1442,7 +1442,10 @@ bool tree_sitter_perl_external_scanner_scan(void *payload, TSLexer *lexer,
                 after[alen++] = (c < 0x80) ? (char)c : (char)0x7f;
                 ADVANCE_C;
               }
-              if (tsp_is_fileglob(content, clen, after, alen)) {
+              // Only after a term, where the `x` operator may come too, can
+              // `<` be the relational operator; elsewhere it is the glob's.
+              if (!valid_symbols[TOKEN_X_OP] ||
+                  tsp_is_fileglob(content, clen, after, alen)) {
                 lexerstate_push_quote(state, '<');
                 TOKEN(TOKEN_OPEN_FILEGLOB_BRACKET);
               }

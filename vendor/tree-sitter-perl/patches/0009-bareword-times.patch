@@ -1,4 +1,4 @@
-From 79bd3e7ae633bb276dc4a4a24b9427ec7decbf76 Mon Sep 17 00:00:00 2001
+From 958fb4f0f66c701fe4fbbfbe6e0b9bc40b2434f9 Mon Sep 17 00:00:00 2001
 From: pmb0 <2140915+pmb0@users.noreply.github.com>
 Date: Tue, 15 Dec 2026 08:54:23 +0100
 Subject: [PATCH] Multiply after a bareword when a blank follows the `*`
@@ -8,8 +8,8 @@ a glob argument, so a constant times something was a call with a glob:
 `MAX_TOKEN_AGE * 86400` read `MAX_TOKEN_AGE(*86400)`, `K * (3 + 1)` and
 `DIV_SIZE * (@$cols - 1)` became ERRORs. perl knows a constant (or any
 sub with a `()` prototype) and reads the multiplication; the grammar
-cannot, but the blank tells: a glob argument is written against its
-star (`f *STDOUT`), a factor is not.
+cannot, but the blank tells: a glob argument is written against its star
+(`f *STDOUT`), a factor is not.
 
 The glob's star is now an external token. Where an operator may follow
 too (the scanner's `x` is valid), `*` before a blank is left to the
@@ -17,19 +17,21 @@ lexer as the multiplication, and so are `**` and `*=`; elsewhere, as in
 `*F = *= ;`, the star stays a glob's, and so in error recovery, as when
 it was the lexer's token. After STDIN, STDOUT and STDERR a term is due,
 so there the star stays a glob's with a blank too: `print STDOUT * 3`
-prints `*3`, as in perl. State counts do not change.
+prints `*3`, as in perl. `print $fh * 3` multiplies, as in perl. The
+star adds one external token; state counts do not change.
 
 The benchmark corpus has 18 trees changed: 4 files parse clean that did
 not (Term::Table, Time::Local, constant.t, Math::Trig), and 14 clean
-ones now multiply where they called with a glob, every one a constant
-or a `()` sub before ` * ` (`MAX_COMMENTS * MAX_COMMENT_LENGTH`,
-`inf * NaN` of bignum, `_ip2 * $log`, `CONST_1024 * CONST_1024`), plus
-`cmp_ok $a * $a, ...` in t/op/64bitint.t, which was an indirect object
-`$a` and a glob `*$a`. The mid-edit census does not change.
+ones change: 13 now multiply where they called with a glob, every one a
+constant or a `()` sub before ` * ` (`MAX_COMMENTS *
+MAX_COMMENT_LENGTH`, `inf * NaN` of bignum, `_ip2 * $log`, `CONST_1024 *
+CONST_1024`), and `cmp_ok $a * $a, ...` in t/op/64bitint.t, which was an
+indirect object `$a` and a glob `*$a`. The mid-edit census does not
+change.
 
 Two cases stay apart from perl, which decides by what it knows of the
-word: a sub that is no constant, before ` * `, now multiplies, where perl
-passes it a glob (`sub L {1} L * 3` is `L(*3)`); and `print FH * 3`
+word: a sub that is no constant, before ` * `, now multiplies, where
+perl passes it a glob (`sub L {1} L * 3` is `L(*3)`); and `print FH * 3`
 multiplies too, where perl prints the glob `*3` to the bareword
 filehandle FH. The grammar cannot see subs and handles; it does know
 STDIN, STDOUT and STDERR.
@@ -117,7 +119,7 @@ index 257a04a..bed7dd5 100644
        "type": "SYMBOL",
        "name": "_ERROR"
 diff --git a/src/scanner.c b/src/scanner.c
-index 869e716..1d97f5b 100644
+index 9636a7c..848fb34 100644
 --- a/src/scanner.c
 +++ b/src/scanner.c
 @@ -118,6 +118,7 @@ enum TokenType {
@@ -157,10 +159,10 @@ index 869e716..1d97f5b 100644
     * block below, which has to look past it for `=>` first. */
    x_start = c == 'x';
 diff --git a/test/corpus/operators b/test/corpus/operators
-index c38d73e..4f602c1 100644
+index 433a00e..7f90a40 100644
 --- a/test/corpus/operators
 +++ b/test/corpus/operators
-@@ -1118,3 +1118,69 @@ has x1 => 1;
+@@ -1146,3 +1146,69 @@ has x1 => 1;
        (list_expression
          (autoquoted_bareword)
          (number)))))
