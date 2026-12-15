@@ -10,8 +10,8 @@ Revision history for Perlier
       `K < 1.5 && $o->m`, where the grammar took the arrow's `>` for the
       end of a fileglob; `$s x10`, a repetition glued to its count;
       a constant times a term, `K * (3 + 1)` or `K * @a`.
-    - `K * 2` after a bareword K is no longer printed `K *2`, as a call of
-      K with the glob `*2`.
+    - `K * 2`, a bareword K and a blank after the `*`, is no longer printed
+      `K *2`, as a call of K with the glob `*2`. `K*2` still is.
     - A statement with a heredoc begun on the line of `__END__` is
       formatted, `__END__` below the bodies, as perl reads them before the
       data; it was left as written.

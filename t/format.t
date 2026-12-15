@@ -3552,6 +3552,23 @@ subtest 'verification of POD examples' => sub {
     [undef, ('data after __END__ changed') x 2],
     'after __END__, as DATA prints it, only POD may change',
   );
+  # The data starts below the bodies of heredocs begun on its line
+  my $late = "print <<E; __END__\nbody\nE\ndata\n";
+  is(
+    [
+      $differences->($late, "print <<E;\nbody\nE\n__END__\ndata\n"),
+      $differences->($late, $late =~ s/data/date/r),
+      $differences->($late, $late =~ s/body/bodY/r),
+      $differences->($late, "print <<E;\nbody\nE\n__END__\n\ndata\n"),
+    ],
+    [
+      undef,
+      'data after __END__ changed',
+      'heredoc_content changed',
+      'data after __END__ changed',
+    ],
+    'a heredoc begun on the line of __END__ is no data',
+  );
   my $fragment = sub ($was, $is) {
     return $differences->($was, $is, fragment => 1);
   };

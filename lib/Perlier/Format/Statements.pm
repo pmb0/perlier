@@ -16,6 +16,7 @@ our @EXPORT_OK = qw(heredoc_positions);
 use Perlier::Doc qw(:all);
 use Perlier::Format::Node qw(
   key kids is_tok last_row written lines line_directive data_start
+  last_body_after
 );
 use Perlier::Format::Literal qw(%VERBATIM multiline_literal);
 
@@ -401,9 +402,7 @@ sub statements($self, $n, %opt) {
         if (
           my ($eof) = grep { $_->type eq 'eof_marker' } @kids[$at .. $i - 1]
         ) {
-          my ($body) = reverse grep {
-            $_->type eq 'heredoc_content' && $_->start_char > $eof->start_char
-          } @kids;
+          my $body = last_body_after($eof);
           my $line = $self->_data_after($eof);
           push @items, {
             doc => [
