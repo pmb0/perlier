@@ -2474,6 +2474,12 @@ my @cases = (
     "print   'x';\n__DATA__  \n=>   1  +  2\n",
     "print 'x';\n__DATA__\n=>   1  +  2\n",
   ],
+
+  ['caret variables of brackets', <<~'IN', <<~'OUT'],
+    my $old  =  $^] < 5.008;
+    IN
+    my $old = $^] < 5.008;
+    OUT
 );
 
 for my $case (@cases) {

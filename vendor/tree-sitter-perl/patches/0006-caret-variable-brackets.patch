@@ -1,0 +1,101 @@
+From 2083d4b865dc547e8a7f0173f216b9108b68a02a Mon Sep 17 00:00:00 2001
+From: pmb0 <2140915+pmb0@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 08:42:40 +0100
+Subject: [PATCH] Read `$^]`, `$^[` and `$^\` as variables
+
+The caret name's pattern `\^([A-Z[?\^_]|])` takes `[` and `]` after `$^`
+to JavaScript, but the generator reads a `[` inside a class as a nested
+class: it took `|` and left out `[` and `]`. `\` was missing either way. So `$^]`, as in
+`!defined($^]) || $^] < 5.008` (Win32API::File), was `$^` and a stray
+`]`, while `$^ | 1` read `$^|`.
+
+The class now names what perl takes after `$^`, each bracket escaped.
+Win32API/File.pm in the benchmark corpus parses clean; no other tree
+changes.
+
+Assisted-By: anthropic/claude-opus-5-5
+---
+ benchmark/coverage-gaps.md |  2 +-
+ grammar.js                 |  4 +++-
+ src/grammar.json           |  2 +-
+ test/corpus/variables      | 26 ++++++++++++++++++++++++++
+ 4 files changed, 31 insertions(+), 3 deletions(-)
+
+diff --git a/benchmark/coverage-gaps.md b/benchmark/coverage-gaps.md
+index bc4aea1..c3bedd9 100644
+--- a/benchmark/coverage-gaps.md
++++ b/benchmark/coverage-gaps.md
+@@ -107,7 +107,7 @@ grammar regex can match one. Degrades to a one-character ERROR node.
+ ~~`0o101` new octal~~ · ~~`0x_1234` underscore-after-radix~~ · `s/…\K…/eggnog` (`\K` +
+ nonstandard modifier) · `tr` with `\` delimiter · string-bitwise `&.`/`|.` ·
+ `delete local @Pkg::{<a b>}` · `for CORE::my $v` · `CORE::__DATA__` ·
+-`require;` (no arg) · `$^]` caret var · optional-chaining `?->` + try/catch ·
++`require;` (no arg) · ~~`$^]` caret var~~ · optional-chaining `?->` + try/catch ·
+ `try … catch X with {}` (Error.pm) · fat-comma in `my(...)` · fileglob `<a'b'>` ·
+ `-f ++ $x` · `"$_->@*"` postfix-deref in string · `new Oscalar …` indirect object ·
+ `"$x[0]-> [0]"` arrow-space in string · `<<END` as a term · etc. Low ROI each.
+diff --git a/grammar.js b/grammar.js
+index 4d3b32b..92f068b 100644
+--- a/grammar.js
++++ b/grammar.js
+@@ -1696,7 +1696,9 @@ module.exports = grammar({
+     // the punctuation/number/caret special-variable NAME ($!, $0, $^W). Split out
+     // so the ${...} autoquote can use just this — NOT the `$`-prefixed form below,
+     // since `${ $foo }` / `${ $/ }` is always a dereference, not an autoquoted name.
+-    _special_var_name: $ => /[0-9]+|\^([A-Z[?\^_]|])|\S/,
++    // perl's caret names: $^ and one of A-Z [ \ ] ^ _ ?. A `[` in a class
++    // opens a nested one to the generator, so each bracket is escaped.
++    _special_var_name: $ => /[0-9]+|\^[A-Z\[\\\]?\^_]|\S/,
+     _ident_special: $ => choice($._special_var_name, seq('$', $._dollar_ident_zw)),
+ 
+     bareword: $ => prec.dynamic(1, $._bareword),
+diff --git a/src/grammar.json b/src/grammar.json
+index 278945c..257a04a 100644
+--- a/src/grammar.json
++++ b/src/grammar.json
+@@ -11167,7 +11167,7 @@
+     },
+     "_special_var_name": {
+       "type": "PATTERN",
+-      "value": "[0-9]+|\\^([A-Z[?\\^_]|])|\\S"
++      "value": "[0-9]+|\\^[A-Z\\[\\\\\\]?\\^_]|\\S"
+     },
+     "_ident_special": {
+       "type": "CHOICE",
+diff --git a/test/corpus/variables b/test/corpus/variables
+index 42992cf..4a3d68f 100644
+--- a/test/corpus/variables
++++ b/test/corpus/variables
+@@ -623,3 +623,29 @@ print "a" if $foreach;
+           content: (string_content)))
+       condition: (scalar
+         (varname)))))
++
++================================================================================
++caret variables of brackets
++================================================================================
++$b[$^]] = $^[ . $^\;
++$^ | 1;
++--------------------------------------------------------------------------------
++
++(source_file
++  (expression_statement
++    (assignment_expression
++      (array_element_expression
++        (container_variable
++          (varname))
++        (scalar
++          (varname)))
++      (binary_expression
++        (scalar
++          (varname))
++        (scalar
++          (varname)))))
++  (expression_statement
++    (binary_expression
++      (scalar
++        (varname))
++      (number))))
+-- 
+2.41.0
+
