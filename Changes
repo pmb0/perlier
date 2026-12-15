@@ -8,7 +8,7 @@ Revision history for Perlier
       of blanks, as in `sub f :prototype( ) {...}`; numbers as `0o17`,
       `0x1.8p-4` and `v1.2_3`; the variables `$^]`, `$^[` and `$^\`;
       `K < 1.5 && $o->m`, where the grammar took the arrow's `>` for the
-      end of a fileglob.
+      end of a fileglob; `$s x10`, a repetition glued to its count.
     - A data section that starts with `=>` is no longer formatted as code:
       the grammar read `__DATA__` as a key of it. That changed what the
       DATA handle reads, which verification cannot see.

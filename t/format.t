@@ -2488,6 +2488,12 @@ my @cases = (
       f();
     }
     OUT
+
+  ['a repetition glued to its count', <<~'IN', <<~'OUT'],
+    my $s   =   "a" x10;
+    IN
+    my $s = 'a' x 10;
+    OUT
 );
 
 for my $case (@cases) {
