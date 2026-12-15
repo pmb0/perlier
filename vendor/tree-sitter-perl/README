@@ -6,9 +6,9 @@ LICENSE. Building perlier needs nothing else; the CPAN distribution leaves
 patches/ out.
 
 patches/ holds perlier's changes to the grammar's sources (grammar.js,
-scanner.c, ...) and their tests, applied in order with `git apply`. Each
-links its upstream pull request in its header and is dropped once a
-vendored commit has it.
+scanner.c, ...) and their tests, applied in order with `git apply`. A patch
+that links an upstream pull request in its header is dropped once a
+vendored commit has it; the others are perlier's own.
 
 Regenerating needs the node of the repository's .nvmrc (`nvm install`) and
 the tree-sitter CLI pinned in author/grammar/package.json:

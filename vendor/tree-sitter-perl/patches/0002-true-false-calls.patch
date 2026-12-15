@@ -1,0 +1,178 @@
+From b17270eb65d52f0eeeae9051b86c35d400afbd51 Mon Sep 17 00:00:00 2001
+From: pmb0 <2140915+pmb0@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 08:28:17 +0100
+Subject: [PATCH] Read `true(...)` and `false(...)` as calls
+
+`true` and `false` lex as the boolean keyword, so `true()` had no
+reading: `my $x = true();` and `return true() if /\Gtrue/gc` in
+Mojo::JSON became an ERROR. To perl `true(...)` calls a sub of that
+name, or builtin::true where that is imported: a call either way.
+
+With parens they now reduce to a function_call_expression whose function
+is the keyword; alone they stay a boolean. Mojo/JSON.pm in the benchmark
+corpus now parses clean, and no other corpus tree changes.
+
+Assisted-By: anthropic/claude-opus-5-5
+---
+ benchmark/coverage-gaps.md |  3 +-
+ grammar.js                 |  3 ++
+ src/grammar.json           | 87 ++++++++++++++++++++++++++++++++++++++
+ test/corpus/functions      | 19 +++++++++
+ 4 files changed, 111 insertions(+), 1 deletion(-)
+
+diff --git a/benchmark/coverage-gaps.md b/benchmark/coverage-gaps.md
+index f49c78b..56aa66a 100644
+--- a/benchmark/coverage-gaps.md
++++ b/benchmark/coverage-gaps.md
+@@ -94,7 +94,8 @@ grammar regex can match one. Degrades to a one-character ERROR node.
+ ## Gold-corpus singletons (the stubborn 4)
+ 
+ - [ ] **C** — `s/ … /x` multiline substitution (Date::Format::Generic).
+-- [ ] **E** — `return true() if /\Gtrue/gc` — `\G` anchor after a bareword (Mojo::JSON).
++- [x] **E** — `return true() if /\Gtrue/gc` (Mojo::JSON): not the `\G`, but
++      `true()` read as the boolean keyword. Cover: `test/corpus/functions`.
+ - [ ] **F** — `->()` deref-call deep in a nested ternary (DateTime).
+ - [ ] **H** — YAML::Tiny: a char-class regex mis-lex cascades the whole file.
+ 
+diff --git a/grammar.js b/grammar.js
+index 05e24ec..3df4418 100644
+--- a/grammar.js
++++ b/grammar.js
+@@ -1098,6 +1098,9 @@ module.exports = grammar({
+       // stacks; the _NONASSOC then settles it as a paren call rather than a
+       // no-paren call whose first argument is parenthesized.
+       seq(field('function', $.function), '(', $._NONASSOC, optional(field('arguments', $._expr)), recoverParen($)),
++      // `true` and `false` are the boolean keywords alone, but a sub of that
++      // name (or builtin::true) when called with parens.
++      seq(field('function', alias(choice('true', 'false'), $.function)), '(', $._NONASSOC, optional(field('arguments', $._expr)), recoverParen($)),
+       // The indirect-object call form `FUNC(INDIROB ARGS)` is only valid for the
+       // indirob set (print/printf/say/exec/system) — NOT the other builtin
+       // list-ops, and not userland subs (perl rejects `myfunc($fh "x")`).
+diff --git a/src/grammar.json b/src/grammar.json
+index 8d5891a..2567b0c 100644
+--- a/src/grammar.json
++++ b/src/grammar.json
+@@ -6838,6 +6838,93 @@
+             }
+           ]
+         },
++        {
++          "type": "SEQ",
++          "members": [
++            {
++              "type": "FIELD",
++              "name": "function",
++              "content": {
++                "type": "ALIAS",
++                "content": {
++                  "type": "CHOICE",
++                  "members": [
++                    {
++                      "type": "STRING",
++                      "value": "true"
++                    },
++                    {
++                      "type": "STRING",
++                      "value": "false"
++                    }
++                  ]
++                },
++                "named": true,
++                "value": "function"
++              }
++            },
++            {
++              "type": "STRING",
++              "value": "("
++            },
++            {
++              "type": "SYMBOL",
++              "name": "_NONASSOC"
++            },
++            {
++              "type": "CHOICE",
++              "members": [
++                {
++                  "type": "FIELD",
++                  "name": "arguments",
++                  "content": {
++                    "type": "SYMBOL",
++                    "name": "_expr"
++                  }
++                },
++                {
++                  "type": "BLANK"
++                }
++              ]
++            },
++            {
++              "type": "CHOICE",
++              "members": [
++                {
++                  "type": "STRING",
++                  "value": ")"
++                },
++                {
++                  "type": "SEQ",
++                  "members": [
++                    {
++                      "type": "SYMBOL",
++                      "name": "_RECOVER_END"
++                    },
++                    {
++                      "type": "CHOICE",
++                      "members": [
++                        {
++                          "type": "STRING",
++                          "value": ")"
++                        },
++                        {
++                          "type": "ALIAS",
++                          "content": {
++                            "type": "SYMBOL",
++                            "name": "_RECOVER_PAREN_CLOSE"
++                          },
++                          "named": false,
++                          "value": ")"
++                        }
++                      ]
++                    }
++                  ]
++                }
++              ]
++            }
++          ]
++        },
+         {
+           "type": "SEQ",
+           "members": [
+diff --git a/test/corpus/functions b/test/corpus/functions
+index 0e16081..3946c05 100644
+--- a/test/corpus/functions
++++ b/test/corpus/functions
+@@ -653,3 +653,22 @@ my @b = myfunc(/x/);
+         (function)
+         (match_regexp
+           (regexp_content))))))
++
++================================================================================
++true and false with parens call a sub of that name
++================================================================================
++true;
++true();
++false(1);
++--------------------------------------------------------------------------------
++
++(source_file
++  (expression_statement
++    (boolean))
++  (expression_statement
++    (function_call_expression
++      (function)))
++  (expression_statement
++    (function_call_expression
++      (function)
++      (number))))
+-- 
+2.41.0
+

@@ -2440,6 +2440,18 @@ my @cases = (
     $x = 'a longer string here' . $o->n
       if $c;
     OUT
+
+  ['true and false with parens are calls', <<~'IN', <<~'OUT'],
+    sub true { 1 }
+    my $x   =   true( );
+    my $y = false(1,2);
+    IN
+    sub true {
+      1;
+    }
+    my $x = true();
+    my $y = false(1, 2);
+    OUT
 );
 
 for my $case (@cases) {
