@@ -1,4 +1,4 @@
-From 3b4ce5ed0a292226cf4c946a12cc82a3c4167de6 Mon Sep 17 00:00:00 2001
+From 950b3a11b33f5d31834e8e848d493df58ad22e6c Mon Sep 17 00:00:00 2001
 From: pmb0 <2140915+pmb0@users.noreply.github.com>
 Date: Tue, 15 Dec 2026 09:02:51 +0100
 Subject: [PATCH] Read heredoc bodies begun on the line of `__END__` before the
@@ -25,7 +25,7 @@ Assisted-By: anthropic/claude-opus-5-5
  2 files changed, 22 insertions(+), 1 deletion(-)
 
 diff --git a/src/scanner.c b/src/scanner.c
-index 860856c..3b45900 100644
+index 384ce44..41deaa9 100644
 --- a/src/scanner.c
 +++ b/src/scanner.c
 @@ -871,7 +871,9 @@ bool tree_sitter_perl_external_scanner_scan(void *payload, TSLexer *lexer,

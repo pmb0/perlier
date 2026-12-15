@@ -1,4 +1,4 @@
-From d96c70a6f6348f19aacedc6dcdb7968668d50091 Mon Sep 17 00:00:00 2001
+From 85a1b1a2b21ee61806ccf24066c4e51355143692 Mon Sep 17 00:00:00 2001
 From: pmb0 <2140915+pmb0@users.noreply.github.com>
 Date: Tue, 15 Dec 2026 08:48:26 +0100
 Subject: [PATCH] Read `$s x10` as a repetition
@@ -9,16 +9,18 @@ term: after a blank it read `x10` as one word, so `$notcomp x10`
 (Unicode::Normalize's tests) and `${$x x2}` (t/op/localref.t) became
 ERRORs. perl reads the operator and its count either way.
 
-After a blank, an `x` followed by a digit where the operator is valid
-is now the operator too. The two files parse clean; no other corpus
-tree changes, nor the mid-edit census.
+After a blank, an `x` followed by a digit is now the operator too,
+where only an operator may follow. Where a term may follow as well, as
+after `has`, `return` or `print`, perl reads the word: `has x1 => ...`.
+The two files parse clean; no other corpus tree changes, nor the
+mid-edit census.
 
 Assisted-By: anthropic/claude-opus-5-5
 ---
  benchmark/coverage-gaps.md |  4 ++--
- src/scanner.c              |  5 +++++
- test/corpus/operators      | 10 ++++++++++
- 3 files changed, 17 insertions(+), 2 deletions(-)
+ src/scanner.c              |  8 ++++++++
+ test/corpus/operators      | 17 +++++++++++++++++
+ 3 files changed, 27 insertions(+), 2 deletions(-)
 
 diff --git a/benchmark/coverage-gaps.md b/benchmark/coverage-gaps.md
 index c3bedd9..11c5342 100644
@@ -36,15 +38,18 @@ index c3bedd9..11c5342 100644
        `multicall_return {…} $g`.
  - [ ] **given/when** (2) — `given($x){ when(…){} }` (shape-1 recovery only).
 diff --git a/src/scanner.c b/src/scanner.c
-index 62d5e24..44b79bd 100644
+index 0353a6a..38d538b 100644
 --- a/src/scanner.c
 +++ b/src/scanner.c
-@@ -1971,6 +1971,11 @@ bool tree_sitter_perl_external_scanner_scan(void *payload, TSLexer *lexer,
-     do {
-       if (word_len < 9) word[word_len++] = (char)c;
+@@ -1972,6 +1972,14 @@ bool tree_sitter_perl_external_scanner_scan(void *payload, TSLexer *lexer,
+       // a non-ASCII character spells no __END__
+       if (word_len < 9) word[word_len++] = c < 128 ? (char)c : '?';
        ADVANCE_C;
-+      /* `$s x3`: the operator glued to its count, as without the blank */
-+      if (x_word && word_len == 1 && c >= '0' && c <= '9' && valid_symbols[TOKEN_X_OP] && !is_ERROR) {
++      /* `$s x3`: the operator glued to its count, as without the blank.  Not
++       * where a term may follow too, as after `has` or `return`: perl reads
++       * the word `x1` there. */
++      if (x_word && word_len == 1 && c >= '0' && c <= '9' && valid_symbols[TOKEN_X_OP] &&
++          !valid_symbols[TOKEN_FAT_COMMA_AUTOQUOTED] && !is_ERROR) {
 +        MARK_END;
 +        TOKEN(TOKEN_X_OP);
 +      }
@@ -52,18 +57,19 @@ index 62d5e24..44b79bd 100644
      } while (isidcont(c));
      word[word_len] = 0;
 diff --git a/test/corpus/operators b/test/corpus/operators
-index 41b8657..1b793c5 100644
+index 41b8657..c936c08 100644
 --- a/test/corpus/operators
 +++ b/test/corpus/operators
-@@ -979,6 +979,7 @@ x repetition operator glued to its count ("ab"x3)
+@@ -979,6 +979,8 @@ x repetition operator glued to its count ("ab"x3)
  my $a = "ab"x3;
  my @b = ("")x4;
  my $c = $s x 3;
 +my $d = "ab" x10;
++has x1 => 1;
  --------------------------------------------------------------------------------
  
  (source_file
-@@ -1008,4 +1009,13 @@ my $c = $s x 3;
+@@ -1008,4 +1010,19 @@ my $c = $s x 3;
        (binary_expression
          (scalar
            (varname))
@@ -76,6 +82,12 @@ index 41b8657..1b793c5 100644
 +      (binary_expression
 +        (interpolated_string_literal
 +          (string_content))
++        (number))))
++  (expression_statement
++    (ambiguous_function_call_expression
++      (function)
++      (list_expression
++        (autoquoted_bareword)
          (number)))))
 -- 
 2.41.0

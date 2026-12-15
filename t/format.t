@@ -2489,10 +2489,14 @@ my @cases = (
     }
     OUT
 
-  ['a repetition glued to its count', <<~'IN', <<~'OUT'],
+  ['a repetition glued to its count, not a word x1', <<~'IN', <<~'OUT'],
     my $s   =   "a" x10;
+    has x1   =>   (is => 'ro');
+    return x1   =>   1;
     IN
     my $s = 'a' x 10;
+    has x1 => (is => 'ro');
+    return x1 => 1;
     OUT
 
   ['a bareword before a spaced * multiplies', <<~'IN', <<~'OUT'],

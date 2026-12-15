@@ -1,4 +1,4 @@
-From ef479cf20231f23a2f255e3faea64b04c787bbba Mon Sep 17 00:00:00 2001
+From 296d2c7896cba5ec22de0fc0693b621b3e116be5 Mon Sep 17 00:00:00 2001
 From: pmb0 <2140915+pmb0@users.noreply.github.com>
 Date: Tue, 15 Dec 2026 08:54:23 +0100
 Subject: [PATCH] Multiply after a bareword when a blank follows the `*`
@@ -108,7 +108,7 @@ index 257a04a..bed7dd5 100644
        "type": "SYMBOL",
        "name": "_ERROR"
 diff --git a/src/scanner.c b/src/scanner.c
-index 44b79bd..860856c 100644
+index 38d538b..384ce44 100644
 --- a/src/scanner.c
 +++ b/src/scanner.c
 @@ -118,6 +118,7 @@ enum TokenType {
@@ -142,12 +142,12 @@ index 44b79bd..860856c 100644
     * block below, which has to look past it for `=>` first. */
    x_start = c == 'x';
 diff --git a/test/corpus/operators b/test/corpus/operators
-index 1b793c5..b299a30 100644
+index c936c08..133299e 100644
 --- a/test/corpus/operators
 +++ b/test/corpus/operators
-@@ -1019,3 +1019,44 @@ my $d = "ab" x10;
-         (interpolated_string_literal
-           (string_content))
+@@ -1026,3 +1026,44 @@ has x1 => 1;
+       (list_expression
+         (autoquoted_bareword)
          (number)))))
 +
 +================================================================================

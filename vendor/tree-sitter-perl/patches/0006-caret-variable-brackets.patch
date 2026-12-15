@@ -1,13 +1,13 @@
-From 2083d4b865dc547e8a7f0173f216b9108b68a02a Mon Sep 17 00:00:00 2001
+From 245716d4d42ceb5fe82ad6a00bcd4cf9231bbe6e Mon Sep 17 00:00:00 2001
 From: pmb0 <2140915+pmb0@users.noreply.github.com>
 Date: Tue, 15 Dec 2026 08:42:40 +0100
 Subject: [PATCH] Read `$^]`, `$^[` and `$^\` as variables
 
 The caret name's pattern `\^([A-Z[?\^_]|])` takes `[` and `]` after `$^`
 to JavaScript, but the generator reads a `[` inside a class as a nested
-class: it took `|` and left out `[` and `]`. `\` was missing either way. So `$^]`, as in
-`!defined($^]) || $^] < 5.008` (Win32API::File), was `$^` and a stray
-`]`, while `$^ | 1` read `$^|`.
+class: it took `|` and left out `[` and `]`. `\` was missing either way.
+So `$^]`, as in `!defined($^]) || $^] < 5.008` (Win32API::File), was
+`$^` and a stray `]`, while `$^ | 1` read `$^|`.
 
 The class now names what perl takes after `$^`, each bracket escaped.
 Win32API/File.pm in the benchmark corpus parses clean; no other tree

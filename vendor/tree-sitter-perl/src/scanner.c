@@ -1987,10 +1987,14 @@ bool tree_sitter_perl_external_scanner_scan(void *payload, TSLexer *lexer,
     char word[10];
     int word_len = 0;
     do {
-      if (word_len < 9) word[word_len++] = (char)c;
+      // a non-ASCII character spells no __END__
+      if (word_len < 9) word[word_len++] = c < 128 ? (char)c : '?';
       ADVANCE_C;
-      /* `$s x3`: the operator glued to its count, as without the blank */
-      if (x_word && word_len == 1 && c >= '0' && c <= '9' && valid_symbols[TOKEN_X_OP] && !is_ERROR) {
+      /* `$s x3`: the operator glued to its count, as without the blank.  Not
+       * where a term may follow too, as after `has` or `return`: perl reads
+       * the word `x1` there. */
+      if (x_word && word_len == 1 && c >= '0' && c <= '9' && valid_symbols[TOKEN_X_OP] &&
+          !valid_symbols[TOKEN_FAT_COMMA_AUTOQUOTED] && !is_ERROR) {
         MARK_END;
         TOKEN(TOKEN_X_OP);
       }

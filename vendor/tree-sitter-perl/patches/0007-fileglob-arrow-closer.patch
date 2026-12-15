@@ -1,4 +1,4 @@
-From 5f3872b17e1eb36906f8ff81e85d47aac4585126 Mon Sep 17 00:00:00 2001
+From 633bb03e4a3c1477c38786226b2762650b366a3e Mon Sep 17 00:00:00 2001
 From: pmb0 <2140915+pmb0@users.noreply.github.com>
 Date: Tue, 15 Dec 2026 08:46:02 +0100
 Subject: [PATCH] Close no fileglob with the `>` of `->` or `=>`
